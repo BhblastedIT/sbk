@@ -119,15 +119,16 @@ struct Comandi: Commands {
             Divider()
 
 
-            ForEach(Array(Sezione.allCases.enumerated()), id: \.element) { i, s in
-                if let tasto = Comandi.tasto(s, posto: i) {
-                    Button(s.nome) { store.sezione = s }
+            ForEach(Sezione.allCases) { s in
+                if let tasto = Comandi.tasto(s) {
+                    //: (Data section) the six engine views open «Data» on their sheet, same shortcut as before.
+                    Button(s.nome) { store.vaiA(s) }
                         .keyboardShortcut(tasto.0, modifiers: tasto.1)
                 } else {
-                    Button(s.nome) { store.sezione = s }
+                    Button(s.nome) { store.vaiA(s) }
                 }
             }
-            Button("Go to run") { store.sezione = .run }
+            Button("Go to run") { store.vaiA(.run) }
                 .keyboardShortcut("j", modifiers: .command)
             Divider()
         }
@@ -176,13 +177,24 @@ struct Comandi: Commands {
     }
 
 
-    static func tasto(_ s: Sezione, posto: Int) -> (KeyEquivalent, EventModifiers)? {
+    /// The shortcut of a section, anchored to the SECTION and not to its position in the bar, so reordering the bar does
+    /// not shuffle the ⌘1-⌘9. Tasks stays ⌘T, Pages ⌘⇧P, Inspiration ⌘0.
+    static func tasto(_ s: Sezione) -> (KeyEquivalent, EventModifiers)? {
         switch s {
-
         case .cose: return ("t", .command)
         case .pagine: return ("p", [.command, .shift])
         case .inspiration: return ("0", .command)
-        default: return (1...9).contains(posto) ? (KeyEquivalent(Character("\(posto)")), .command) : nil
+        case .panoramica: return ("1", .command)
+        case .fonti: return ("2", .command)
+        case .pipeline: return ("3", .command)
+        case .run: return ("4", .command)
+        case .spesa: return ("5", .command)
+        case .regole: return ("6", .command)
+        case .strumenti: return ("7", .command)
+        case .posta: return ("8", .command)
+        case .firme: return ("9", .command)
+        //: «Data» has no key of its own: you reach it with ⌘1-⌘6 of the six sheets, anchored to their section.
+        case .plaud, .dati: return nil
         }
     }
 

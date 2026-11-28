@@ -9,11 +9,11 @@ struct PaginaStrumenti: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        PaginaScorrevole(stato: stato, titolo: "Tools",
-                         sottotitolo: "The functions we built, and the thresholds you change from here") {
-            if let d = stato.disco { SchedaDisco(disco: d) }
-            SchedaAvvisi()
-            SchedaSoglie(soglie: store.soglie)
+        //: «Mac status» (Data section): monitoring only. The preferences that used to be here (Alerts, Adjustments) moved
+        //: into Settings; their views (SchedaAvvisi, SchedaSoglie) stay in this file and the Settings window reuses them.
+        PaginaScorrevole(stato: stato, titolo: "Mac status",
+                         sottotitolo: "The Mac's memory, the disk and what starts on its own") {
+            //: memory first, it is what reboots the Mac, then the automations, then the disk
             if let s = store.strumenti {
                 SchedaGuardiano(g: s.guardiano)
                 SchedaAutomatismi(automatismi: s.automatismi)
@@ -22,10 +22,10 @@ struct PaginaStrumenti: View {
             } else {
                 ProgressView().frame(maxWidth: .infinity).scheda()
             }
+            if let d = stato.disco { SchedaDisco(disco: d) }
         }
         .task {
-            await store.caricaSoglie()
-
+            //: the guardian re-reads while the page is open: the pressure changes minute by minute
             while !Task.isCancelled {
                 await store.caricaStrumenti()
                 try? await Task.sleep(for: .seconds(20))

@@ -19,7 +19,12 @@ enum Sezione: String, CaseIterable, Identifiable, Hashable {
 
 
 
-    case cose, panoramica, fonti, pipeline, run, spesa, regole, strumenti, posta, firme, pagine, inspiration, plaud
+    //: (Data section) the six engine views are no longer top-level: they live inside «Data» as sheets. They stay in the
+    //: enum for the badges, the shortcuts and the saved state, they just no longer appear on their own in the sidebar.
+    case cose, panoramica, fonti, pipeline, run, spesa, regole, strumenti, posta, firme, pagine, inspiration, plaud, dati
+
+    /// The six engine views that «Data» gathers, in the order of the sheets.
+    static let motore: [Sezione] = [.panoramica, .fonti, .pipeline, .run, .regole, .spesa]
 
     var id: String { rawValue }
 
@@ -32,12 +37,13 @@ enum Sezione: String, CaseIterable, Identifiable, Hashable {
         case .run: "Run"
         case .spesa: "Cost and API key"
         case .regole: "Rules"
-        case .strumenti: "Tools"
+        case .strumenti: "Mac status"
         case .posta: "Mail"
         case .firme: "To sign"
         case .pagine: "Pages"
         case .inspiration: "Inspiration"
         case .plaud: "Plaud"
+        case .dati: "Data"
         }
     }
 
@@ -50,12 +56,13 @@ enum Sezione: String, CaseIterable, Identifiable, Hashable {
         case .run: "play.circle.fill"
         case .spesa: "creditcard.fill"
         case .regole: "book.closed.fill"
-        case .strumenti: "wrench.and.screwdriver.fill"
+        case .strumenti: "desktopcomputer"
         case .posta: "envelope.fill"
         case .firme: "signature"
         case .pagine: "books.vertical.fill"
         case .inspiration: "sparkles"
         case .plaud: "waveform"
+        case .dati: "cylinder.split.1x2.fill"
         }
     }
 
@@ -70,12 +77,13 @@ enum Sezione: String, CaseIterable, Identifiable, Hashable {
         case .run: "What is running now, with the lanes and the log, and the earlier runs."
         case .spesa: "The estimate of the paid steps and whether your ANTHROPIC_API_KEY is set."
         case .regole: "How each source downloads and what each step does, with your rules and whether the code respects them."
-        case .strumenti: "The alerts, the settings, the Mac's memory and the disk."
+        case .strumenti: "The Mac's memory, the disk and what starts on its own."
         case .posta: "The rules of your mailboxes, who stays in Primary and who goes to a label. From here you move a sender and carry the rules over to Gmail."
         case .firme: "The contracts waiting for your signature, even if you archived the email. They open from here."
         case .pagine: "The pages I prepared for you, online on your Claude account. In here they are read without sign-in (⇧⌘P)."
         case .inspiration: "The things you save because they inspire you, reels, posts and sites, on a board. They open here, with the video when there is one (⌘0)."
         case .plaud: "The names of who speaks in your Plaud recordings, how solid they are and what is left to name."
+        case .dati: "The data engine in one place. Trust, sources, pipeline, run, rules and cost, each in its own sheet. The number says how many things need a look (⌘1)."
         }
     }
 }
@@ -139,8 +147,25 @@ final class Store {
 
 
     var ricerca = ""
-    var sezione: Sezione = Sezione(rawValue: UserDefaults.standard.string(forKey: "sezione") ?? "") ?? .panoramica {
+    static let chiaveTabDati = "tabDati"
+    //: (Data section) the six engine views are no longer top-level: a saved section among them opens «Data», which hosts
+    //: them in sheets. The right sheet is restored by `tabDati`. The saved rawValue stays their own, as before.
+    var sezione: Sezione = {
+        let salvata = Sezione(rawValue: UserDefaults.standard.string(forKey: "sezione") ?? "") ?? .panoramica
+        return Sezione.motore.contains(salvata) ? .dati : salvata
+    }() {
         didSet { UserDefaults.standard.set(sezione.rawValue, forKey: "sezione") }
+    }
+    //: (Data section) which engine sheet is open inside «Data». Remembered on its own; if the previous save was one of the
+    //: six, it resumes that one, so ⌘3 returns to Pipeline even on first launch.
+    var tabDati: Sezione = {
+        if let t = UserDefaults.standard.string(forKey: Store.chiaveTabDati),
+           let s = Sezione(rawValue: t), Sezione.motore.contains(s) { return s }
+        if let vecchia = UserDefaults.standard.string(forKey: "sezione"),
+           let s = Sezione(rawValue: vecchia), Sezione.motore.contains(s) { return s }
+        return .panoramica
+    }() {
+        didSet { if !modoIstantanea { UserDefaults.standard.set(tabDati.rawValue, forKey: Store.chiaveTabDati) } }
     }
     var selezione: Selezione?
     var ispettore = false
@@ -356,9 +381,13 @@ final class Store {
 
     var coseEsitoImpostazioni: EsitoRiga?
 
-    var schedaImpostazioni = Store.schedaAttivita
+    var schedaImpostazioni = Store.schedaGenerali
+    static let schedaGenerali = "generali"
+    static let schedaAvvisi = "avvisi"
     static let schedaAttivita = "attivita"
     static let schedaInspiration = "inspiration"
+    static let schedaPermessi = "permessi"
+    static let schedaAvanzate = "avanzate"
 
     var coseOrdiniInVolo = 0
 

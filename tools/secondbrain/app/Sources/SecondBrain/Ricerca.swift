@@ -123,7 +123,7 @@ enum ElencoComandi {
         })
         for s in Sezione.allCases {
             out.append(Comando(id: "vai-\(s.rawValue)", nome: "Go to \(s.nome)", frase: "Opens the \(s.nome) section.", simbolo: s.simbolo,
-                               tinta: .accentColor, fermo: nil, lancia: false, pulsante: "Go") { store.sezione = s })
+                               tinta: .accentColor, fermo: nil, lancia: false, pulsante: "Go") { store.ricerca = ""; store.vaiA(s) })
         }
         return out
     }
@@ -213,7 +213,7 @@ struct PaginaRicerca: View {
                         RigaRisultato(simbolo: Simbolo.fullRun, fonte: nil, titolo: r.nome ?? "Run",
                                       sotto: "started \(Quando.frase(r.inizio))", segnale: .run(r)) {
                             store.ricerca = ""
-                            store.sezione = .run
+                            store.vaiA(.run)
                         }
                     }
                 }

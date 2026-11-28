@@ -59,7 +59,7 @@ struct SchedaRunInCorso: View {
                 Text(titolo).font(.headline)
                 Spacer()
                 Button {
-                    store.sezione = .run
+                    store.vaiA(.run)
                 } label: {
                     Label("Open the run", systemImage: "arrow.right.circle")
                 }
@@ -175,7 +175,7 @@ struct Tessere: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14)], spacing: 14) {
             Tessera(titolo: "Sources", valore: "\(fontiOk) of \(fontiVive.count)", nota: "updated",
                     aiuto: "The live sources that have fresh data, out of the total that download or that you bring. Click to see them one by one.") {
-                store.sezione = .fonti
+                store.vaiA(.fonti)
             } visual: {
                 Anello(frazione: frazione(fontiOk, fontiVive.count), colore: colore(fontiVive.map(\.salute))) {
                     Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 15, weight: .semibold))
@@ -188,7 +188,7 @@ struct Tessere: View {
             Tessera(titolo: "Pipeline", valore: "\(stadiChiusi) of \(stadiGratuiti.count)",
                     nota: notaPipeline,
                     aiuto: "The free steps that last time closed without errors. The gray circle means new data arrived afterward, and the line below says since when they haven't run. Click for the Pipeline.") {
-                store.sezione = .pipeline
+                store.vaiA(.pipeline)
             } visual: {
                 Anello(frazione: frazione(stadiChiusi, stadiGratuiti.count), colore: colorePipeline) {
                     Image(systemName: "point.3.filled.connected.trianglepath.dotted").font(.system(size: 15, weight: .semibold))
@@ -199,7 +199,7 @@ struct Tessere: View {
                     valore: ultimoFull.valore,
                     nota: ultimoFull.nota,
                     aiuto: "The last full run, that is download and re-read, how it ended and how long it took. Click for the Run section.") {
-                store.sezione = .run
+                store.vaiA(.run)
             } visual: {
                 if ultimoFull.vivo {
                     Anello(frazione: 0.75, colore: Salute.inCorso.colore) { ProgressView().controlSize(.small) }
@@ -210,7 +210,7 @@ struct Tessere: View {
             }
             Tessera(titolo: "Expected spend", valore: spesa.valore, nota: spesa.nota,
                     aiuto: "What the paid steps would cost if you chose them all, from the last estimate. Nothing starts from here. Click for Spend and keys.") {
-                store.sezione = .spesa
+                store.vaiA(.spesa)
             } visual: {
                 TesseraIcona(simbolo: "creditcard.fill", colore: .purple, lato: 52)
             }
@@ -352,7 +352,7 @@ struct StrisciaFasi: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TitoloGruppo(titolo: "The chain", conteggio: "\(stato.stadi.count) steps in \(stato.fasi.count) phases") {
-                Button("Open the pipeline") { store.sezione = .pipeline }
+                Button("Open the pipeline") { store.vaiA(.pipeline) }
                     .buttonStyle(.link)
             }
             HStack(alignment: .top, spacing: 0) {
@@ -389,7 +389,7 @@ struct NodoFase: View {
         Button {
             store.fasiChiuse.remove(fase.id)
             store.selezione = .fase(fase.id)
-            store.sezione = .pipeline
+            store.vaiA(.pipeline)
         } label: {
             VStack(spacing: 6) {
                 Anello(frazione: Self.frazione(fase, stato: stato), colore: colore, lato: lato, spessore: 5) {

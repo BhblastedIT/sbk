@@ -12,12 +12,24 @@ struct ImpostazioniApp: View {
     var body: some View {
         @Bindable var store = store
         TabView(selection: $store.schedaImpostazioni) {
+            PannelloGenerali()
+                .tabItem { Label("General", systemImage: "gearshape") }
+                .tag(Store.schedaGenerali)
+            PannelloAvvisi()
+                .tabItem { Label("Alerts", systemImage: "bell") }
+                .tag(Store.schedaAvvisi)
             PannelloImpostazioniCose()
                 .tabItem { Label(Sezione.cose.nome, systemImage: Sezione.cose.simbolo) }
                 .tag(Store.schedaAttivita)
             PannelloImpostazioniInspiration()
                 .tabItem { Label(Sezione.inspiration.nome, systemImage: Sezione.inspiration.simbolo) }
                 .tag(Store.schedaInspiration)
+            PannelloPermessi()
+                .tabItem { Label("Permissions", systemImage: "hand.raised") }
+                .tag(Store.schedaPermessi)
+            PannelloAvanzate()
+                .tabItem { Label("Advanced", systemImage: "gearshape.2") }
+                .tag(Store.schedaAvanzate)
         }
     }
 }

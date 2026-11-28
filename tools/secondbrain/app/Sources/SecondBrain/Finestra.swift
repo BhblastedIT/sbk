@@ -100,6 +100,7 @@ struct Contenuto: View {
                 case .pagine: PaginaPagine(stato: stato)
                 case .inspiration: PaginaInspiration(stato: stato)
                 case .plaud: PaginaPlaud(stato: stato)
+                case .dati: PaginaDati(stato: stato)
                 }
             } else {
                 Caricamento()
@@ -151,6 +152,10 @@ struct PaginaScorrevole<Contenuto: View>: View {
 struct BarraLaterale: View {
     @Environment(Store.self) private var store
 
+    //: (Data section) the short bar: one top level for the whole data engine («Data»). Tasks stays on top on its own. The
+    //: six engine views no longer appear on their own, they live in the sheets of «Data».
+    static let barraB: [Sezione] = [.posta, .firme, .pagine, .inspiration, .plaud, .dati, .strumenti]
+
     var body: some View {
 
         let scelta = Binding<Sezione?>(get: { store.sezione }, set: { if let s = $0 { store.sezione = s; store.ricerca = "" } })
@@ -161,12 +166,10 @@ struct BarraLaterale: View {
                     .tag(Sezione.cose)
             }
             Section {
-                ForEach(Sezione.allCases.filter { $0 != .cose }) { s in
+                ForEach(BarraLaterale.barraB) { s in
                     VoceBarra(sezione: s)
                         .tag(s)
                 }
-            } header: {
-                Text("SBK")
             }
         }
         .listStyle(.sidebar)
@@ -181,7 +184,8 @@ struct VoceBarra: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        let vivo = sezione == .run && (store.runVivo != nil || store.stato?.da_fuori.attivo == true)
+        //: (Data section) «Data» pulses when a run is alive, the same condition that pulsed «Run» before.
+        let vivo = (sezione == .run || sezione == .dati) && (store.runVivo != nil || store.stato?.da_fuori.attivo == true)
         Label {
             HStack(spacing: 5) {
                 Text(sezione.nome)
@@ -208,20 +212,14 @@ struct VoceBarra: View {
     private var conteggio: Int {
 
         if sezione == .cose { return store.cose?.davanti ?? 0 }
-        guard let s = store.stato else { return 0 }
+        //: (Data section) «Data» carries the sum of the six engine views.
+        if sezione == .dati { return store.conteggioDati }
+        guard store.stato != nil else { return 0 }
         switch sezione {
-        case .fonti:
-            return s.fonti.filter {
-                ["a_mano", "da_sole", "inventari"].contains($0.gruppo) && ["attenzione", "errore"].contains($0.salute)
-            }.count
-        case .pipeline:
-
-            return s.stadi.filter { $0.salute == "errore" }.count
-        case .panoramica:
-
-
-
-            return s.da_sistemare.filter { $0.livello == "errore" }.count
+        case .fonti, .pipeline, .panoramica:
+            //: the same logic as «Data» for the six, one place: in the Data section these are no longer in the bar, but the
+            //: count stays correct if they were ever top-level again.
+            return store.conteggioMotore(sezione)
         case .inspiration:
 
 
@@ -244,9 +242,36 @@ struct PiedeBarra: View {
                 RigaMac(memoria: m, sonno: store.stato?.sonno)
             }
             rigaLettura
+            //: (Data section) the Settings door at the foot of the bar: it opens the same window as ⌘, (one hub), not a
+            //: second copy inside the main window.
+            rigaImpostazioni
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    @ViewBuilder private var rigaImpostazioni: some View {
+        if #available(macOS 14.0, *) {
+            SettingsLink {
+                Label("Settings", systemImage: "gearshape")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .help("SBK's settings: language, alerts, thresholds, permissions (⌘,)")
+        } else {
+            Button {
+                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            } label: {
+                Label("Settings", systemImage: "gearshape")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .help("SBK's settings: language, alerts, thresholds, permissions (⌘,)")
+        }
     }
 
     private var rigaLettura: some View {
@@ -456,7 +481,7 @@ struct Capsula: View {
 
     var body: some View {
         Button {
-            store.sezione = .run
+            store.vaiA(.run)
         } label: {
             HStack(spacing: Spazio.fratelli) {
                 contenuto
@@ -649,7 +674,7 @@ struct Fasce: View {
             if diSistema, let r = store.mentreEriVia.last {
                 Fascia(salute: Segnale.run(r).salute, testo: Self.fraseMentreEriVia(r), dettaglio: r.frase, pulsantiSotto: pulsantiSotto) {
                     Button("See") {
-                        store.sezione = .run
+                        store.vaiA(.run)
                         store.mentreEriVia = []
                     }
                     Button("Close") { store.mentreEriVia = [] }

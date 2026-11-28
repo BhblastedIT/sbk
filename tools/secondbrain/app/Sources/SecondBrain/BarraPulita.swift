@@ -12,9 +12,42 @@ import SwiftUI
 
 
 extension Store {
+    /// the whole system alert banners only in Overview; in the other pages they live in the bar sign (`Fasce.Quali`).
+    /// (Data section) Overview now lives inside «Data», so this also holds there on its Overview sheet.
+    var avvisiInteri: Bool { sezione == .panoramica || (sezione == .dati && tabDati == .panoramica) }
 
+    /// (Data section) Go to a section: if it is one of the six engine views, open «Data» on its sheet, so the shortcuts
+    /// and the cross-links of before reach the same content. The others stay top-level.
+    func vaiA(_ s: Sezione) {
+        if Sezione.motore.contains(s) {
+            tabDati = s
+            sezione = .dati
+        } else {
+            sezione = s
+        }
+    }
 
-    var avvisiInteri: Bool { sezione == .panoramica }
+    /// (Data section) how many things need a look in an engine sheet, same logic as the old `VoceBarra`: live sources not
+    /// in order, steps in error, the red rows of «To fix». The other sheets do not count.
+    func conteggioMotore(_ s: Sezione) -> Int {
+        guard let st = stato else { return 0 }
+        switch s {
+        case .fonti:
+            return st.fonti.filter {
+                ["a_mano", "da_sole", "inventari"].contains($0.gruppo) && ["attenzione", "errore"].contains($0.salute)
+            }.count
+        case .pipeline:
+            return st.stadi.filter { $0.salute == "errore" }.count
+        case .panoramica:
+            return st.da_sistemare.filter { $0.livello == "errore" }.count
+        default:
+            return 0
+        }
+    }
+
+    /// (Data section) the badge of «Data»: the sum of what needs a look in the six sheets, so the «there is something in
+    /// the data» signal stays in the bar at the top level.
+    var conteggioDati: Int { Sezione.motore.reduce(0) { $0 + conteggioMotore($1) } }
 }
 
 

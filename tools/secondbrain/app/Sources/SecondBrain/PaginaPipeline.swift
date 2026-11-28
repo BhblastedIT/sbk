@@ -97,7 +97,7 @@ struct SchedaFase: View {
                 let ok = vive.filter { ["ok", "in_corso"].contains($0.salute) }.count
                 RigaNota(simbolo: "tray.and.arrow.down.fill", tinta: .blue,
                          testo: "\(ok) of \(vive.count) sources up to date. Each has its own card in Sources.") {
-                    Button("Open the sources") { store.sezione = .fonti }
+                    Button("Open the sources") { store.vaiA(.fonti) }
                 }
             }
             if fase.pagata {

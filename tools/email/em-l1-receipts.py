@@ -16,7 +16,6 @@
 
 
 
-
 from __future__ import annotations
 
 import argparse
@@ -54,7 +53,6 @@ RECEIPT_DOMAINS: frozenset[str] = frozenset(
 )
 
 
-# Multilingual (EN/IT) subject keywords that mark a payment receipt.
 _SUBJECT_HINTS = (
     "receipt",
     "ricevuta",

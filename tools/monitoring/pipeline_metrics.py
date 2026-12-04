@@ -75,8 +75,27 @@ def log_pipeline_run(
     exit_code: int | None = None,
     entities_out: int | None = None,
     caller: str = "unknown",
+    *,
+    stadio_id: str | None = None,
+    lavoro: dict | None = None,
+    seg_ratio_inizio: float | None = None,
+    seg_ratio_fine: float | None = None,
+    run_id: str | None = None,
+    modo: str | None = None,
 ) -> None:
     ""
+
+
+
+
+
+
+
+
+
+
+
+
     _ensure_dir()
     _maybe_rotate()
 
@@ -93,6 +112,18 @@ def log_pipeline_run(
         entry["exit_code"] = exit_code
     if entities_out is not None:
         entry["entities_out"] = entities_out
+    if stadio_id:
+        entry["stadio_id"] = stadio_id
+    if lavoro is not None:
+        entry["lavoro"] = lavoro
+    if seg_ratio_inizio is not None:
+        entry["seg_ratio_inizio"] = round(seg_ratio_inizio, 3)
+    if seg_ratio_fine is not None:
+        entry["seg_ratio_fine"] = round(seg_ratio_fine, 3)
+    if run_id:
+        entry["run_id"] = run_id
+    if modo:
+        entry["modo"] = modo
 
     try:
         with open(METRICS_FILE, "a", encoding="utf-8") as f:

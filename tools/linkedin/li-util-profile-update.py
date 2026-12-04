@@ -52,7 +52,7 @@ def load_enriched_profiles():
     ""
     if not PROFILES_ENRICHED.exists():
         log.error(f"Enriched profiles not found: {PROFILES_ENRICHED}")
-        log.error("Run first: node tools/linkedin-profile-scraper.js")
+        log.error("Run first: node tools/linkedin/li-l0-scraper.js --live (it writes this file)")
         sys.exit(1)
 
     with open(PROFILES_ENRICHED) as f:
@@ -387,7 +387,9 @@ def main():
         log.info("[DRY RUN] No files were modified.")
     else:
         log.info("Backups saved as .parquet.bak")
-        log.info("NOTE: For full score recalculation, run: python3 tools/cross-source-merge.py")
+        log.info(
+            "NOTE: For full score recalculation, run: python3 tools/cross-source/xs-l2-merge.py"
+        )
 
     log.info("=" * 60)
 

@@ -339,10 +339,10 @@ def classe_temporale(attributo: str) -> str:
     esatta = TEMPORALITA.get(a)
     if esatta:
         return esatta
-    # Plugins on the generic intake write communication.<plugin>_interactions,
-    # _first_contact and _last_contact (xs-l2-knowledge-extract.py, source "plugins"):
-    # counts and dates that are recomputed at every run, AGGREGATO like their Slack and
-    # LinkedIn equivalents above, so a new value replaces the old one.
+
+
+
+
     if a.startswith("communication.") and a.endswith(
         ("_interactions", "_first_contact", "_last_contact")
     ):

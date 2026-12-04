@@ -334,7 +334,7 @@ def run():
 
 
 if __name__ == "__main__":
-    # A dry run skips the pipeline wrapper too: it would log a metrics row (and a failure row) in the data root.
+
     if "--dry-run" in sys.argv[1:]:
         main()
     else:

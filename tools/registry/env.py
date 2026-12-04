@@ -48,6 +48,20 @@ SAFE_ENV_ALLOWLIST = frozenset(
 PAID_ENV_PREFIXES = ("ANTHROPIC_",)
 
 
+def _a_consumo(key: str) -> bool:
+    ""
+
+
+    if any(key.startswith(p) for p in PAID_ENV_PREFIXES):
+        return True
+    try:
+        import porta_consumo
+    except ImportError:
+        return False
+    return porta_consumo.a_consumo(key)
+
+
+
 _SECRET_PATTERNS = (
     re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}"),
     re.compile(r"sk-[A-Za-z0-9]{20,}"),
@@ -106,15 +120,14 @@ def build_env(
 
     if extra:
         for key, value in extra.items():
-            is_paid_key = any(key.startswith(p) for p in PAID_ENV_PREFIXES)
-            if is_paid_key and not paid:
+            if _a_consumo(key) and not paid:
                 continue
             out[key] = value
 
     if not paid:
 
         for key in list(out):
-            if any(key.startswith(p) for p in PAID_ENV_PREFIXES):
+            if _a_consumo(key):
                 del out[key]
 
     return out

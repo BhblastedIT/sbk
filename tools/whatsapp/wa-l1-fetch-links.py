@@ -12,17 +12,6 @@ one request every --rate-limit seconds. Output: <data root>/whatsapp/links/.
     uv run python tools/whatsapp/wa-l1-fetch-links.py --fetch --max-urls 50
 """
 
-
-
-
-
-
-
-
-
-
-
-
 from __future__ import annotations
 
 import argparse

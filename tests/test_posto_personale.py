@@ -133,6 +133,17 @@ def _presa(presi: str, fuori: str, via: str) -> str:
 
 
 
+def test_la_cartella_dei_dati_e_l_altra_meta_del_posto_personale(tmp_path, monkeypatch):
+    ""
+
+    monkeypatch.delitem(sys.modules, "sbk_config", raising=False)
+    monkeypatch.setenv("SBK_DATA_ROOT", str(tmp_path / "dati"))
+    assert sb_personal.cartella_dati() == tmp_path / "dati" / Path(*sb_personal.CARTELLA_DATI)
+    assert sb_personal.cartella_dati().parent == sb_personal.cartella().parent
+    assert sb_personal.CARTELLA_DATI[0] == CARTELLA[0] and sb_personal.CARTELLA_DATI != CARTELLA
+    assert not (tmp_path / "dati").exists()
+
+
 def test_senza_cartella_e_con_la_cartella_vuota_nessun_campo_in_piu(tmp_path):
     senza = _stato(tmp_path / "senza")
     _personale(tmp_path / "vuota", {})

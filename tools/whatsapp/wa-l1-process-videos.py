@@ -13,16 +13,6 @@ Output: <data root>/whatsapp/videos/.
     uv run python tools/whatsapp/wa-l1-process-videos.py --process --skip-keyframes
 """
 
-
-
-
-
-
-
-
-
-
-
 from __future__ import annotations
 
 import argparse

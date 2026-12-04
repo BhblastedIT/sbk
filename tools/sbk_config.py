@@ -69,9 +69,16 @@ DATA_ROOT = Path(os.environ.get("SBK_DATA_ROOT") or str(Path.home() / ".sbk-data
 def _load_user_config() -> dict:
     import json
 
+    # One reader for your own values (tools/dati_propri.py): its folder is personal/data/ under the data root, so the
+    # sbk.config.json of people who already installed stays where it is. The folder name lives only in sb_personal.py.
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.append(here)
+    import dati_propri
+
     candidates = [
         os.environ.get("SBK_CONFIG"),
-        DATA_ROOT / "personal" / "data" / "sbk.config.json",
+        dati_propri.percorso("sbk.config.json"),
         DATA_ROOT / "sbk.config.json",
         Path(__file__).resolve().parents[1] / "sbk.config.json",
     ]

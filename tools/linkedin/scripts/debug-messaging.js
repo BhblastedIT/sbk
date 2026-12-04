@@ -40,7 +40,7 @@ const CONFIRM =
 if (!CONFIRM) {
   process.stderr.write(
     '[debug-messaging] This is a one-off DEBUG tool that opens LinkedIn /messaging/ live.\n' +
-      '  It is gated to avoid triggering LinkedIn account restrictions.\n' +
+      '  It is gated to prevent accidental hits against a restricted account.\n' +
       '  Re-run with `--confirm` (or LI_DEBUG_CONFIRM=1) to actually open the page.\n' +
       '  Nothing was done. No LinkedIn calls made.\n'
   );
@@ -55,7 +55,7 @@ if (!CONFIRM) {
 
 
   const guard = new safety.LinkedInSafetyGuard({ sessionCap: 1 });
-  guard.assertUnderCaps(); // refuse if the 40/day aggregate is already spent
+  guard.assertUnderCaps();
 
   const browser = await chromium.launch({ headless: true, slowMo: 100 });
   const context = await browser.newContext({ storageState: './linkedin-session.json' });

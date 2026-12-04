@@ -36,6 +36,10 @@
 
 
 
+
+
+
+
 from __future__ import annotations
 
 import contextlib
@@ -48,6 +52,11 @@ from pathlib import Path
 
 
 CARTELLA = ("personal", "features")
+
+
+
+
+CARTELLA_DATI = ("personal", "data")
 
 
 
@@ -70,13 +79,22 @@ def radice_dati() -> Path:
     if config is not None and getattr(config, "DATA_ROOT", None) is not None:
         if str(config.DATA_ROOT).strip() not in ("", "."):
             return Path(config.DATA_ROOT)
-    valore = (os.environ.get("SBK_DATA_ROOT") or "").strip()
-    return Path(valore or str(Path.home() / ".sbk-data")).expanduser()
+
+
+    valore = (os.environ.get("SBK_DATA_ROOT") or "").strip() or str(Path.home() / ".sbk-data")
+    return Path(valore).expanduser()
 
 
 def cartella() -> Path:
     ""
     return radice_dati().joinpath(*CARTELLA)
+
+
+def cartella_dati() -> Path:
+    ""
+
+
+    return radice_dati().joinpath(*CARTELLA_DATI)
 
 
 def personali(schema: str, accanto: Path) -> tuple[list[Path], list[Path]]:

@@ -25,18 +25,6 @@ in place. With no transcriptions folder it does nothing.
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 from __future__ import annotations
 
 import argparse

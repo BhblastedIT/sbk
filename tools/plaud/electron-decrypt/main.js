@@ -1,14 +1,10 @@
 const { app, safeStorage } = require('electron');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 
-// The Plaud desktop app's own folder in your home.
-const PLAUD_DIR = path.join(os.homedir(), 'Library', 'Application Support', 'Plaud');
 
-
-app.setPath('userData', PLAUD_DIR);
-app.name = 'Plaud';  // Match keychain "Plaud Safe Storage"
+app.setPath('userData', path.join(require('os').homedir(), 'Library/Application Support/Plaud'));
+app.name = 'Plaud';
 
 app.whenReady().then(async () => {
   try {
@@ -19,7 +15,7 @@ app.whenReady().then(async () => {
       return;
     }
 
-    const encPath = path.join(PLAUD_DIR, 'encryption.json');
+    const encPath = path.join(require('os').homedir(), 'Library/Application Support/Plaud/encryption.json');
     const enc = JSON.parse(fs.readFileSync(encPath, 'utf8'));
 
     const result = {};

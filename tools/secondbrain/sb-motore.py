@@ -14,6 +14,44 @@ from pathlib import Path
 QUI = Path(__file__).resolve().parent
 
 
+def _estensioni() -> list:
+    """The command modules: every `sb_comandi_<name>.py` next to this file, then the ones in the personal folder of
+    whoever installs (`sb_personal.py`), each in name order. This file never names them. A module that doesn't load
+    doesn't stop the others: its command goes on to the full engine, which says in words that it isn't there."""
+    if str(QUI) not in sys.path:
+        sys.path.insert(0, str(QUI))
+    out = []
+    try:
+        import sb_personal
+
+        suoi = sb_personal.personali("sb_comandi_*.py", QUI)[0]
+    except Exception:  # noqa: BLE001 -- without the personal-folder file, only the modules next to this file
+        suoi = []
+    for f in sorted(QUI.glob("sb_comandi_*.py")) + suoi:
+        try:
+            out.append(
+                importlib.import_module(f.stem) if f.parent == QUI else sb_personal.carica(f)
+            )
+        except Exception:  # noqa: BLE001 -- the full engine says it, and tries again
+            continue
+    return out
+
+
+def _comandi_veloci() -> dict[str, list]:
+    """Command name -> the functions of the command modules that serve it, in the order they register. Each one gets
+    `argv` and returns the exit code, or None if the command isn't its own and goes on."""
+    comandi: dict[str, list] = {}
+
+    def registra(nome: str, fai) -> None:
+        comandi.setdefault(nome, []).append(fai)
+
+    for modulo in _estensioni():
+        fai = getattr(modulo, "registra_veloci", None)
+        if callable(fai):
+            fai(registra)
+    return comandi
+
+
 def _veloce(argv: list[str]) -> int | None:
     ""
     if argv[1:2] == ["agente"]:
@@ -81,6 +119,11 @@ def _veloce(argv: list[str]) -> int | None:
         sys.stdout.buffer.write(sb_attivita.json_per_app(risposta) + b"\n")
         sys.stdout.buffer.flush()
         return 0
+    # last, the commands of the command modules (`_comandi_veloci`); a command nobody takes goes to the full engine
+    for fai in _comandi_veloci().get(argv[1] if len(argv) > 1 else "", ()):
+        esito = fai(argv)
+        if esito is not None:
+            return esito
     return None
 
 

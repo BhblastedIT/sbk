@@ -51,6 +51,8 @@ node_modules/
 *.duckdb
 # a PDF dossier (tools/util/gen-dossier-pdf.py writes under the data root, this is a safety net)
 *.pdf
+# your personal app sections: a link to ~/.sbk-data/personal/features/app/, made again at every install
+/tools/secondbrain/app/Sources/SecondBrain/Personal
 
 # === SYSTEM ===
 .DS_Store

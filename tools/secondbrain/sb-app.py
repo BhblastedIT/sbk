@@ -74,7 +74,6 @@ import sorgenti  # noqa: E402
 import sbk_config  # noqa: E402
 from sbk_config import DATA_ROOT  # noqa: E402
 
-
 CONTRATTO = 2
 PY = ["uv", "run", "python"]
 SYSTEM = DATA_ROOT / "system"
@@ -4069,7 +4068,7 @@ def cmd_stato(fresco: bool = False) -> dict:
         av["previsione"] = previsione(av, durate_tipiche, inizio=run_app.get("inizio"))
     if da_fuori.get("giro"):
         da_fuori["giro"]["previsione"] = previsione(da_fuori["giro"], durate_tipiche)
-    return {
+    stato = {
         "contratto": CONTRATTO,
         "impronta": impronta,
         "generato": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
@@ -4135,6 +4134,9 @@ def cmd_stato(fresco: bool = False) -> dict:
 
         "tempo_ms": round((time.perf_counter() - t0) * 1000),
     }
+    # the fields of the command modules, only added (without a module they're missing and the state goes out)
+    _campi_delle_estensioni(stato)
+    return stato
 
 
 
@@ -7673,6 +7675,87 @@ def cmd_verifica_annulla() -> dict:
     return {"ok": True, "risposte": len(righe)}
 
 
+class _Estensioni:
+    """The registry of what the command modules add to the engine: their commands, their fields of the state and the
+    functions the engine asks for by name. This file never names those modules: it finds them next to itself
+    (`sb_comandi_<name>.py`) and in the personal folder of whoever installs (`sb_personal.py`), and calls their
+    `registra_app(registro)`. Without a module its commands say they aren't there, and the rest works the same."""
+
+    def __init__(self) -> None:
+        #: command name -> (aggiungi, esegui): `aggiungi(sub)` writes its verbs in argparse, once per group;
+        #: `esegui(args, app)` returns the answer, or (answer, exit code)
+        self.comandi: dict = {}
+        self.aggiunte: list = []
+        #: `fai(stato, app)`: adds its fields, never over the ones already there
+        self.campi: list = []
+        self.funzioni: dict = {}
+        #: the modules that don't load, with the file name and the error: the missing command says them
+        self.guasti: list[str] = []
+
+    def comandi_(self, nomi, aggiungi, esegui) -> None:
+        self.aggiunte.append(aggiungi)
+        for nome in nomi:
+            self.comandi[nome] = (aggiungi, esegui)
+
+    def campi_stato(self, fai) -> None:
+        self.campi.append(fai)
+
+    def funzione(self, nome, fai) -> None:
+        self.funzioni[nome] = fai
+
+
+@functools.lru_cache(maxsize=1)
+def _estensioni() -> _Estensioni:
+    """The registry, filled once per process by the `sb_comandi_*.py` modules next to this file and then by the ones in
+    the personal folder, each in name order. A module that doesn't load doesn't stop the others and stays in `guasti`;
+    a personal module with the name of one next to this file isn't loaded, and stays in `guasti` too."""
+    reg = _Estensioni()
+    qui = Path(__file__).resolve().parent
+    if str(qui) not in sys.path:
+        sys.path.insert(0, str(qui))
+    try:
+        import sb_personal
+
+        suoi, saltati = sb_personal.personali("sb_comandi_*.py", qui)
+    except Exception:  # noqa: BLE001 -- without the personal-folder file, only the modules next to this file
+        suoi, saltati = [], []
+    for f in sorted(qui.glob("sb_comandi_*.py")) + suoi:
+        try:
+            modulo = importlib.import_module(f.stem) if f.parent == qui else sb_personal.carica(f)
+            fai = getattr(modulo, "registra_app", None)
+            if callable(fai):
+                fai(reg)
+        except Exception as e:  # noqa: BLE001 -- the missing command says it, the engine doesn't fall
+            reg.guasti.append(f"{f.name if f.parent == qui else f}: {type(e).__name__}: {e}"[:200])
+    for f in saltati + list(getattr(P, "_PAROLE_SALTATE", [])):
+        reg.guasti.append(f"{f}: has the name of an engine module, rename it")
+    reg.guasti += getattr(P, "_PAROLE_GUASTE", [])
+    return reg
+
+
+def _campi_delle_estensioni(stato: dict) -> None:
+    """The fields of the state from the command modules, only added. If one raises, the state still goes out and the
+    error name stays in `estensioni_errore`."""
+    app = sys.modules[__name__]
+    for fai in _estensioni().campi:
+        try:
+            fai(stato, app)
+        except Exception as e:  # noqa: BLE001
+            stato.setdefault("estensioni_errore", type(e).__name__)
+
+
+def _comando_che_manca(nome: str) -> int:
+    """A command this engine doesn't know: it isn't in this edition, or the module that adds it doesn't load. Said in
+    words, in JSON like the other answers and one line on stderr, exit 2 like argparse, no Python traceback."""
+    frase = f"The command «{nome}» isn't in this edition of the app."
+    guasti = _estensioni().guasti
+    if guasti:
+        frase += " A command module doesn't load: " + "; ".join(guasti)
+    print(json.dumps({"ok": False, "errore": frase, "comando": nome}, ensure_ascii=False))
+    print(f"sb-app.py: {frase}", file=sys.stderr)
+    return 2
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=((__doc__ or "").strip().splitlines() or ["Engine of the SBK macOS app"])[0]
@@ -7765,9 +7848,29 @@ def main() -> int:
     ce.add_argument("--fonte", default=None)
     ce.add_argument("--dal", default=None)
     ce.add_argument("--quanti", type=int, default=12)
+    # the verbs of the command modules (`_estensioni`), after the engine's own
+    for aggiungi in _estensioni().aggiunte:
+        aggiungi(sub)
+    # a command nobody added is said in words instead of argparse's line
+    errore_di_argparse = ap.error
+
+    def _errore(messaggio: str):
+        primo = sys.argv[1] if len(sys.argv) > 1 else ""
+        if primo and not primo.startswith("-") and primo not in sub.choices:
+            raise SystemExit(_comando_che_manca(primo))
+        errore_di_argparse(messaggio)
+
+    ap.error = _errore
     args = ap.parse_args()
 
-    if args.cmd == "stato":
+    esteso = _estensioni().comandi.get(args.cmd)
+    if esteso is not None:
+        out = esteso[1](args, sys.modules[__name__])
+        if isinstance(out, tuple):
+            out, codice = out
+            print(json.dumps(out, ensure_ascii=False, default=str))
+            return codice
+    elif args.cmd == "stato":
         out = cmd_stato(args.fresco)
     elif args.cmd == "eta":
         out = cmd_eta()

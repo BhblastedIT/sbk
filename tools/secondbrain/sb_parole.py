@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-
 STADI: dict[str, tuple[str, str]] = {
     "l0_download": (
         "Source download",
@@ -658,3 +657,88 @@ def nome_fonte(fid: str) -> str:
 
 def descrizione_fonte(fid: str, cosa_e: str = "") -> str:
     return FONTI.get(fid, ("", cosa_e))[1]
+
+
+# --- The words of the command modules (next to this file and in the personal folder) -----------------------------
+# Every `sb_parole_*.py` next to this file, then the ones in the personal folder of whoever installs (`sb_personal.py`),
+# each in name order, read again every time this module loads: the names in its `NOMI` become names of this module,
+# and if this module has `SEZIONI` the entries of its `SEZIONI` go in before `SEZIONI_PRIMA_DI`. A personal module that
+# doesn't load, or has the name of one next to this file, is skipped; sb-app.py says it with the modules that don't load.
+
+#: section -> the extra line of its tooltip; the words modules fill it
+SEZIONI_SOLO_EDIZIONE: dict[str, str] = {}
+_PAROLE_GUASTE: list[str] = []
+_PAROLE_SALTATE: list = []
+
+
+def _parole_aggiunte() -> list:
+    """The `sb_parole_*.py` modules next to this file and then in the personal folder, loaded afresh, in name order."""
+    import glob as _glob
+    import importlib.util as _iu
+    import os as _os
+
+    cartella = _os.path.dirname(_os.path.abspath(globals().get("__file__") or "sb_parole.py"))
+    out = []
+    for percorso in sorted(_glob.glob(_os.path.join(cartella, "sb_parole_*.py"))):
+        nome = _os.path.splitext(_os.path.basename(percorso))[0]
+        spec = _iu.spec_from_file_location(nome, percorso)
+        modulo = _iu.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        out.append(modulo)
+    return out + _parole_personali(cartella)
+
+
+def _parole_personali(cartella: str) -> list:
+    """The `sb_parole_*.py` modules of the personal folder (`sb_personal.py`, loaded by path like this file)."""
+    import importlib.util as _iu
+    import os as _os
+
+    try:
+        spec = _iu.spec_from_file_location("sb_personal", _os.path.join(cartella, "sb_personal.py"))
+        posto = _iu.module_from_spec(spec)
+        spec.loader.exec_module(posto)
+        suoi, saltati = posto.personali("sb_parole_*.py", cartella)
+    except Exception:  # noqa: BLE001 -- without the personal-folder file, only the modules next to this file
+        return []
+    _PAROLE_SALTATE.extend(saltati)
+    out = []
+    for percorso in suoi:
+        try:
+            spec = _iu.spec_from_file_location(percorso.stem, percorso)
+            modulo = _iu.module_from_spec(spec)
+            spec.loader.exec_module(modulo)
+            out.append(modulo)
+        except Exception as e:  # noqa: BLE001 -- a broken personal module doesn't stop the words
+            _PAROLE_GUASTE.append(f"{percorso}: {type(e).__name__}: {e}"[:200])
+    return out
+
+
+def _con_le_sezioni(sezioni: dict, nuove: dict, prima_di: str | None) -> dict:
+    """`sezioni` with the `nuove` entries put before the key `prima_di` (at the end if it isn't there), same order."""
+    if not nuove:
+        return sezioni
+    out: dict = {}
+    for k, v in sezioni.items():
+        if k == prima_di:
+            out.update(nuove)
+        out[k] = v
+    for k, v in nuove.items():
+        out.setdefault(k, v)
+    return out
+
+
+def _unisci_parole_aggiunte() -> None:
+    g = globals()
+    for modulo in _parole_aggiunte():
+        for nome in getattr(modulo, "NOMI", ()):
+            g[nome] = getattr(modulo, nome)
+        if "SEZIONI" in g:
+            g["SEZIONI"] = _con_le_sezioni(
+                g["SEZIONI"],
+                getattr(modulo, "SEZIONI", {}),
+                getattr(modulo, "SEZIONI_PRIMA_DI", None),
+            )
+        SEZIONI_SOLO_EDIZIONE.update(getattr(modulo, "SEZIONI_SOLO_EDIZIONE", {}))
+
+
+_unisci_parole_aggiunte()

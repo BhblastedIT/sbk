@@ -18,11 +18,6 @@ import re
 import sys
 import tempfile
 
-
-
-
-
-
 try:  # noqa: UP017
     from datetime import UTC, datetime, timedelta
 except ImportError:
@@ -76,6 +71,7 @@ def _load_user_config() -> dict:
 
     candidates = [
         os.environ.get("SBK_CONFIG"),
+        DATA_ROOT / "personal" / "data" / "sbk.config.json",
         DATA_ROOT / "sbk.config.json",
         Path(__file__).resolve().parents[1] / "sbk.config.json",
     ]

@@ -62,6 +62,35 @@ XCODE = "/Applications/Xcode.app/Contents/Developer"
 
 SEGNO_AGGIORNAMENTO = Path.home() / "Library" / "Caches" / BUNDLE_ID / "aggiornamento-in-corso"
 
+#: your personal app sections are linked into the package under this name (ignored by git, made again at every install)
+PERSONAL_LINK = PACCHETTO / "Sources" / "SecondBrain" / "Personal"
+
+
+def personal_app_folder() -> Path:
+    """`<data root>/personal/features/app/`: your own Swift sections, outside the repo. Updates never touch it."""
+    root = Path(os.environ.get("SBK_DATA_ROOT") or str(Path.home() / ".sbk-data")).expanduser()
+    return root / "personal" / "features" / "app"
+
+
+def link_personal() -> None:
+    """Link your personal app folder into the package, so the build compiles your sections too.
+
+    No folder, or no Swift file in it: no link, and the app builds with its own sections only.
+    """
+    folder = personal_app_folder()
+    has_files = folder.is_dir() and any(folder.rglob("*.swift"))
+    if PERSONAL_LINK.is_symlink():
+        if has_files and PERSONAL_LINK.resolve() == folder.resolve():
+            return
+        PERSONAL_LINK.unlink()
+    elif PERSONAL_LINK.exists():
+        sys.exit(
+            f"⛔ {PERSONAL_LINK} is a real folder, not a link. Move its files to {folder} and run the install again."
+        )
+    if has_files:
+        PERSONAL_LINK.symlink_to(folder, target_is_directory=True)
+        print(f"✅ your personal sections: {folder}")
+
 
 def _corri(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
@@ -69,7 +98,11 @@ def _corri(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 
 def compila() -> Path:
     binario = PACCHETTO / ".build" / "release" / NOME
-    sorgenti = [*PACCHETTO.glob("Sources/**/*.swift"), PACCHETTO / "Package.swift"]
+    sorgenti = [
+        *PACCHETTO.glob("Sources/**/*.swift"),
+        *PERSONAL_LINK.glob("**/*.swift"),
+        PACCHETTO / "Package.swift",
+    ]
     for tentativo in (1, 2):
         r = _corri(["swift", "build", "-c", "release"], cwd=PACCHETTO, timeout=1800)
         if r.returncode != 0:
@@ -513,6 +546,7 @@ def main() -> int:
 
     rilascio = None if args.solo_build else sb_versioni.proponi_bump()
     versione = rilascio["prossima"] if rilascio else None
+    link_personal()
     binario = compila()
     bundle, come = impacchetta(binario, versione)
     print(f"✅ bundle {bundle}" + (f" {versione}" if versione else "") + f", {come}")

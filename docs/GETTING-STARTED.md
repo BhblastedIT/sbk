@@ -31,10 +31,11 @@ Two database drivers are optional and not installed by `uv sync`: add one only i
 ## 3. Who you are and which sources you turn on
 
 ```bash
-cp sbk.config.example.json sbk.config.json
+mkdir -p ~/.sbk-data/personal/data
+cp sbk.config.example.json ~/.sbk-data/personal/data/sbk.config.json
 ```
 
-Open `sbk.config.json` and fill in your own data:
+Open `~/.sbk-data/personal/data/sbk.config.json` and fill in your own data:
 
 - `owner`: your full name, so SBK recognises you and leaves you out of your own contact lists
 - `own_emails`: every address and alias that is you
@@ -90,6 +91,47 @@ guide names it as an alternative.
 Everything downloaded and processed lives in `~/.sbk-data/`, outside the repo. Change it with the
 `SBK_DATA_ROOT` variable, set in your shell profile: every path follows it
 ([Where data lands](CONNECTING.md#where-data-lands) names the one Plaud helper that reads `SBK_DATA`).
+
+### Your personal folder
+
+What is yours lives in your personal folder, `~/.sbk-data/personal/`, outside the repo. It follows `SBK_DATA_ROOT`
+like the rest of your data. The folder is yours: an update (`git pull`, `installa.py --update`) never touches it, and
+SBK never ships anything into it. It has two parts:
+
+- `personal/features/`: your own code (engine commands, on-screen words);
+- `personal/data/sbk.config.json`: your settings, the values that are not secret (who you are, which sources you turn
+  on, your lists and ids).
+
+#### Your settings
+
+SBK reads your settings from `~/.sbk-data/personal/data/sbk.config.json`. If you installed SBK before this folder
+existed, you don't have to move anything: SBK still reads `~/.sbk-data/sbk.config.json` and then the `sbk.config.json`
+in your clone, in that order, when the personal one is not there. An `SBK_CONFIG` variable that names a file still wins
+over all of them, and a few specific `SBK_*` variables override single settings (for example `SBK_DISPLAY_TZ`); see
+`sbk.config.example.json`.
+
+Secrets never go in this file: keys, tokens and passwords stay in `.env` or in the Keychain, as in section 4.
+
+#### Your code
+
+What you can put in `personal/features/`:
+
+- **Engine commands.** A module named `sb_comandi_<name>.py` with a `registra_veloci(registra)` function for the
+  quick path of `sb-motore.py` and a `registra_app(registro)` function for the full engine of `sb-app.py`. The engine
+  finds it at start and calls those two functions; the notes in `sbk.config.example.json` and the `_Estensioni`
+  docstring in `tools/secondbrain/sb-app.py` spell the contract out. If the module breaks when it loads, the engine
+  skips it and keeps going.
+- **On-screen words** for your commands: a module named `sb_parole_<name>.py`. Its words are added to the app's
+  words, in name order.
+
+Good to know:
+
+- SBK itself never ships a module named `sb_comandi_*` or `sb_parole_*`, nor anything under a `personal/` folder:
+  those names are free for you.
+- A new clone does not bring your personal folder, because it lives with your data, not in the repo. On a new Mac,
+  copy `~/.sbk-data/personal/` (code and settings) together with the rest of your data, or restore it from your backup
+  (section 10).
+- If your folder is missing or empty, SBK works exactly as without it.
 
 ## 6. First pipeline run
 

@@ -30,8 +30,8 @@ On top: a FastAPI dashboard, an `sbk` CLI, a macOS app.
 
 This is the main work you do with a new user.
 
-1. **Identity and sources.** `cp sbk.config.example.json sbk.config.json`, then
-   fill it in with them: who they are, which mailboxes/accounts, and which plugins
+1. **Identity and sources.** `cp sbk.config.example.json ~/.sbk-data/personal/data/sbk.config.json`,
+   then fill it in with them: who they are, which mailboxes/accounts, and which plugins
    to turn on, by folder name in `enabled_sources`.
 2. **Secrets.** `cp .env.example .env`. For each plugin you turn on, obtain the
    keys/OAuth (the person creates them on the respective services; the exact names

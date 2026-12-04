@@ -131,9 +131,10 @@ reads) and `<data root>/backups-knowledge/` (the brain copies, see [After a down
 
 ### What `sbk.config.json` holds
 
-Copy `sbk.config.example.json` to `sbk.config.json`. SBK looks for it at the path in the env variable
-`SBK_CONFIG`, then in `<data root>/sbk.config.json`, then at the repo root. Keys starting with `_help`
-are notes and are ignored; an empty value keeps the built-in behaviour. Secrets never go here.
+Copy `sbk.config.example.json` to `~/.sbk-data/personal/data/sbk.config.json`. SBK looks for it at the path in the env
+variable `SBK_CONFIG`, then in `<data root>/personal/data/sbk.config.json`, then `<data root>/sbk.config.json`, then at
+the repo root. Keys starting with `_help` are notes and are ignored; an empty value keeps the built-in behaviour.
+Secrets never go here.
 
 | Field | What it does |
 |---|---|

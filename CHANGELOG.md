@@ -4,6 +4,24 @@ All notable changes to SBK are listed here. After you pull a new version, rebuil
 and reinstall the SecondBrain app so you are running the new code. Your own data
 and settings are kept.
 
+## 0.3.0 — 2026-12-04
+
+Your own personal folder, outside the repo.
+
+- SBK now reads your settings from `~/.sbk-data/personal/data/sbk.config.json`. If you
+  configured SBK before this, nothing moves: your old `sbk.config.json` (in the data
+  root or at the repo root) is still read as a fallback, in that order.
+- You can drop your own engine commands and on-screen words into
+  `~/.sbk-data/personal/features/` (`sb_comandi_<name>.py`, `sb_parole_<name>.py`); the
+  engine finds them at start, and an update never touches that folder.
+- See **Your personal folder** in `docs/GETTING-STARTED.md`.
+
+### How to update your copy
+1. `git pull` this repository.
+2. Move your settings to `~/.sbk-data/personal/data/sbk.config.json` when convenient
+   (optional; the old location keeps working).
+3. Rebuild and reinstall the SecondBrain app and restart it.
+
 ## 0.2.0 — 2026-11-28
 
 Navigation and Settings overhaul of the SecondBrain app.

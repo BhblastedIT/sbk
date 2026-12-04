@@ -166,7 +166,7 @@ cd sbk
 # 2. dependencies (needs uv: https://docs.astral.sh/uv/)
 uv sync
 # 3. configure who you are and which sources you turn on
-cp sbk.config.example.json sbk.config.json   # then edit it
+mkdir -p ~/.sbk-data/personal/data && cp sbk.config.example.json ~/.sbk-data/personal/data/sbk.config.json   # then edit it
 cp .env.example .env                          # add your keys
 # 4. see the pipeline plan without running it
 uv run python tools/cross-source/xs-pipeline-run.py --all --dry-run
@@ -188,6 +188,7 @@ uv run python dashboard/run.py
 - macOS or Linux · Python 3.12+ · [uv](https://docs.astral.sh/uv/)
 - The keys/OAuth of the sources you want to connect (see `.env.example`)
 - (App) Xcode / Swift toolchain, macOS only
+- Renewing your Claude subscriptions automatically is not part of this kit: it lives in kroute, a separate companion you install on its own.
 
 ## License
 

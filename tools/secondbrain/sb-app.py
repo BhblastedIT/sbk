@@ -4131,11 +4131,22 @@ def cmd_stato(fresco: bool = False) -> dict:
         "lotti_in_sospeso": lotti_in_sospeso(eta),
 
         "verifiche": da_verificare,
-
-        "tempo_ms": round((time.perf_counter() - t0) * 1000),
     }
     # the fields of the command modules, only added (without a module they're missing and the state goes out)
     _campi_delle_estensioni(stato)
+    #: the measure stays on: a slowdown shows before it's felt. Set after the modules, so a personal module's own
+    #: `tempo_ms` is a new field the engine then takes back, not a change to an existing one
+    stato["tempo_ms"] = round((time.perf_counter() - t0) * 1000)
+    #: the personal modules skipped, with why, so the app can show them. Only if there are any: without a personal
+    #: folder the state stays as before. At the end, after every engine field: first the new fields of personal
+    #: modules (`_campi_rinviati`), which don't take an engine field, then this, which no module can write
+    try:
+        _campi_rinviati(stato)
+        saltati = _personali_saltati()
+        if saltati:
+            stato["personali_saltati"] = saltati
+    except Exception as e:  # noqa: BLE001
+        stato["personali_saltati_errore"] = type(e).__name__
     return stato
 
 
@@ -7685,17 +7696,107 @@ class _Estensioni:
         #: command name -> (aggiungi, esegui): `aggiungi(sub)` writes its verbs in argparse, once per group;
         #: `esegui(args, app)` returns the answer, or (answer, exit code)
         self.comandi: dict = {}
-        self.aggiunte: list = []
-        #: `fai(stato, app)`: adds its fields, never over the ones already there
+        #: the command groups in the order they register: (aggiungi, names, module file, personal); `di` says who
+        #: declared each name, as the guasto does
+        self.gruppi: list = []
+        self.di: dict[str, str] = {}
+        #: `fai(stato, app)`: adds its fields, never over the ones already there. In the real registry each entry of
+        #: `campi` is (fai, personal, file): for a personal module the engine enforces the contract
         self.campi: list = []
         self.funzioni: dict = {}
-        #: the modules that don't load, with the file name and the error: the missing command says them
-        self.guasti: list[str] = []
+        #: the modules next to this file that loaded, and the names a personal module can't take (read only if needed)
+        self.accanto: list = []
+        self.presi: dict[str, str] | None = None
+        #: the skipped modules (`sb_personal.guasto`), with the whole file and error: the missing command says them,
+        #: and the personal ones also the state (`personali_saltati`)
+        self.guasti: list[dict] = []
 
     def comandi_(self, nomi, aggiungi, esegui) -> None:
-        self.aggiunte.append(aggiungi)
+        self.gruppi.append((aggiungi, tuple(nomi), "", False))
         for nome in nomi:
             self.comandi[nome] = (aggiungi, esegui)
+
+    def unisci(self, altro: _Estensioni, f: Path, personale: bool) -> None:
+        """What a module registered in its trial registry, now that it reached the end. A command group with a name a
+        module before it already declared doesn't get in, and it's said: the first one counts."""
+        if personale:
+            self._unisci_personale(altro, f)
+            return
+        for aggiungi, nomi, _, _ in altro.gruppi:
+            preso = next((n for n in nomi if n in self.comandi), None)
+            if preso is not None:
+                self.guasti.append(
+                    _guasto(f, "doppio", personale, comando=preso, altro=self.di.get(preso))
+                )
+                continue
+            self.gruppi.append((aggiungi, nomi, str(f), personale))
+            for nome in nomi:
+                self.comandi[nome] = altro.comandi[nome]
+                self.di[nome] = str(f) if personale else f.name
+        self.campi += [(fai, False, f.name) for fai in altro.campi]
+        self.funzioni.update(altro.funzioni)
+
+    def _unisci_personale(self, altro: _Estensioni, f: Path) -> None:
+        """What a personal module registered. Commands: if even one of its names is already taken (by the engine or a
+        module next to this file in either of the two paths, `sb_personal.nomi_presi`; by a personal module before it)
+        or is empty or has spaces, none of its groups gets in, as on the quick path. Functions: one a module before
+        already gave stays. State fields: `_campi_delle_estensioni` enforces them."""
+        import sb_personal
+
+        nomi = [n for _, gruppo_nomi, _, _ in altro.gruppi for n in gruppo_nomi]
+        if nomi:
+            if self.presi is None:
+                self.presi = sb_personal.nomi_presi(self.accanto, Path(__file__).resolve().parent)
+            fuori = [
+                [n, None if not sb_personal.nome_valido(n) else self.presi.get(n, self.di.get(n))]
+                for n in nomi
+                if not sb_personal.nome_valido(n) or n in self.presi or n in self.comandi
+            ]
+            if fuori:
+                self.guasti.append(_guasto(f, "preso", True, presi=fuori, fuori=nomi, via="app"))
+            else:
+                for aggiungi, gruppo_nomi, _, _ in altro.gruppi:
+                    self.gruppi.append((aggiungi, gruppo_nomi, str(f), True))
+                    for nome in gruppo_nomi:
+                        self.comandi[nome] = altro.comandi[nome]
+                        self.di[nome] = str(f)
+        self.campi += [(fai, True, str(f)) for fai in altro.campi]
+        gia = [n for n in altro.funzioni if n in self.funzioni]
+        for nome, fai in altro.funzioni.items():
+            self.funzioni.setdefault(nome, fai)
+        if gia:
+            self.guasti.append(_guasto(f, "funzione", True, nomi=gia))
+
+    def scrivi_in(self, sub) -> None:
+        """The verbs of the groups in argparse, after the engine's own. A group that declares a verb already there (the
+        engine's, or written by a group before it) isn't written; one that breaks while writing its verbs is taken out
+        of argparse as it was. In both cases its commands aren't there, the guasto says it and the other commands
+        answer: before, argparse fell for every command, `stato` included."""
+        motore = set(sub.choices)
+        for gruppo in list(self.gruppi):
+            aggiungi, nomi, f, personale = gruppo
+            preso = next((n for n in nomi if n in sub.choices), None)
+            if preso is not None:
+                chi = "" if preso in motore else self.di.get(preso)
+                self._salta(gruppo, "preso", presi=[[preso, chi]], fuori=list(nomi), via="app")
+                continue
+            prima, azioni = set(sub.choices), list(sub._choices_actions)
+            try:
+                with _zitto(personale):
+                    aggiungi(sub)
+            except (Exception, SystemExit) as e:  # noqa: BLE001
+                for nome in set(sub.choices) - prima:
+                    del sub.choices[nome]
+                sub._choices_actions[:] = azioni
+                self._salta(gruppo, "aggiungi", e=e)
+
+    def _salta(self, gruppo: tuple, quando: str, **altro) -> None:
+        aggiungi, nomi, f, personale = gruppo
+        self.gruppi.remove(gruppo)
+        for nome in nomi:
+            if self.comandi.get(nome, (None,))[0] is aggiungi:
+                del self.comandi[nome]
+        self.guasti.append(_guasto(Path(f), quando, personale, **altro))
 
     def campi_stato(self, fai) -> None:
         self.campi.append(fai)
@@ -7720,37 +7821,253 @@ def _estensioni() -> _Estensioni:
     except Exception:  # noqa: BLE001 -- without the personal-folder file, only the modules next to this file
         suoi, saltati = [], []
     for f in sorted(qui.glob("sb_comandi_*.py")) + suoi:
-        try:
-            modulo = importlib.import_module(f.stem) if f.parent == qui else sb_personal.carica(f)
-            fai = getattr(modulo, "registra_app", None)
-            if callable(fai):
-                fai(reg)
-        except Exception as e:  # noqa: BLE001 -- the missing command says it, the engine doesn't fall
-            reg.guasti.append(f"{f.name if f.parent == qui else f}: {type(e).__name__}: {e}"[:200])
-    for f in saltati + list(getattr(P, "_PAROLE_SALTATE", [])):
-        reg.guasti.append(f"{f}: has the name of an engine module, rename it")
+        personale = f.parent != qui
+        #: the module registers in a trial registry, which gets in only if it reaches the end; a personal one prints
+        #: on stderr, not in front of the JSON. The guasto says whether it broke loading or registering
+        prova = _Estensioni()
+        with _zitto(personale):
+            try:
+                modulo = sb_personal.carica(f) if personale else importlib.import_module(f.stem)
+            except (Exception, SystemExit) as e:  # noqa: BLE001 -- the missing command says it, not the engine
+                reg.guasti.append(_guasto(f, "carica", personale, e=e))
+                continue
+            if not personale:
+                reg.accanto.append(modulo)
+            try:
+                fai = getattr(modulo, "registra_app", None)
+                if callable(fai):
+                    fai(prova)
+            except (Exception, SystemExit) as e:  # noqa: BLE001
+                reg.guasti.append(_guasto(f, "registra", personale, e=e))
+                continue
+        reg.unisci(prova, f, personale)
+    for f in saltati:
+        reg.guasti.append(_guasto(f, "nome", True))
+    for f in getattr(P, "_PAROLE_SALTATE", []):
+        reg.guasti.append(_guasto(f, "nome", True, modulo="parole"))
     reg.guasti += getattr(P, "_PAROLE_GUASTE", [])
+    #: and the ones the quick engine (sb-motore.py) skipped before, in the same process
+    reg.guasti += list(getattr(sys.modules.get("sb_personal"), "SALTATI", []))
     return reg
+
+
+def _zitto(personale: bool):
+    """While a personal module loads and registers, what it prints goes to stderr (`sb_personal.zitto`); for a module
+    next to this file nothing changes."""
+    if not personale:
+        import contextlib
+
+        return contextlib.nullcontext()
+    import sb_personal
+
+    return sb_personal.zitto()
+
+
+def _guasto(f: Path, quando: str, personale: bool, modulo: str = "comandi", **altro) -> dict:
+    """A skipped module, in the shape of `sb_personal.guasto`; without that file, the error type."""
+    try:
+        import sb_personal
+
+        return sb_personal.guasto(f, modulo, quando, personale=personale, **altro)
+    except ImportError:
+        e = altro.get("e")
+        return {
+            "file": Path(f).name,
+            "modulo": modulo,
+            "quando": quando,
+            "errore": type(e).__name__,
+        }
+
+
+def _guasto_in_parole(g: dict) -> tuple[str, str]:
+    """A skipped module in words: who it is (the right word and the whole file) and what happened (the whole error and
+    the line)."""
+    if g.get("modulo") == "parole":
+        chi = "the words module"
+    else:
+        chi = "the command module"
+    errore = g.get("errore") or ""
+    if g.get("riga"):
+        errore += f" (line {g['riga']})"
+    comando, quando = g.get("comando"), g.get("quando")
+    if quando == "nome":
+        perche = "has the name of an engine module, rename it"
+    elif quando == "preso":
+        #: the names it couldn't take, each with whose it is, and all the commands that don't get in
+        presi_en = []
+        for nome, di_chi in g.get("presi") or []:
+            if di_chi is None:
+                presi_en.append(f"«{nome}», an empty name, one with spaces or one starting with a dash")
+            elif di_chi == "":
+                presi_en.append(f"«{nome}», the engine's")
+            else:
+                presi_en.append(f"«{nome}», already in {di_chi}")
+        fuori = ", ".join(f"«{n}»" for n in g.get("fuori") or [])
+        #: the rule works one side at a time: the sentence says which, and that the other doesn't change
+        if g.get("via") == "veloce":
+            qui_en = "in the engine's quick answer"
+            la_en = "among the app's commands"
+        else:
+            qui_en = "among the app's commands"
+            la_en = "in the engine's quick answer"
+        perche = (
+            f"declares commands it can't take ({'; '.join(presi_en)}): {qui_en} none of the commands it declares "
+            f"with them is added ({fuori}), its commands {la_en} don't change because of this. Rename them"
+        )
+    elif quando == "campi":
+        campi = ", ".join(f"«{n}»" for n in g.get("campi") or [])
+        perche = (
+            f"tried to change fields of the state that are already there ({campi}): they stay as they were, its "
+            "new fields are added"
+        )
+    elif quando == "campi_rotto":
+        perche = f"breaks while adding its fields to the state: {errore}. The state stays as it was"
+    elif quando == "campi_motore":
+        campi = ", ".join(f"«{n}»" for n in g.get("campi") or [])
+        perche = f"writes fields the state gets from the engine ({campi}): they're not added, the engine writes them"
+    elif quando == "parole":
+        nomi = [f"«{n}»" for n in g.get("nomi") or []]
+        nomi_en = nomi + [f"the section «{s}»" for s in g.get("sezioni") or []]
+        pezzi_en = []
+        if nomi_en:
+            pezzi_en.append(
+                f"declares words that are already there ({', '.join(nomi_en)}): the ones before stay"
+            )
+        #: the extra help line given to sections it didn't add
+        righe = g.get("righe") or []
+        if righe:
+            pezzi_en.append(
+                "gives the extra help line to sections it didn't add ("
+                + ", ".join(f"the section «{s}»" for s in righe)
+                + "): that line isn't added"
+            )
+        perche = "; ".join(pezzi_en) + ". Its new words are added"
+    elif quando == "funzione":
+        nomi = ", ".join(f"«{n}»" for n in g.get("nomi") or [])
+        perche = (
+            f"gives again functions that a module before already gave ({nomi}): the first one counts, rename them"
+        )
+    elif quando == "doppio":
+        perche = (
+            f"declares the command «{comando}», already declared by {g.get('altro') or 'another module'}: the first "
+            "one counts, rename it"
+        )
+    elif quando == "registra":
+        perche = f"breaks while registering its commands: {errore}"
+    elif quando == "aggiungi":
+        perche = f"breaks while adding its commands to the engine: {errore}"
+    else:
+        perche = f"doesn't load: {errore}"
+    return f"{chi} {g.get('file')}", perche
+
+
+def _guasti_detti() -> list[dict]:
+    """The skipped modules, each only once (the quick engine and the full engine can find the same one), in the order
+    they were found."""
+    visti: set[str] = set()
+    out = []
+    for g in _estensioni().guasti:
+        chiave = json.dumps(g, sort_keys=True, default=str)
+        if chiave not in visti:
+            visti.add(chiave)
+            out.append(g)
+    return out
+
+
+def _personali_saltati() -> list[dict]:
+    """The `personali_saltati` field of the state: the personal modules skipped, with the file, the module type and
+    why in words, so the app can show them. Empty without personal modules skipped."""
+    out = []
+    for g in _guasti_detti():
+        if g.get("personale"):
+            _, perche = _guasto_in_parole(g)
+            out.append({"file": g.get("file"), "modulo": g.get("modulo"), "perche": perche})
+    return out
 
 
 def _campi_delle_estensioni(stato: dict) -> None:
     """The fields of the state from the command modules, only added. If one raises, the state still goes out and the
     error name stays in `estensioni_errore`."""
     app = sys.modules[__name__]
-    for fai in _estensioni().campi:
+    for fai, personale, f in _estensioni().campi:
+        if personale:
+            _campi_personali(stato, app, fai, f)
+            continue
         try:
             fai(stato, app)
         except Exception as e:  # noqa: BLE001
             stato.setdefault("estensioni_errore", type(e).__name__)
 
 
+def _campi_personali(stato: dict, app, fai, f: str) -> None:
+    """The fields of a personal module: it works on a copy of the state, with what it prints going to stderr, and only
+    the new fields come in from the copy. The fields already there stay as they were; the ones it tried to change or
+    remove are said by `personali_saltati`."""
+    import copy
+
+    def uguale(a, b) -> bool:
+        return a == b or json.dumps(a, sort_keys=True, default=str) == json.dumps(
+            b, sort_keys=True, default=str
+        )
+
+    try:
+        prova = copy.deepcopy(stato)
+        with _zitto(True):
+            fai(prova, app)
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+        stato.setdefault("estensioni_errore", type(e).__name__)
+        #: and the whole guasto, with the file and the line, as for loading
+        _estensioni().guasti.append(_guasto(Path(f), "campi_rotto", True, e=e))
+        return
+    cambiati = [k for k in stato if k not in prova or not uguale(prova[k], stato[k])]
+    #: the new fields go in at the end of the state (`_campi_rinviati`), after the ones the engine writes after the
+    #: modules: so a personal module can't take an engine field
+    _CAMPI_RINVIATI.append((f, {k: v for k, v in prova.items() if k not in stato}))
+    if cambiati:
+        _estensioni().guasti.append(_guasto(Path(f), "campi", True, campi=cambiati))
+
+
+#: the new fields of personal modules, waiting for the end of the state: (module file, fields)
+_CAMPI_RINVIATI: list = []
+
+#: the fields a part of the engine writes together with another, whose failure leaves only `<other>_errore`:
+#: `controlli_per_stato` writes `controlli`, `fonti_pagina` and `scarichi_controlli`, and when it breaks only
+#: `controlli_errore` stays
+_CAMPI_DELLO_STESSO_PEZZO = {"fonti_pagina": "controlli", "scarichi_controlli": "controlli"}
+
+
+def _campi_rinviati(stato: dict) -> None:
+    """At the end of the state, the new fields of personal modules. One the engine wrote after the modules (already
+    there), `personali_saltati` or a `…_errore` field of the engine doesn't get in, and it's said: before, a module
+    could write `personali_saltati` itself, or a field the engine adds only if it's missing."""
+    while _CAMPI_RINVIATI:
+        f, nuovi = _CAMPI_RINVIATI.pop(0)
+        #: and a field missing because its part of the engine broke: if the state has `<field>_errore` (or the error
+        #: of the part that writes it, `_CAMPI_DELLO_STESSO_PEZZO`), the field is the engine's
+        presi = [
+            k
+            for k in nuovi
+            if k in stato
+            or k == "personali_saltati"
+            or str(k).endswith("_errore")
+            or f"{_CAMPI_DELLO_STESSO_PEZZO.get(k, k)}_errore" in stato
+        ]
+        for chiave, valore in nuovi.items():
+            if chiave not in presi:
+                stato[chiave] = valore
+        if presi:
+            _estensioni().guasti.append(_guasto(Path(f), "campi_motore", True, campi=presi))
+
+
 def _comando_che_manca(nome: str) -> int:
     """A command this engine doesn't know: it isn't in this edition, or the module that adds it doesn't load. Said in
     words, in JSON like the other answers and one line on stderr, exit 2 like argparse, no Python traceback."""
     frase = f"The command «{nome}» isn't in this edition of the app."
-    guasti = _estensioni().guasti
+    #: every skipped module with the right word, the whole file and error
+    guasti = _guasti_detti()
     if guasti:
-        frase += " A command module doesn't load: " + "; ".join(guasti)
+        frase += " Skipped modules: "
+        frase += "; ".join(" ".join(_guasto_in_parole(g)) for g in guasti)
     print(json.dumps({"ok": False, "errore": frase, "comando": nome}, ensure_ascii=False))
     print(f"sb-app.py: {frase}", file=sys.stderr)
     return 2
@@ -7848,9 +8165,9 @@ def main() -> int:
     ce.add_argument("--fonte", default=None)
     ce.add_argument("--dal", default=None)
     ce.add_argument("--quanti", type=int, default=12)
-    # the verbs of the command modules (`_estensioni`), after the engine's own
-    for aggiungi in _estensioni().aggiunte:
-        aggiungi(sub)
+    # the verbs of the command modules (`_estensioni`), after the engine's own. A group that takes a verb already
+    # there, or that breaks writing its own, is skipped and said: the other commands answer
+    _estensioni().scrivi_in(sub)
     # a command nobody added is said in words instead of argparse's line
     errore_di_argparse = ap.error
 

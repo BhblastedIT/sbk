@@ -119,15 +119,45 @@ What you can put in `personal/features/`:
 - **Engine commands.** A module named `sb_comandi_<name>.py` with a `registra_veloci(registra)` function for the
   quick path of `sb-motore.py` and a `registra_app(registro)` function for the full engine of `sb-app.py`. The engine
   finds it at start and calls those two functions; the notes in `sbk.config.example.json` and the `_Estensioni`
-  docstring in `tools/secondbrain/sb-app.py` spell the contract out. If the module breaks when it loads, the engine
-  skips it and keeps going.
+  docstring in `tools/secondbrain/sb-app.py` spell the contract out. If the module breaks, the engine skips it and
+  keeps going: when it loads (a syntax error, an exception, even a `sys.exit()`), when it registers its commands
+  (`registra_veloci`, `registra_app`), or when it adds them to the engine (`aggiungi(sub)`; whatever it had added is
+  taken out again). Anything the module prints while it loads, registers or adds its fields to the state goes to
+  stderr, so the engine's answer stays clean JSON.
 - **On-screen words** for your commands: a module named `sb_parole_<name>.py`. Its words are added to the app's
   words, in name order.
 
 Good to know:
 
 - SBK itself never ships a module named `sb_comandi_*` or `sb_parole_*`, nor anything under a `personal/` folder:
-  those names are free for you.
+  those file names are free for you. Command names, state fields, words and functions are not all free: your module
+  adds, it never replaces. A command name the engine already has (`stato`, `versioni`, `pagine`, …), one an SBK
+  module already declares, one an earlier personal module took, an empty name, one with spaces or one starting with a
+  dash (`-h`, `--help`: those are options) can't be taken. The rule works one side at a time: if your
+  `registra_veloci` declares even one of them, none of your quick commands is added, and your app commands
+  (`registra_app`) are not affected; the same the other way round. The engine says which names were taken, on which
+  side, and which commands stayed out. Fields your `campi_stato` changes or removes stay as they were, and only new
+  fields are added, at the end of the state; a field the engine writes itself (`personali_saltati`, a `…_errore`
+  field, or any field the engine adds after the modules) is not taken from your module. If your `campi_stato` breaks,
+  nothing it wrote gets in, and the engine says so with the file, the error and the line. Words or sections your
+  `sb_parole_*.py` declares that already exist stay as they were; a line in `SEZIONI_SOLO_EDIZIONE` counts only for
+  the sections your module adds itself (a line for any other section is not added). A function you give with
+  `registro.funzione` that a module already gave keeps the first one.
+- You see a skipped module, or a name it couldn't take, in two places: in the answer of a command that is missing
+  («Skipped modules: the command module <full path> doesn't load: SyntaxError: expected ':' (line 4)», with the whole
+  error and the line), and in the state, in the field `personali_saltati` (one entry per skip: `file`, `modulo`,
+  `perche`). With nothing skipped the field is not there.
+- Your module is your own code and runs inside the engine: if it changes `sys.argv` or `sys.path`, ends the process
+  (`os._exit`), or is slow to load, the engine can't defend itself, and every command that gets past the quick path
+  waits for it. Keep the top level of your module to definitions only.
+- A command that loads fine and breaks only when it runs shows its Python traceback for that command; the other
+  commands and the state are not touched. Keep `print` inside the function that answers a command: that output is the
+  command's answer, while at load time it goes to stderr (and a reference to `sys.stdout` kept at load time points to
+  stderr too).
+- Give your state fields names of your own, for example with a prefix that is yours. In normal running a field name
+  the engine uses is refused and reported in `personali_saltati`. One case is not covered: if a part of the engine
+  itself fails and leaves its fields out of the state (`tetti`, `avvisi`, `avvisi_conti`, `dati_da_sistemare`), a
+  field of yours with one of those names is taken, and nothing reports it.
 - A new clone does not bring your personal folder, because it lives with your data, not in the repo. On a new Mac,
   copy `~/.sbk-data/personal/` (code and settings) together with the rest of your data, or restore it from your backup
   (section 10).

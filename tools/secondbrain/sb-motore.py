@@ -5,6 +5,7 @@ inspiration, plaud, agente) and gets JSON back; any other command goes to sb-app
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import sys
@@ -16,8 +17,9 @@ QUI = Path(__file__).resolve().parent
 
 def _estensioni() -> list:
     """The command modules: every `sb_comandi_<name>.py` next to this file, then the ones in the personal folder of
-    whoever installs (`sb_personal.py`), each in name order. This file never names them. A module that doesn't load
-    doesn't stop the others: its command goes on to the full engine, which says in words that it isn't there."""
+    whoever installs (`sb_personal.py`), each in name order: pairs (module, personal). This file never names them. A
+    module that doesn't load doesn't stop the others: its command goes on to the full engine, which says in words that
+    it isn't there."""
     if str(QUI) not in sys.path:
         sys.path.insert(0, str(QUI))
     out = []
@@ -28,27 +30,89 @@ def _estensioni() -> list:
     except Exception:  # noqa: BLE001 -- without the personal-folder file, only the modules next to this file
         suoi = []
     for f in sorted(QUI.glob("sb_comandi_*.py")) + suoi:
+        personale = f.parent != QUI
         try:
-            out.append(
-                importlib.import_module(f.stem) if f.parent == QUI else sb_personal.carica(f)
-            )
-        except Exception:  # noqa: BLE001 -- the full engine says it, and tries again
+            with _zitto(personale):
+                out.append(
+                    (
+                        sb_personal.carica(f) if personale else importlib.import_module(f.stem),
+                        personale,
+                    )
+                )
+        except (Exception, SystemExit):  # noqa: BLE001 -- the full engine says it, and tries again
             continue
     return out
 
 
+def _zitto(personale: bool):
+    """While a personal module loads and registers, what it prints goes to stderr, not in front of the response JSON
+    (`sb_personal.zitto`). A module next to this file is left as it was."""
+    if not personale:
+        return contextlib.nullcontext()
+    import sb_personal
+
+    return sb_personal.zitto()
+
+
+def _saltato(modulo, quando: str, personale: bool = True, **altro) -> None:
+    """A module, or one of its commands, that the quick engine skips: it goes in `sb_personal.SALTATI`, and sb-app.py,
+    which starts later in the same process, says it in the missing command and in the state."""
+    try:
+        import sb_personal
+
+        sb_personal.SALTATI.append(
+            sb_personal.guasto(modulo.__file__, "comandi", quando, personale=personale, **altro)
+        )
+    except Exception:  # noqa: BLE001 -- without the personal-folder file it isn't said, but nothing falls
+        pass
+
+
 def _comandi_veloci() -> dict[str, list]:
     """Command name -> the functions of the command modules that serve it, in the order they register. Each one gets
-    `argv` and returns the exit code, or None if the command isn't its own and goes on."""
+    `argv` and returns the exit code, or None if the command isn't its own and goes on.
+
+    A module that breaks while registering is skipped whole and the others answer. A personal module that registers
+    even one name it can't take (an engine name or one of a module next to this file, in either of the two paths,
+    `sb_personal.nomi_presi`; one taken by a personal module before it; empty or with spaces) loses all its quick
+    commands, as it loses its groups in the app. Every skip is said by `_saltato`."""
     comandi: dict[str, list] = {}
+    #: who registered each name; the taken names are read only if a personal module registers
+    chi: dict[str, str] = {}
+    presi: dict[str, str] | None = None
+    moduli = _estensioni()
 
-    def registra(nome: str, fai) -> None:
-        comandi.setdefault(nome, []).append(fai)
-
-    for modulo in _estensioni():
+    for modulo, personale in moduli:
         fai = getattr(modulo, "registra_veloci", None)
-        if callable(fai):
-            fai(registra)
+        if not callable(fai):
+            continue
+        suoi: dict[str, list] = {}
+
+        def registra(nome: str, funzione, suoi=suoi) -> None:
+            suoi.setdefault(nome, []).append(funzione)
+
+        try:
+            with _zitto(personale):
+                fai(registra)
+        except (Exception, SystemExit) as e:  # noqa: BLE001
+            _saltato(modulo, "registra", e=e, personale=personale)
+            continue
+        dove = modulo.__file__ if personale else Path(modulo.__file__).name
+        if personale and suoi:
+            import sb_personal
+
+            if presi is None:
+                presi = sb_personal.nomi_presi([m for m, p in moduli if not p], QUI)
+            fuori = [
+                [n, None if not sb_personal.nome_valido(n) else presi.get(n, chi.get(n))]
+                for n in suoi
+                if not sb_personal.nome_valido(n) or n in presi or n in chi
+            ]
+            if fuori:
+                _saltato(modulo, "preso", presi=fuori, fuori=list(suoi), via="veloce")
+                continue
+        for nome, funzioni in suoi.items():
+            chi.setdefault(nome, dove)
+            comandi.setdefault(nome, []).extend(funzioni)
     return comandi
 
 

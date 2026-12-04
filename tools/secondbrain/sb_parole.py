@@ -667,8 +667,10 @@ def descrizione_fonte(fid: str, cosa_e: str = "") -> str:
 
 #: section -> the extra line of its tooltip; the words modules fill it
 SEZIONI_SOLO_EDIZIONE: dict[str, str] = {}
-_PAROLE_GUASTE: list[str] = []
+_PAROLE_GUASTE: list[dict] = []
 _PAROLE_SALTATE: list = []
+#: the personal words modules loaded, with their `sb_personal`: they merge by adding only
+_PAROLE_PERSONALI: list = []
 
 
 def _parole_aggiunte() -> list:
@@ -704,12 +706,22 @@ def _parole_personali(cartella: str) -> list:
     out = []
     for percorso in suoi:
         try:
-            spec = _iu.spec_from_file_location(percorso.stem, percorso)
-            modulo = _iu.module_from_spec(spec)
-            spec.loader.exec_module(modulo)
+            #: what the module prints while it loads goes to stderr, not in front of the JSON
+            with posto.zitto():
+                spec = _iu.spec_from_file_location(percorso.stem, percorso)
+                modulo = _iu.module_from_spec(spec)
+                spec.loader.exec_module(modulo)
+            #: its words are read here, inside the try: a module that declares them wrong (a name in `NOMI` that
+            #: isn't there, `SEZIONI` that isn't a dict) is skipped here and doesn't bring the merge down
+            for nome in getattr(modulo, "NOMI", ()):
+                getattr(modulo, nome)
+            dict(getattr(modulo, "SEZIONI", {}))
+            dict(getattr(modulo, "SEZIONI_SOLO_EDIZIONE", {}))
             out.append(modulo)
-        except Exception as e:  # noqa: BLE001 -- a broken personal module doesn't stop the words
-            _PAROLE_GUASTE.append(f"{percorso}: {type(e).__name__}: {e}"[:200])
+            _PAROLE_PERSONALI.append((modulo, posto))
+        except (Exception, SystemExit) as e:  # noqa: BLE001 -- a broken personal module doesn't stop the words
+            #: the guasto is whole, with the line (sb_personal.guasto)
+            _PAROLE_GUASTE.append(posto.guasto(percorso, "parole", "carica", e))
     return out
 
 
@@ -730,6 +742,10 @@ def _con_le_sezioni(sezioni: dict, nuove: dict, prima_di: str | None) -> dict:
 def _unisci_parole_aggiunte() -> None:
     g = globals()
     for modulo in _parole_aggiunte():
+        posto = next((p for m, p in _PAROLE_PERSONALI if m is modulo), None)
+        if posto is not None:
+            _unisci_personale(modulo, posto, g)
+            continue
         for nome in getattr(modulo, "NOMI", ()):
             g[nome] = getattr(modulo, nome)
         if "SEZIONI" in g:
@@ -739,6 +755,43 @@ def _unisci_parole_aggiunte() -> None:
                 getattr(modulo, "SEZIONI_PRIMA_DI", None),
             )
         SEZIONI_SOLO_EDIZIONE.update(getattr(modulo, "SEZIONI_SOLO_EDIZIONE", {}))
+
+
+def _unisci_personale(modulo, posto, g: dict) -> None:
+    """A personal words module adds, it doesn't replace: a name in `NOMI` this module already has (`SEZIONI`
+    included), a section already there, a line of `SEZIONI_SOLO_EDIZIONE` already there stay as they are, and the
+    guasto lists them; its new things get in."""
+    import builtins as _builtins
+
+    #: whether this edition has the sidebar sections at all (SBK may not): snapshot before the names loop, so a
+    #: module's own `NOMI` can't create `SEZIONI` here and then be merged into itself
+    aveva_sezioni = "SEZIONI" in g
+    #: a Python name too (`dict`, `len`), which here would cover the real one
+    nomi_gia = [n for n in getattr(modulo, "NOMI", ()) if n in g or hasattr(_builtins, n)]
+    for nome in getattr(modulo, "NOMI", ()):
+        if nome not in nomi_gia:
+            g[nome] = getattr(modulo, nome)
+    sezioni_gia: list = []
+    righe: list = []
+    if aveva_sezioni:
+        sezioni = dict(getattr(modulo, "SEZIONI", {}))
+        sezioni_gia = [k for k in sezioni if k in g["SEZIONI"]]
+        #: the sections it adds itself: only to these does it give the `SEZIONI_SOLO_EDIZIONE` line
+        sue = {k: v for k, v in sezioni.items() if k not in g["SEZIONI"]}
+        g["SEZIONI"] = _con_le_sezioni(g["SEZIONI"], sue, getattr(modulo, "SEZIONI_PRIMA_DI", None))
+        solo = dict(getattr(modulo, "SEZIONI_SOLO_EDIZIONE", {}))
+        #: a line for a section it didn't add (the product's, one next to this file, or another personal module)
+        #: isn't added
+        righe = [k for k in solo if k not in sue]
+        for chiave, riga in solo.items():
+            if chiave in sue:
+                SEZIONI_SOLO_EDIZIONE.setdefault(chiave, riga)
+    if nomi_gia or sezioni_gia or righe:
+        _PAROLE_GUASTE.append(
+            posto.guasto(
+                modulo.__file__, "parole", "parole", nomi=nomi_gia, sezioni=sezioni_gia, righe=righe
+            )
+        )
 
 
 _unisci_parole_aggiunte()

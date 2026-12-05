@@ -2,8 +2,9 @@ name: ci
 
 # Server-side backstop for a public repo: scan every push and pull request for
 # secrets, so a contributor who did not install the local pre-commit hook (or used
-# --no-verify) still cannot land a credential. No repository secret is needed:
-# gitleaks-action is free for public repositories.
+# --no-verify) still cannot land a credential. The gitleaks binary runs directly:
+# no action, no licence, no repository secret. Same tool and version as the local
+# pre-commit hook (.pre-commit-config.yaml).
 
 on:
   push:
@@ -17,8 +18,20 @@ jobs:
   gitleaks:
     name: secret scan (gitleaks)
     runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: "8.21.2"
+      # sha256 of gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz, from the release's checksums file
+      GITLEAKS_SHA256: "5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba"
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # full history so gitleaks scans every commit in the PR/push
-      - uses: gitleaks/gitleaks-action@v2
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks version
+      - name: Scan the history
+        run: ./gitleaks git --no-banner --redact --config .gitleaks.toml --exit-code 1 .

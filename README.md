@@ -92,8 +92,6 @@ it works in part, or was tested only against mocked services.
 - `calendar` (`ca-`): your Google calendars, with your own Google app.
 - `chatgpt` (`cg-`): only if you used ChatGPT: its export is read by `ai-history`.
 - `clickup` (`cu-`): tasks, comments and docs; tasks become commitments.
-- `clinical` (`cl-`): clinical documents you add yourself; the parsing step sends them
-  to a model API (partial).
 - `contacts` (`ct-`): your address book, from an export you make or from Google Contacts
   with your own Google app (partial).
 - `databases` (`db-`): people and events from a SQLite, PostgreSQL or MySQL database

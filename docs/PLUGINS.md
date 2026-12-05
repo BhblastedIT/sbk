@@ -105,7 +105,6 @@ works in part, or was tested against mocked services only: its section in CONNEC
 
 **Health**
 - `apple-health` (ah-): the Health app export (partial)
-- `clinical` (cl-): clinical documents you add; the parsing step sends them to model APIs (partial)
 - `whoop` (wp-): WHOOP wearable data (partial)
 
 **HR tool**

@@ -204,8 +204,8 @@ OWNER_NAME: str = str(user_cfg("owner", "") or "").strip()
 # Used in prompts and messages; never a person's name unless you set "owner".
 OWNER_LABEL: str = OWNER_NAME or "the owner"
 OWNER_FIRST_NAME: str = OWNER_NAME.split()[0].lower() if OWNER_NAME else ""
-# The label clinical records use for you (--subject): your "owner", lower case.
-# Empty when "owner" is not set: the clinical scripts then ask for --subject.
+# A subject label for per-person data (--subject): your "owner", lower case.
+# Empty when "owner" is not set.
 OWNER_SUBJECT: str = OWNER_NAME.lower()
 
 

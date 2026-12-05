@@ -350,37 +350,6 @@ def test_commitment_verify_announces_and_dry_run_sends_nothing(tmp_path):
     assert re.search(r"Sending commitment c-demo-1 \(\d+ characters", out), out[-3000:]
 
 
-# ── cl-l1-parse.py: says which provider gets the document before sending ────────────────────────────────────
-
-
-def test_clinical_parse_announces_provider_and_size(tmp_path):
-    code = (
-        _RECORDER
-        + f"""
-cl = _load("cl_l1_parse_test", {str(TOOLS / "clinical" / "cl-l1-parse.py")!r})
-def _fake_text(raw_text):
-    calls.append(len(raw_text)); return "[]"
-def _fake_image(raw_text, image_b64, media_type):
-    calls.append("image"); return "[]"
-cl._call_deepseek_text = _fake_text
-cl._call_anthropic_multimodal = _fake_image
-logging.basicConfig(level=logging.INFO)
-os = __import__("os"); os.environ["DEEPSEEK_API_KEY"] = "demo-not-a-key"
-cl.call_llm_for_blood_test(raw_text="Demo lab report. Glucose 92 mg/dl (60-110). " * 5)
-cl.call_llm_for_blood_test(raw_text="", image_b64="ZGVtbw==", media_type="image/png")
-_done(0)
-"""
-    )
-    res, out = _py(code, tmp_path, None, "demo-not-a-key")
-    assert len(res["calls"]) == 2, out[-3000:]
-    assert re.search(r"Sending this document \(\d+ characters of text\) to DeepSeek", out), out[
-        -3000:
-    ]
-    assert re.search(r"Sending this document \(0 characters of text, 1 image\) to Claude", out), (
-        out[-3000:]
-    )
-
-
 # ── sbk brief names people from the book (D38) ───────────────────────────────────────────────────────────────
 
 

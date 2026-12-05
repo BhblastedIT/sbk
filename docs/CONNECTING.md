@@ -41,7 +41,7 @@ matter), `chiusa` (closed: no longer read, the data already fetched is kept), `d
 - CRM [attio](#attio) · [contacts](#contacts) · [databases](#databases) · [hubspot](#hubspot) ·
   [pipedrive](#pipedrive)
 - Documents [gdrive](#gdrive) · [notion](#notion)
-- Health [apple-health](#apple-health) · [clinical](#clinical) · [whoop](#whoop)
+- Health [apple-health](#apple-health) · [whoop](#whoop)
 - HR tool [personio](#personio)
 - Meetings & audio [fathom](#fathom) · [fireflies](#fireflies) · [granola](#granola) · [plaud](#plaud) ·
   [tactiq](#tactiq) · [voice-memos](#voice-memos) · [zoom](#zoom)
@@ -108,7 +108,7 @@ set -a && source .env && set +a
 | `tools/attio/at-l1-enrich.py` | `SBK_ATTIO_CONTACTS_WITHOUT_EMAIL` (optional) |
 
 Exporting is always safe. Keep each value in one place: some scripts load `.env` over what your
-shell already has (personio, whoop, clinical, apple-health), others keep the shell value (atlassian,
+shell already has (personio, whoop, apple-health), others keep the shell value (atlassian,
 attio, clickup, fathom, fireflies, linear, notion, pipedrive).
 
 ### Where data lands
@@ -212,7 +212,7 @@ The scripts it runs are the `L1_SCRIPTS_*` lists in `tools/cross-source/xs-pipel
 none of the listed sources shows as `SKIPPED (not in enabled_sources)`, which is not a failed step).
 The L1 step of a source you never downloaded or imported (no folder under the data root) is skipped at
 once, with no retry: the log says `not downloaded yet, skipped (no folder under the data root): <sources>`.
-`apple-health` and `clinical` are not in it: run their L1 by hand (commands in their sections).
+`apple-health` is not in it: run its L1 by hand (commands in its section).
 `chatgpt` runs only when `enabled_sources` lists it (an empty list does not).
 `imap-caldav` and `microsoft365` write into the mail and calendar folders that the `email` and
 `calendar` steps already read; the contacts that `microsoft365` writes are read by
@@ -2390,42 +2390,6 @@ uv run python tools/apple-health/ah-l1-process.py     # the pipeline does not ru
 **Check** `<data root>/apple-health/processed/metrics.parquet`.
 **Limits** Health data, kept on your machine. Nothing in this repo reads `metrics.parquet` downstream.
 
-### clinical
-
-**Status** partial: read only by the dashboard's Performance view. Not in the registry.
-**Reads** clinical documents you add yourself (PDF or image): blood tests, visits, vaccinations,
-allergies, medications, ECG, imaging (`VALID_TYPES` in `tools/clinical/cl-l0-ingest.py`).
-**You need** the documents, plus two API keys for the parsing step: `DEEPSEEK_API_KEY` and
-`ANTHROPIC_API_KEY` in `.env`.
-**Where the code looks** the files you pass with `--file` or `--batch <folder>`; the parsing step reads
-`<data root>/clinical/incoming/`.
-**sbk.config.json** none of its own. `--subject` is a label for the person the documents belong to.
-Its default is your `owner` from `sbk.config.json`, in lower case, and the dashboard's Performance view
-shows that subject. Pass `--subject <label>` for documents of someone else. Without an `owner` the
-scripts ask for `--subject`.
-**Download**
-```bash
-uv run python tools/clinical/cl-l0-ingest.py --file report.pdf --type blood_test --date 2026-01-31 --subject <label>
-uv run python tools/clinical/cl-l1-parse.py         # the pipeline does not run this step
-uv run python tools/clinical/cl-alerts.py --subject <label>
-```
-**Values by hand** `cl-build-values.py` adds lab values you type yourself, without the parsing step:
-
-```bash
-uv run python tools/clinical/cl-build-values.py --file my-values.csv --subject <label>
-```
-
-The CSV has the columns `date` (YYYY-MM-DD), `marker`, `value`, `unit`, `ref_min`, `ref_max` and,
-optionally, `subject`. The rows are merged into `values.parquet`: a row with the same date, marker and
-subject replaces the old one, and the values the parsing step wrote stay. Nothing leaves your machine.
-`--demo` adds five synthetic rows instead, only while the table is empty, to try `cl-alerts.py`.
-
-**Check** `<data root>/clinical/processed/values.parquet` and `alerts.json`.
-**Limits** **The documents leave your machine during parsing.** `cl-l1-parse.py` sends the extracted
-text to the DeepSeek API, and images, or texts under 100 characters, to the Anthropic API. Decide
-before you run it whether that is acceptable for your data. Without the keys, the parsing stops with
-an error and nothing is sent.
-
 ### whoop
 
 **Status** partial: read only by the dashboard's Performance view, not by the knowledge layer ·
@@ -3428,7 +3392,6 @@ against mocked services only, or work in part: their section says which.
 | Documents | gdrive | your own Google app (OAuth, Desktop app) + browser login | `GOOGLE_OAUTH_CLIENT_SECRET_PATH` · `sbk-gdrive/<label>` | `uv run python tools/gdrive/gd-l0-auth.py --account <label>` |
 | Documents | notion | your own internal integration token | `NOTION_TOKEN` (optional `SBK_NOTION_*`) | `uv run python tools/notion/no-l0-download.py` |
 | Health | apple-health (partial) | none: Health export zip | none | `uv run python tools/apple-health/ah-l0-import.py` |
-| Health | clinical (partial) | LLM API keys for parsing | `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY` | `uv run python tools/clinical/cl-l0-ingest.py --file <pdf> --type blood_test --subject <label>` |
 | Health | whoop (partial) | your own WHOOP developer app (OAuth2) | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` · `sbk-whoop/client-id`, `sbk-whoop/client-secret` | `uv run python tools/whoop/wp-l0-auth.py` |
 | HR tool | personio | organisation HR source: API client ID + secret, created with admin rights in Personio | `PERSONIO_CLIENT_ID`, `PERSONIO_CLIENT_SECRET` · `sbk-personio/client-id`, `sbk-personio/client-secret` | `uv run python tools/personio/pe-l0-download.py --dry-run` |
 | Meetings & audio | fathom (partial) | personal API key | `FATHOM_API_KEY` · `sbk-fathom/api-key` | `uv run python tools/fathom/fa-l0-download.py --dry-run` |

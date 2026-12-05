@@ -41,7 +41,7 @@ This is the main work you do with a new user.
    `tools/` is a plugin; its `README.md` summarises the same facts. Walk the person
    source by source, in the order they choose. For each source:
    - ask whether they want it, and say what it reads and what leaves the machine
-     (the guide flags the plugins that call external APIs, e.g. `clinical`);
+     (the guide flags the plugins that call external APIs);
    - tell them what to create on the vendor side and where the code reads it
      (env var name, or the Keychain service and account names); they type the
      secret themselves, you never see or paste it;

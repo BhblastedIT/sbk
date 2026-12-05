@@ -1,6 +1,6 @@
 [project]
 name = "sbk"
-version = "0.1.0"
+version = "0.3.0"
 license = { text = "MIT" }
 description = "Personal knowledge graph and data pipeline"
 authors = [{ name = "salvatoresng" }]

@@ -1,5 +1,5 @@
 {
-  "_help": "Copy this file to sbk.config.json (repo root or ~/.sbk-data/) and put YOUR data in it. It tells SBK who you are and how your sources are set up. Secrets do NOT go here: they live in .env or the Keychain. Empty values keep the built-in behaviour. Guide: docs/CONNECTING.md. Keys starting with _help are notes and are ignored.",
+  "_help": "Copy this file to ~/.sbk-data/personal/data/sbk.config.json and put YOUR data in it (the two older spots, ~/.sbk-data/ and the repo root, are still read as a fallback, in that order). It tells SBK who you are and how your sources are set up. Secrets do NOT go here: they live in .env or the Keychain. Empty values keep the built-in behaviour. Guide: docs/CONNECTING.md. Keys starting with _help are notes and are ignored.",
 
   "owner": "Alex Demo",
   "_help_owner": "Your full name, so SBK recognises you and leaves you out of your own contact lists. It is the only source of who you are: without it (and own_emails) SBK logs a warning and no stage can tell your messages, voice or meetings from other people's. AI prompts and the dashboard use this name, and your first name alone is accepted as a speaker label in transcripts.",

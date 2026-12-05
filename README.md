@@ -1,6 +1,6 @@
 # SBK — Super Brain Kernel
 
-**Version 0.2.0** · by **salvatoresng** · an open-source project published by **[Bhblasted](https://www.bhblasted.com)**
+**Version 0.3.0** · by **salvatoresng** · an open-source project published by **[Bhblasted](https://www.bhblasted.com)**
 
 Website: **[superbrainkernel.com](https://superbrainkernel.com)**
 
@@ -186,7 +186,7 @@ uv run python dashboard/run.py
 - macOS or Linux · Python 3.12+ · [uv](https://docs.astral.sh/uv/)
 - The keys/OAuth of the sources you want to connect (see `.env.example`)
 - (App) Xcode / Swift toolchain, macOS only
-- Renewing your Claude subscriptions automatically is not part of this kit: it lives in kroute, a separate companion you install on its own.
+- Renewing your Claude subscriptions automatically is not part of this kit. That is kroute, a community plugin that gives each terminal its own Claude subscription, switches it without a restart, shows each account's quota and can renew a login that is about to expire. It is not public: if you want it, open an issue on this repository to ask.
 
 ## License
 

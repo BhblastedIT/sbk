@@ -18,6 +18,7 @@
 
 
 
+
 from __future__ import annotations
 
 import sys
@@ -35,7 +36,22 @@ if _MOTORE not in sys.path:
 
 
 
-PRINCIPALE = ""
+
+
+
+def principale() -> str:
+    ""
+
+
+
+
+    valore = dati_propri.carica("titolare", "PRINCIPALE", "", facoltativa=True)
+    if not isinstance(valore, str):
+        sys.stderr.write(
+            "titolare: PRINCIPALE in titolare.json is not a string, using the first mailbox\n"
+        )
+        return ""
+    return valore
 
 
 def caselle() -> dict[str, str]:
@@ -71,7 +87,7 @@ def casella(nome: str | None = None) -> str:
         )
         return ""
     if nome is None:
-        nome = PRINCIPALE or next(iter(tutte), "")
+        nome = principale() or next(iter(tutte), "")
     valore = tutte.get(nome, "")
     if not valore:
         sys.stderr.write(

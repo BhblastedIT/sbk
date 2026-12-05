@@ -187,6 +187,145 @@ def test_controlla_trova_chiamate_e_mancanti(monkeypatch, tmp_path, capsys):
 
 
 
+
+
+def test_facoltativa_che_manca_non_avvisa(monkeypatch, tmp_path, capsys):
+    ""
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path))
+    assert dati_propri.carica("modulo-finto", "A", "x", facoltativa=True) == "x"
+    _scrivi(tmp_path, "altro-finto", {"B": 1})
+    assert dati_propri.carica("altro-finto", "A", "y", facoltativa=True) == "y"
+    assert dati_propri.carica("altro-finto", "B", 0, facoltativa=True) == 1
+    assert capsys.readouterr().err == ""
+
+
+def test_facoltativa_su_un_file_rotto_lo_dice(monkeypatch, tmp_path, capsys):
+    ""
+    (tmp_path / "rotto.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "lista.json").write_text("[1, 2]", encoding="utf-8")
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path))
+    assert dati_propri.carica("rotto", "A", "x", facoltativa=True) == "x"
+    assert dati_propri.carica("lista", "A", "y", facoltativa=True) == "y"
+    err = capsys.readouterr().err
+    assert "rotto.json" in err and "lista.json" in err
+
+
+def test_dopo_una_facoltativa_le_altre_avvisano_come_prima(monkeypatch, tmp_path, capsys):
+    ""
+
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path))
+    assert dati_propri.carica("non-esiste", "X", 1, facoltativa=True) == 1
+    assert capsys.readouterr().err == ""
+    assert dati_propri.carica("non-esiste", "Y", 2) == 2
+    assert dati_propri.carica("non-esiste", "Z", 3) == 3
+    err = capsys.readouterr().err
+    assert err.count("non-esiste.json") == 1 and "missing file" in err
+    _scrivi(tmp_path, "modulo-finto", {"A": 1})
+    assert dati_propri.carica("modulo-finto", "B", 0, facoltativa=True) == 0
+    assert capsys.readouterr().err == ""
+    assert dati_propri.carica("modulo-finto", "B", 0) == 0
+    assert dati_propri.carica("modulo-finto", "B", 0) == 0
+    assert capsys.readouterr().err.count("has no key B") == 1
+
+
+def test_senza_la_parola_si_avvisa_come_prima(monkeypatch, tmp_path, capsys):
+    ""
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path))
+    assert dati_propri.carica("non-esiste", "X", 7, facoltativa=False) == 7
+    assert "non-esiste.json" in capsys.readouterr().err
+
+
+def _repo_finto(tmp_path: Path, codice: dict[str, str]) -> Path:
+    radice = tmp_path / "repo"
+    (radice / "tools").mkdir(parents=True)
+    for nome, testo in codice.items():
+        (radice / "tools" / nome).write_text(testo, encoding="utf-8")
+    return radice
+
+
+def test_controlla_una_facoltativa_che_manca_non_conta(monkeypatch, tmp_path, capsys):
+    ""
+
+    radice = _repo_finto(
+        tmp_path,
+        {
+            "uno.py": 'import dati_propri\nA = dati_propri.carica("uno", "A", [])\n'
+            'P = dati_propri.carica("uno",\n    "P",\n    {"a": (1, 2)},  # x )\n    facoltativa=True,\n)\n'
+        },
+    )
+    privata = tmp_path / "privata"
+    _scrivi(privata, "uno", {"A": []})
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(privata))
+    assert dati_propri.attesi(radice) == ({"uno": {"A", "P"}}, set())
+    assert dati_propri.facoltative(radice) == {"uno": {"P"}}
+    assert dati_propri.controlla(radice) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "  P: " + "optional, not written" in out
+    assert out[-1].endswith("missing: 0")
+    _scrivi(privata, "uno", {"A": [], "P": ""})
+    assert dati_propri.controlla(radice) == 0
+    assert "  P: ok" in capsys.readouterr().out.splitlines()
+
+
+def test_controlla_la_stessa_chiave_senza_parola_altrove_conta(monkeypatch, tmp_path, capsys):
+    ""
+    radice = _repo_finto(
+        tmp_path,
+        {
+            "uno.py": 'import dati_propri\nP = dati_propri.carica("uno", "P", "", facoltativa=True)\n',
+            "due.py": 'import dati_propri\nP = dati_propri.carica("uno", "P", "")\n',
+        },
+    )
+    privata = tmp_path / "privata"
+    _scrivi(privata, "uno", {})
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(privata))
+    assert dati_propri.facoltative(radice) == {}
+    assert dati_propri.controlla(radice) == 1
+    assert "  P: " + "MISSING" in capsys.readouterr().out.splitlines()
+
+
+def test_controlla_la_parola_conta_solo_scritta_e_vera(monkeypatch, tmp_path):
+    ""
+    radice = _repo_finto(
+        tmp_path,
+        {
+            "uno.py": 'import dati_propri\nF = True\nA = dati_propri.carica("uno", "A", "", facoltativa=False)\n'
+            'B = dati_propri.carica("uno", "B", "", facoltativa=F)\nC = dati_propri.carica("uno", "C", "")\n'
+            "D = altro(facoltativa=True)\n"
+        },
+    )
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path / "privata"))
+    assert dati_propri.facoltative(radice) == {}
+
+
+def test_controlla_file_assente_o_rotto_con_la_facoltativa(monkeypatch, tmp_path, capsys):
+    ""
+    radice = _repo_finto(
+        tmp_path,
+        {
+            "uno.py": 'import dati_propri\nP = dati_propri.carica("uno", "P", "", facoltativa=True)\n'
+        },
+    )
+    privata = tmp_path / "privata"
+    privata.mkdir()
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(privata))
+    assert dati_propri.controlla(radice) == 0
+    out = capsys.readouterr().out
+    assert "MISSING" not in out
+    (privata / "uno.json").write_text("{not json", encoding="utf-8")
+    assert dati_propri.controlla(radice) == 1
+    assert "  P: " + "MISSING" in capsys.readouterr().out.splitlines()
+
+
+def test_controlla_la_principale_del_titolare_e_facoltativa(monkeypatch, tmp_path, capsys):
+    ""
+
+    assert "PRINCIPALE" in dati_propri.facoltative().get("titolare", set())
+    assert "CASELLE" not in dati_propri.facoltative().get("titolare", set())
+    assert "_leggi_file" not in (TOOLS_DIR / "titolare.py").read_text(encoding="utf-8")
+
+
+
 _INTERPRETI = [p for p in ("/usr/bin/python3",) if Path(p).is_file()] + [sys.executable]
 
 
@@ -226,22 +365,56 @@ def test_titolare_si_importa_col_lettore_e_dice_il_vuoto(tmp_path, interprete):
     assert not (tmp_path / "radice").exists()
 
 
-def test_titolare_senza_nome_prende_la_principale(monkeypatch, tmp_path):
+def test_titolare_senza_nome_prende_la_principale(monkeypatch, tmp_path, capsys):
+    ""
+
+
+
+    import titolare
+
+    caselle = {"prima": "uno@example.com", "seconda": "due@example.com"}
+    _scrivi(tmp_path, "titolare", {"CASELLE": caselle, "PRINCIPALE": "seconda"})
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path))
+    assert titolare.principale() == "seconda"
+    assert titolare.casella() == "due@example.com"
+    assert titolare.casella("prima") == "uno@example.com"
+    assert capsys.readouterr().err == ""
+    for valori in ({"CASELLE": caselle}, {"CASELLE": caselle, "PRINCIPALE": ""}):
+        _scrivi(tmp_path, "titolare", valori)
+        dati_propri.dimentica()
+        assert titolare.principale() == ""
+        assert titolare.casella() == "uno@example.com"
+        assert titolare.casella("") == ""
+
+        assert "PRINCIPALE" not in capsys.readouterr().err
+
+
+def test_titolare_principale_storta_lo_dice_e_prende_la_prima(monkeypatch, tmp_path, capsys):
+    import titolare
+
+    caselle = {"prima": "uno@example.com", "seconda": "due@example.com"}
+    _scrivi(tmp_path, "titolare", {"CASELLE": caselle, "PRINCIPALE": ["seconda"]})
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path))
+    assert titolare.casella() == "uno@example.com"
+    assert "PRINCIPALE" in capsys.readouterr().err
+
+
+def test_titolare_principale_che_non_e_fra_le_caselle_lo_dice(monkeypatch, tmp_path, capsys):
     ""
     import titolare
 
-    _scrivi(
-        tmp_path,
-        "titolare",
-        {"CASELLE": {"prima": "uno@example.com", "seconda": "due@example.com"}},
-    )
+    _scrivi(tmp_path, "titolare", {"CASELLE": {"prima": "uno@example.com"}, "PRINCIPALE": "altra"})
     monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path))
-    monkeypatch.setattr(titolare, "PRINCIPALE", "seconda")
-    assert titolare.casella() == "due@example.com"
-    assert titolare.casella("prima") == "uno@example.com"
-    monkeypatch.setattr(titolare, "PRINCIPALE", "")
-    assert titolare.casella() == "uno@example.com"
-    assert titolare.casella("") == ""
+    assert titolare.casella() == ""
+    err = capsys.readouterr().err
+    assert "missing mailbox" in err and "altra" in err
+
+
+def test_controlla_conosce_le_due_voci_nuove():
+    ""
+    chiavi, interi = dati_propri.attesi()
+    assert {"CASELLE", "PRINCIPALE"} <= chiavi["titolare"]
+    assert "attio_spazi.json" in interi
 
 
 def test_titolare_senza_caselle_dice_la_chiave_e_il_file(monkeypatch, tmp_path, capsys):
@@ -267,9 +440,8 @@ def test_titolare_con_le_caselle_non_dice_niente(monkeypatch, tmp_path, capsys):
 
     import titolare
 
-    _scrivi(tmp_path, "titolare", {"CASELLE": {"prima": "uno@example.com"}})
+    _scrivi(tmp_path, "titolare", {"CASELLE": {"prima": "uno@example.com"}, "PRINCIPALE": "prima"})
     monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path))
-    monkeypatch.setattr(titolare, "PRINCIPALE", "prima")
     assert titolare.casella() == "uno@example.com"
     assert capsys.readouterr().err == ""
     assert titolare.casella("altra") == ""

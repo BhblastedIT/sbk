@@ -1,12 +1,5 @@
 ""
 
-
-
-
-
-
-
-
 from __future__ import annotations
 
 import asyncio
@@ -58,6 +51,7 @@ def weekly_insights_partial(request: Request):
     data = bridge.get_weekly_insights()
     insights = data.get("insights", []) if data else []
     return templates.TemplateResponse(
+        request,
         "partials/weekly_insights.html",
         {"request": request, "insights": insights, "week_data": data},
     )
@@ -76,8 +70,6 @@ def weekly_insights_by_week(request: Request, week: str):
 @router.post("/feedback")
 async def insight_feedback(request: Request):
     ""
-
-
 
     body = await _parse_json(request)
     if body is None:

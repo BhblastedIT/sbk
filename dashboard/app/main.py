@@ -1,10 +1,5 @@
 ""
 
-
-
-
-
-
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +22,6 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
-
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 _TOOLS_DIR = _PROJECT_ROOT / "tools"
@@ -146,7 +140,6 @@ def _sanitize_nan(value):
 templates.env.filters["sanitize_nan"] = _sanitize_nan
 
 
-
 _PREDICATE_LABELS = {
     "WORKS_WITH": "works with",
     "INTRODUCED_BY": "introduced by",
@@ -220,9 +213,6 @@ app = FastAPI(
 app.state.templates = templates
 
 
-
-
-
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -236,9 +226,6 @@ def ready():
 
         return JSONResponse({"status": "warming_up"}, status_code=503)
     return {"status": "ready"}
-
-
-
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -268,14 +255,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 class CSRFProtectionMiddleware(BaseHTTPMiddleware):
     ""
 
-
-
-
-
-
     async def dispatch(self, request, call_next):
         if request.method in ("POST", "PUT", "DELETE", "PATCH"):
-
             if request.headers.get("upgrade", "").lower() == "websocket":
                 return await call_next(request)
 
@@ -287,9 +268,6 @@ class CSRFProtectionMiddleware(BaseHTTPMiddleware):
                     status_code=403,
                 )
         return await call_next(request)
-
-
-
 
 
 def _get_auth_creds() -> tuple[str, str]:
@@ -346,8 +324,6 @@ class BasicAuthMiddleware(BaseHTTPMiddleware):
                 status_code=401,
                 headers={"WWW-Authenticate": 'Basic realm="SBK"'},
             )
-
-
 
         return await call_next(request)
 
@@ -455,9 +431,7 @@ if _AUTH_ENABLED:
     app.add_middleware(BasicAuthMiddleware)
     log.info("Basic auth ENABLED (SBK_AUTH_USER/SBK_AUTH_PASS set)")
 else:
-    log.warning(
-        "Basic auth DISABLED — set SBK_AUTH_USER and SBK_AUTH_PASS to secure the dashboard"
-    )
+    log.warning("Basic auth DISABLED — set SBK_AUTH_USER and SBK_AUTH_PASS to secure the dashboard")
 
 
 app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")
@@ -503,9 +477,6 @@ app.include_router(relationships_router)
 app.include_router(performance_router)
 
 
-
-
-
 @app.get("/")
 def root_redirect():
     ""
@@ -516,6 +487,7 @@ def root_redirect():
 def home_page_legacy(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "home.html",
         {
             "request": request,
@@ -542,6 +514,7 @@ def performance_page(request: Request):
     meta = bridge.get_meta()
 
     return templates.TemplateResponse(
+        request,
         "performance.html",
         {"request": request, "page": "performance", "meta": meta},
     )
@@ -559,6 +532,7 @@ def health_overview_page(request: Request):
     missing = sum(1 for s in freshness if s.get("status") == "MISSING")
 
     return templates.TemplateResponse(
+        request,
         "health.html",
         {
             "request": request,
@@ -578,6 +552,7 @@ def health_overview_page(request: Request):
 def api_diagnostics_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "api_diagnostics.html",
         {"request": request, "page": "api-diagnostics"},
     )
@@ -587,6 +562,7 @@ def api_diagnostics_page(request: Request):
 def slack_health_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "slack_health.html",
         {"request": request, "page": "slack-health"},
     )
@@ -596,6 +572,7 @@ def slack_health_page(request: Request):
 def system_health_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "system_health.html",
         {"request": request, "page": "system-health"},
     )
@@ -605,6 +582,7 @@ def system_health_page(request: Request):
 def entity_audit_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "entity_audit.html",
         {"request": request, "page": "entity-audit"},
     )
@@ -614,6 +592,7 @@ def entity_audit_page(request: Request):
 def knowledge_health_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "knowledge_health.html",
         {"request": request, "page": "knowledge-health"},
     )
@@ -623,6 +602,7 @@ def knowledge_health_page(request: Request):
 def timeline_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "timeline.html",
         {"request": request, "page": "timeline"},
     )
@@ -632,6 +612,7 @@ def timeline_page(request: Request):
 def flow_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "flow.html",
         {"request": request, "page": "flow"},
     )
@@ -656,6 +637,7 @@ def pipeline_page(request: Request):
         f_realtime = executor.submit(bridge.get_realtime_status)
 
     return templates.TemplateResponse(
+        request,
         "pipeline.html",
         {
             "request": request,
@@ -677,6 +659,7 @@ def settings_page(request: Request):
     ""
     store = request.app.state.settings_store
     return templates.TemplateResponse(
+        request,
         "settings.html",
         {
             "request": request,
@@ -695,6 +678,7 @@ async def decay_page(request: Request):
         asyncio.to_thread(bridge.get_decay_alerts),
     )
     return templates.TemplateResponse(
+        request,
         "decay.html",
         {
             "request": request,
@@ -709,6 +693,7 @@ async def decay_page(request: Request):
 def content_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "content.html",
         {
             "request": request,
@@ -721,6 +706,7 @@ def content_page(request: Request):
 def content_engine_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "content_engine.html",
         {
             "request": request,
@@ -733,6 +719,7 @@ def content_engine_page(request: Request):
 def commitments_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "commitments.html",
         {
             "request": request,
@@ -752,7 +739,6 @@ def relationships_page(
     from collections import Counter as _Counter
 
     from sbk_config import KNOWLEDGE_RELATIONSHIPS_DIR, is_rq_v2_enabled
-
 
     _v2_on = is_rq_v2_enabled()
     rels = []
@@ -774,7 +760,6 @@ def relationships_page(
             except (ValueError, OSError):
                 continue
 
-
     cooling_alerts = [
         {
             "person": r.get("person", r.get("_person_id", "")),
@@ -789,20 +774,17 @@ def relationships_page(
     ]
     cooling_alerts.sort(key=lambda r: r.get("score") or 0)
 
-
     network_circles = _Counter()
     network_states = _Counter()
     for r in rels:
         network_circles[r.get("dunbar_circle", "extended")] += 1
         network_states[r.get("state", "active")] += 1
 
-
     warm_intros = []
     for r in rels:
         for intro in r.get("warm_intros", []):
             warm_intros.append(intro)
     warm_intros.sort(key=lambda i: i.get("path_strength") or 0, reverse=True)
-
 
     scores = [r.get("score") or 0 for r in rels if r.get("score")]
     if _v2_on:
@@ -836,6 +818,7 @@ def relationships_page(
     }
 
     return templates.TemplateResponse(
+        request,
         "relationships.html",
         {
             "request": request,
@@ -864,6 +847,7 @@ def partial_commitments_table(
     bridge = request.app.state.bridge
     data = bridge.get_commitments(status_filter=status, person=person, limit=limit)
     return templates.TemplateResponse(
+        request,
         "partials/commitments_table.html",
         {
             "request": request,
@@ -879,6 +863,7 @@ def partial_commitments_table(
 def signals_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "signals.html",
         {
             "request": request,
@@ -903,6 +888,7 @@ def partial_signals_table(
         limit=50,
     )
     return templates.TemplateResponse(
+        request,
         "partials/signals_table.html",
         {
             "request": request,
@@ -918,6 +904,7 @@ def partial_home_signals(request: Request):
     bridge = request.app.state.bridge
     data = bridge.get_signal_stats()
     return templates.TemplateResponse(
+        request,
         "partials/signals_feed.html",
         {
             "request": request,
@@ -934,6 +921,7 @@ def partial_content_ideas(request: Request, status: str = ""):
     bridge = request.app.state.bridge
     ideas = bridge.get_content_ideas(status_filter=status or None)
     return templates.TemplateResponse(
+        request,
         "partials/content_ideas.html",
         {"request": request, "ideas": ideas},
     )
@@ -943,6 +931,7 @@ def partial_content_ideas(request: Request, status: str = ""):
 def partial_content_engine_seeds(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "partials/content_engine_seeds.html",
         {"request": request},
     )
@@ -952,6 +941,7 @@ def partial_content_engine_seeds(request: Request):
 def partial_content_engine_queue(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "partials/content_engine_queue.html",
         {"request": request},
     )
@@ -961,6 +951,7 @@ def partial_content_engine_queue(request: Request):
 def partial_content_engine_stats(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "partials/content_engine_stats.html",
         {"request": request},
     )
@@ -975,6 +966,7 @@ async def partial_obs_realtime(request: Request):
         bridge = request.app.state.bridge
         data = await asyncio.to_thread(bridge.get_realtime_health)
         return templates.TemplateResponse(
+            request,
             "partials/obs_realtime.html",
             {"request": request, "data": data},
         )
@@ -991,6 +983,7 @@ async def partial_obs_pipeline(request: Request):
         bridge = request.app.state.bridge
         data = await asyncio.to_thread(bridge.get_pipeline_metrics, 24)
         return templates.TemplateResponse(
+            request,
             "partials/obs_pipeline.html",
             {"request": request, "data": data},
         )
@@ -1008,6 +1001,7 @@ async def partial_obs_costs(request: Request):
 
         data = await asyncio.to_thread(get_cost_summary, 24)
         return templates.TemplateResponse(
+            request,
             "partials/obs_costs.html",
             {"request": request, "data": data},
         )
@@ -1024,6 +1018,7 @@ async def partial_obs_detailed(request: Request):
         bridge = request.app.state.bridge
         data = await asyncio.to_thread(bridge.get_detailed_health)
         return templates.TemplateResponse(
+            request,
             "partials/obs_detailed.html",
             {"request": request, "data": data},
         )
@@ -1040,14 +1035,12 @@ async def partial_obs_connections(request: Request):
         bridge = request.app.state.bridge
         data = await asyncio.to_thread(bridge.get_connection_status)
         return templates.TemplateResponse(
+            request,
             "partials/obs_connections.html",
             {"request": request, "data": data},
         )
     except Exception as e:
         return HTMLResponse(f'<div class="alert alert-error">{e}</div>')
-
-
-
 
 
 @app.get("/partials/knowledge_overview", response_class=HTMLResponse)
@@ -1062,6 +1055,7 @@ async def partial_knowledge_overview(request: Request):
             asyncio.to_thread(bridge.get_knowledge_changes, "all", 7),
         )
         return templates.TemplateResponse(
+            request,
             "partials/knowledge_overview.html",
             {
                 "request": request,
@@ -1092,6 +1086,7 @@ async def partial_knowledge_domain(
             bridge.get_knowledge_domain_entities, domain, page, per_page, sort, q
         )
         return templates.TemplateResponse(
+            request,
             "partials/knowledge_domain.html",
             {
                 "request": request,
@@ -1117,6 +1112,7 @@ async def partial_knowledge_review(request: Request):
     try:
         conflicts = await asyncio.to_thread(_fetch_knowledge_conflicts)
         return templates.TemplateResponse(
+            request,
             "partials/knowledge_review.html",
             {"request": request, "conflicts": conflicts},
         )
@@ -1133,6 +1129,7 @@ async def partial_knowledge_feed(request: Request, days: int = 7, domain: str = 
         bridge = request.app.state.bridge
         changes = await asyncio.to_thread(bridge.get_knowledge_changes, domain, days)
         return templates.TemplateResponse(
+            request,
             "partials/knowledge_feed.html",
             {"request": request, "changes": changes},
         )
@@ -1235,6 +1232,7 @@ def partial_ideas_list(request: Request, status: str = ""):
     bridge = request.app.state.bridge
     ideas = bridge.get_ideas(status_filter=status or None)
     return templates.TemplateResponse(
+        request,
         "partials/ideas_list.html",
         {"request": request, "ideas": ideas},
     )
@@ -1259,6 +1257,7 @@ async def nlp_page(request: Request):
     total_actions = stats.get("action_items", 0)
 
     return templates.TemplateResponse(
+        request,
         "nlp.html",
         {
             "request": request,
@@ -1275,6 +1274,7 @@ async def nlp_page(request: Request):
 def person_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "person.html",
         {
             "request": request,
@@ -1288,6 +1288,7 @@ def person_page(request: Request):
 def search_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "search.html",
         {
             "request": request,
@@ -1305,6 +1306,7 @@ def entities_page(request: Request, reason: str = "all"):
     items = all_items if reason == "all" else [i for i in all_items if i["reason_type"] == reason]
 
     return templates.TemplateResponse(
+        request,
         "entities.html",
         {
             "request": request,
@@ -1323,6 +1325,7 @@ def partial_entity_review(request: Request, reason: str = "all"):
     bridge = request.app.state.bridge
     items = bridge.get_entity_review(reason_filter=reason)
     return templates.TemplateResponse(
+        request,
         "partials/entity_review.html",
         {
             "request": request,
@@ -1341,6 +1344,7 @@ async def graph_page(request: Request):
         asyncio.to_thread(bridge.get_graph_organizations),
     )
     return templates.TemplateResponse(
+        request,
         "graph.html",
         {
             "request": request,
@@ -1361,6 +1365,7 @@ async def contacts_page(request: Request):
         asyncio.to_thread(bridge.get_contact_organizations),
     )
     return templates.TemplateResponse(
+        request,
         "contacts.html",
         {
             "request": request,
@@ -1377,6 +1382,7 @@ def ner_page(request: Request):
     bridge = request.app.state.bridge
     stats = bridge.get_ner_stats()
     return templates.TemplateResponse(
+        request,
         "ner.html",
         {
             "request": request,
@@ -1391,6 +1397,7 @@ def ner_page(request: Request):
 def chat_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "chat.html",
         {
             "request": request,
@@ -1405,6 +1412,7 @@ def meetings_page(request: Request):
     bridge = request.app.state.bridge
     data = bridge.get_meeting_summaries(limit=20)
     return templates.TemplateResponse(
+        request,
         "meetings.html",
         {
             "request": request,
@@ -1419,6 +1427,7 @@ def meetings_page(request: Request):
 def smart_reply_page(request: Request):
     ""
     return templates.TemplateResponse(
+        request,
         "smart_reply.html",
         {
             "request": request,
@@ -1435,6 +1444,7 @@ def partial_meeting_summaries(
     bridge = request.app.state.bridge
     data = bridge.get_meeting_summaries(limit=limit, source_filter=source, person_filter=person)
     return templates.TemplateResponse(
+        request,
         "partials/meeting_summaries.html",
         {"request": request, "summaries": data["summaries"], "total": data["total"]},
     )
@@ -1446,6 +1456,7 @@ def partial_meeting_detail(request: Request, meeting_id: str):
     bridge = request.app.state.bridge
     summary = bridge.get_meeting_summary(meeting_id)
     return templates.TemplateResponse(
+        request,
         "partials/meeting_detail.html",
         {"request": request, "summary": summary},
     )
@@ -1459,6 +1470,7 @@ def partial_person_meetings(request: Request, pid: str = ""):
     bridge = request.app.state.bridge
     data = bridge.get_meetings_by_person(pid, limit=10)
     return templates.TemplateResponse(
+        request,
         "partials/person_meetings.html",
         {
             "request": request,
@@ -1475,6 +1487,7 @@ def sql_page(request: Request):
     bridge = request.app.state.bridge
     views = bridge.get_duckdb_views()
     return templates.TemplateResponse(
+        request,
         "sql.html",
         {
             "request": request,
@@ -1490,6 +1503,7 @@ def shadows_page(request: Request):
     bridge = request.app.state.bridge
     stats = bridge.get_shadow_stats()
     return templates.TemplateResponse(
+        request,
         "shadows.html",
         {
             "request": request,
@@ -1507,10 +1521,10 @@ def plaud_review_page(request: Request):
     stats = bridge.get_plaud_review_stats()
     all_names = bridge.get_plaud_all_names()
 
-
     categories = sorted({r["category"] for r in recordings})
 
     return templates.TemplateResponse(
+        request,
         "plaud_review.html",
         {
             "request": request,
@@ -1527,19 +1541,14 @@ def plaud_review_page(request: Request):
 def plaud_mini_page(request: Request):
     ""
 
-
-
-
     bridge = request.app.state.bridge
     recordings = bridge.get_plaud_recordings()
     stats = bridge.get_plaud_review_stats()
     return templates.TemplateResponse(
+        request,
         "plaud_mini.html",
         {"request": request, "recordings": recordings[:40], "stats": stats},
     )
-
-
-
 
 
 @app.get("/partials/global_health_banner", response_class=HTMLResponse)
@@ -1548,6 +1557,7 @@ def partial_global_health_banner(request: Request):
     bridge = request.app.state.bridge
     freshness = bridge.get_freshness_report()
     return templates.TemplateResponse(
+        request,
         "partials/global_health_banner.html",
         {"request": request, "sources": freshness},
     )
@@ -1562,6 +1572,7 @@ def partial_api_stats(request: Request, hours: int = 1):
         stats = get_stats(hours=max(1, min(hours, 24)))
         by_svc = stats["by_service"]
         return templates.TemplateResponse(
+            request,
             "partials/api_stats.html",
             {
                 "request": request,
@@ -1588,6 +1599,7 @@ def partial_slack_health_stats(request: Request):
 
         data = _collect_slack_health()
         return templates.TemplateResponse(
+            request,
             "partials/slack_health_stats.html",
             {"request": request, **data},
         )
@@ -1602,14 +1614,12 @@ def partial_health_cards(request: Request):
     freshness = bridge.get_freshness_report()
     source_config = bridge.get_source_config()
 
-
     script_map = {}
     for cfg in source_config:
         scripts = cfg.get("scripts", {})
         l0 = scripts.get("l0", {})
         if l0.get("exists") and l0.get("path"):
             script_map[cfg["name"]] = l0["path"]
-
 
     for s in freshness:
         s["_refresh_script"] = script_map.get(s["source"], "")
@@ -1620,6 +1630,7 @@ def partial_health_cards(request: Request):
     missing = sum(1 for s in freshness if s.get("status") == "MISSING")
 
     return templates.TemplateResponse(
+        request,
         "partials/health_cards.html",
         {
             "request": request,
@@ -1640,7 +1651,9 @@ def partial_home_focus(request: Request):
     ""
     bridge = request.app.state.bridge
     data = bridge.get_focus_items(max_items=3)
-    return templates.TemplateResponse("partials/focus_mode.html", {"request": request, **data})
+    return templates.TemplateResponse(
+        request, "partials/focus_mode.html", {"request": request, **data}
+    )
 
 
 @app.get("/partials/home_decay", response_class=HTMLResponse)
@@ -1648,7 +1661,9 @@ def partial_home_decay(request: Request):
     ""
     alerts = request.app.state.bridge.get_decay_alerts()
     return templates.TemplateResponse(
-        "partials/home_decay.html", {"request": request, "alerts": alerts[:5] if alerts else []}
+        request,
+        "partials/home_decay.html",
+        {"request": request, "alerts": alerts[:5] if alerts else []},
     )
 
 
@@ -1656,14 +1671,18 @@ def partial_home_decay(request: Request):
 def partial_home_inbox(request: Request):
     ""
     data = request.app.state.bridge.get_home_inbox()
-    return templates.TemplateResponse("partials/home_inbox.html", {"request": request, **data})
+    return templates.TemplateResponse(
+        request, "partials/home_inbox.html", {"request": request, **data}
+    )
 
 
 @app.get("/partials/home_health", response_class=HTMLResponse)
 def partial_home_health(request: Request):
     ""
     data = request.app.state.bridge.get_home_summary()
-    return templates.TemplateResponse("partials/home_health.html", {"request": request, **data})
+    return templates.TemplateResponse(
+        request, "partials/home_health.html", {"request": request, **data}
+    )
 
 
 @app.get("/partials/home_today", response_class=HTMLResponse)
@@ -1673,7 +1692,7 @@ def partial_home_today(request: Request):
     tldr = bridge.get_home_tldr()
     stories = bridge.get_home_stories()
     return templates.TemplateResponse(
-        "partials/home_today.html", {"request": request, "tldr": tldr, "stories": stories}
+        request, "partials/home_today.html", {"request": request, "tldr": tldr, "stories": stories}
     )
 
 
@@ -1682,7 +1701,9 @@ def partial_home_actions(request: Request):
     ""
     bridge = request.app.state.bridge
     data = bridge.get_home_actions()
-    return templates.TemplateResponse("partials/home_actions.html", {"request": request, **data})
+    return templates.TemplateResponse(
+        request, "partials/home_actions.html", {"request": request, **data}
+    )
 
 
 @app.get("/partials/home_reachout", response_class=HTMLResponse)
@@ -1690,7 +1711,9 @@ def partial_home_reachout(request: Request):
     ""
     bridge = request.app.state.bridge
     data = bridge.get_home_reachout()
-    return templates.TemplateResponse("partials/home_reachout.html", {"request": request, **data})
+    return templates.TemplateResponse(
+        request, "partials/home_reachout.html", {"request": request, **data}
+    )
 
 
 @app.get("/partials/home_activity", response_class=HTMLResponse)
@@ -1698,7 +1721,9 @@ def partial_home_activity(request: Request):
     ""
     bridge = request.app.state.bridge
     data = bridge.get_home_activity()
-    return templates.TemplateResponse("partials/home_activity.html", {"request": request, **data})
+    return templates.TemplateResponse(
+        request, "partials/home_activity.html", {"request": request, **data}
+    )
 
 
 @app.get("/partials/stats", response_class=HTMLResponse)
@@ -1712,6 +1737,7 @@ def partial_stats(request: Request):
     recent_jobs = runner.list_jobs()[:5]
     realtime_status = bridge.get_realtime_status()
     return templates.TemplateResponse(
+        request,
         "partials/stats_cards.html",
         {
             "request": request,
@@ -1730,6 +1756,7 @@ def partial_freshness(request: Request):
     bridge = request.app.state.bridge
     freshness = bridge.get_freshness_report()
     return templates.TemplateResponse(
+        request,
         "partials/freshness_table.html",
         {
             "request": request,
@@ -1744,6 +1771,7 @@ def partial_decay_table(request: Request, tier: str = "all"):
     bridge = request.app.state.bridge
     decay_items = bridge.get_decay_state(tier_filter=tier)
     return templates.TemplateResponse(
+        request,
         "partials/decay_table.html",
         {
             "request": request,
@@ -1767,6 +1795,7 @@ def partial_nlp_results(
     bridge = request.app.state.bridge
     nlp_data = bridge.query_nlp(tab=tab, search=search, speaker=speaker, source=source, page=page)
     return templates.TemplateResponse(
+        request,
         "partials/nlp_results.html",
         {
             "request": request,
@@ -1782,6 +1811,7 @@ def partial_person_card(request: Request, q: str = ""):
 
     if not q:
         return templates.TemplateResponse(
+            request,
             "partials/person_card.html",
             {
                 "request": request,
@@ -1817,6 +1847,7 @@ def partial_person_card(request: Request, q: str = ""):
                     pass
 
         return templates.TemplateResponse(
+            request,
             "partials/person_card.html",
             {
                 "request": request,
@@ -1828,6 +1859,7 @@ def partial_person_card(request: Request, q: str = ""):
         )
     else:
         return templates.TemplateResponse(
+            request,
             "partials/person_card.html",
             {
                 "request": request,
@@ -1852,6 +1884,7 @@ def partial_person_suggest(request: Request, q: str = ""):
         return HTMLResponse("")
 
     return templates.TemplateResponse(
+        request,
         "partials/person_card.html",
         {
             "request": request,
@@ -1868,6 +1901,7 @@ def partial_person_threads(request: Request, email: str = ""):
     bridge = request.app.state.bridge
     threads = bridge.get_person_recent_threads(email) if email else []
     return templates.TemplateResponse(
+        request,
         "partials/person_threads.html",
         {"request": request, "threads": threads},
     )
@@ -1879,6 +1913,7 @@ def partial_person_events(request: Request, email: str = ""):
     bridge = request.app.state.bridge
     events = bridge.get_person_recent_events(email) if email else []
     return templates.TemplateResponse(
+        request,
         "partials/person_events.html",
         {"request": request, "events": events},
     )
@@ -1890,6 +1925,7 @@ def partial_person_related(request: Request, email: str = ""):
     bridge = request.app.state.bridge
     related = bridge.get_person_related(email) if email else []
     return templates.TemplateResponse(
+        request,
         "partials/person_related.html",
         {"request": request, "related": related},
     )
@@ -1901,6 +1937,7 @@ def partial_person_nlp(request: Request, name: str = ""):
     bridge = request.app.state.bridge
     nlp = bridge.get_person_nlp(name) if name else {"decisions": [], "actions": []}
     return templates.TemplateResponse(
+        request,
         "partials/person_nlp.html",
         {"request": request, "nlp": nlp},
     )
@@ -1912,6 +1949,7 @@ def partial_person_annotations(request: Request, email: str = ""):
     bridge = request.app.state.bridge
     annotations = bridge.get_person_annotations(email) if email else []
     return templates.TemplateResponse(
+        request,
         "partials/person_annotations.html",
         {"request": request, "annotations": annotations, "email": email},
     )
@@ -1923,6 +1961,7 @@ def partial_person_facts(request: Request, pid: str = "", name: str = ""):
     bridge = request.app.state.bridge
     facts = bridge.get_person_facts(pid, limit=50, name=name) if pid else []
     return templates.TemplateResponse(
+        request,
         "partials/person_facts.html",
         {"request": request, "facts": facts},
     )
@@ -1939,6 +1978,7 @@ def partial_person_timeline(request: Request, pid: str = ""):
     )
     forecast = bridge.get_person_decay_forecast(pid) if pid else {"available": False}
     return templates.TemplateResponse(
+        request,
         "partials/person_timeline.html",
         {"request": request, "heatmap": heatmap, "forecast": forecast, "person_id": pid},
     )
@@ -1960,6 +2000,7 @@ def partial_person_full_timeline(
         person_id=pid, limit=limit, offset=offset, source_filter=source_filter
     )
     return templates.TemplateResponse(
+        request,
         "partials/person_full_timeline.html",
         {
             "request": request,
@@ -1984,6 +2025,7 @@ def partial_emails_needs_reply(
     bridge = request.app.state.bridge
     data = bridge.get_emails_needing_reply(max_age_days=max_age_days, limit=limit, account=account)
     return templates.TemplateResponse(
+        request,
         "partials/emails_needs_reply.html",
         {
             "request": request,
@@ -2001,6 +2043,7 @@ def partial_home_commitments(request: Request):
     bridge = request.app.state.bridge
     data = bridge.get_home_commitments(days_ahead=7, limit=5)
     return templates.TemplateResponse(
+        request,
         "partials/commitments.html",
         {
             "request": request,
@@ -2019,6 +2062,7 @@ def partial_person_commitments(request: Request, name: str = ""):
     bridge = request.app.state.bridge
     commitments = bridge.get_person_commitments(name) if name else []
     return templates.TemplateResponse(
+        request,
         "partials/person_commitments.html",
         {"request": request, "commitments": commitments},
     )
@@ -2030,6 +2074,7 @@ def partial_person_audit(request: Request, pid: str = ""):
     bridge = request.app.state.bridge
     audit = bridge.get_person_profile_audit(pid) if pid else {}
     return templates.TemplateResponse(
+        request,
         "partials/person_audit.html",
         {"request": request, "audit": audit},
     )
@@ -2041,6 +2086,7 @@ def partial_decay_breakdown(request: Request, pid: str = ""):
     bridge = request.app.state.bridge
     data = bridge.get_decay_breakdown(pid) if pid else {}
     return templates.TemplateResponse(
+        request,
         "partials/decay_breakdown.html",
         {"request": request, "channels": data.get("channels", {})},
     )
@@ -2056,6 +2102,7 @@ def partial_pipeline_dlq(request: Request):
     except Exception:
         failures = []
     return templates.TemplateResponse(
+        request,
         "partials/pipeline_dlq.html",
         {"request": request, "failures": failures},
     )
@@ -2074,6 +2121,7 @@ def partial_merge_suggestions(request: Request):
         except Exception:
             pass
     return templates.TemplateResponse(
+        request,
         "partials/merge_suggestions.html",
         {"request": request, "suggestions": suggestions[:50]},
     )
@@ -2092,7 +2140,6 @@ def partial_entity_audit_list(
     all_items = _load_suggestions()
     items = []
     for item in all_items:
-
         confidence = item.get("confidence")
         if confidence is None:
             score = item.get("score", 0)
@@ -2109,6 +2156,7 @@ def partial_entity_audit_list(
             break
 
     return templates.TemplateResponse(
+        request,
         "partials/entity_audit_list.html",
         {"request": request, "items": items},
     )
@@ -2120,6 +2168,7 @@ def partial_person_deep_facts(request: Request, pid: str = "", category: str = "
     bridge = request.app.state.bridge
     facts = bridge.get_person_deep_facts(person_id=pid, category=category) if pid else []
     return templates.TemplateResponse(
+        request,
         "partials/person_deep_facts.html",
         {"request": request, "facts": facts},
     )
@@ -2131,6 +2180,7 @@ def partial_smart_intros(request: Request, pid: str = "", limit: int = 10):
     bridge = request.app.state.bridge
     data = bridge.get_smart_intro_suggestions(person_id=pid or None, limit=limit)
     return templates.TemplateResponse(
+        request,
         "partials/smart_intros.html",
         {"request": request, **data},
     )
@@ -2142,6 +2192,7 @@ def partial_person_context(request: Request, pid: str = ""):
     bridge = request.app.state.bridge
     context = bridge.get_person_context(pid) if pid else {}
     return templates.TemplateResponse(
+        request,
         "partials/person_context.html",
         {"request": request, "context": context},
     )
@@ -2153,6 +2204,7 @@ def partial_reconnection_suggestions(request: Request, limit: int = 10):
     bridge = request.app.state.bridge
     suggestions = bridge.get_reconnection_suggestions(limit=limit)
     return templates.TemplateResponse(
+        request,
         "partials/reconnection_suggestions.html",
         {"request": request, "suggestions": suggestions},
     )
@@ -2170,6 +2222,7 @@ async def partial_search_results(request: Request):
 
     results = data.get("results", [])
     return templates.TemplateResponse(
+        request,
         "partials/search_results.html",
         {
             "request": request,
@@ -2184,6 +2237,7 @@ async def partial_synthesis(request: Request):
     form = await request.form()
     answer = form.get("answer", "")
     return templates.TemplateResponse(
+        request,
         "partials/synthesis.html",
         {
             "request": request,
@@ -2198,15 +2252,12 @@ def partial_jobs(request: Request):
     runner = request.app.state.runner
     job_store: JobStore = request.app.state.job_store
 
-
     running_jobs = runner.list_jobs()
     running_ids = {j["job_id"] for j in running_jobs}
-
 
     stored = job_store.get_jobs(limit=50)
     for sj in stored:
         if sj["job_id"] not in running_ids:
-
             summary = sj.get("summary") or {}
             started = sj.get("started_at", "")
 
@@ -2235,6 +2286,7 @@ def partial_jobs(request: Request):
             )
 
     return templates.TemplateResponse(
+        request,
         "partials/jobs_table.html",
         {
             "request": request,
@@ -2249,10 +2301,10 @@ def partial_job_log(request: Request, job_id: str):
     runner = request.app.state.runner
     job_store: JobStore = request.app.state.job_store
 
-
     job = runner.get_job(job_id)
     if job:
         return templates.TemplateResponse(
+            request,
             "partials/job_log_detail.html",
             {
                 "request": request,
@@ -2264,12 +2316,11 @@ def partial_job_log(request: Request, job_id: str):
             },
         )
 
-
     stored = job_store.get_job(job_id)
     if stored:
-
         parsed = [parse_log_line(line) for line in stored.get("log_lines", [])]
         return templates.TemplateResponse(
+            request,
             "partials/job_log_detail.html",
             {
                 "request": request,
@@ -2282,6 +2333,7 @@ def partial_job_log(request: Request, job_id: str):
         )
 
     return templates.TemplateResponse(
+        request,
         "partials/job_log_detail.html",
         {
             "request": request,
@@ -2300,6 +2352,7 @@ def partial_voice_memo_panel(request: Request):
     bridge = request.app.state.bridge
     vm = bridge.get_voice_memo_stats()
     return templates.TemplateResponse(
+        request,
         "partials/voice_memo_panel.html",
         {"request": request, "vm": vm},
     )
@@ -2311,6 +2364,7 @@ def partial_pipeline_grid(request: Request):
     bridge = request.app.state.bridge
     grid_data = bridge.get_pipeline_grid()
     return templates.TemplateResponse(
+        request,
         "partials/pipeline_grid.html",
         {
             "request": request,
@@ -2325,6 +2379,7 @@ def partial_pipeline_unified(request: Request):
     bridge = request.app.state.bridge
     unified = bridge.get_pipeline_unified()
     return templates.TemplateResponse(
+        request,
         "partials/pipeline_unified.html",
         {
             "request": request,
@@ -2340,6 +2395,7 @@ def partial_pipeline_sources(request: Request):
     bridge = request.app.state.bridge
     unified = bridge.get_pipeline_unified()
     return templates.TemplateResponse(
+        request,
         "partials/pipeline_unified.html",
         {
             "request": request,
@@ -2366,6 +2422,7 @@ def partial_event_log(request: Request):
             except (_json.JSONDecodeError, OSError):
                 continue
     return templates.TemplateResponse(
+        request,
         "partials/event_log.html",
         {"request": request, "events": events},
     )
@@ -2377,6 +2434,7 @@ def partial_monitor_health(request: Request):
     bridge = request.app.state.bridge
     monitor_health = bridge.get_monitor_health()
     return templates.TemplateResponse(
+        request,
         "partials/monitor_health.html",
         {
             "request": request,
@@ -2400,6 +2458,7 @@ def partial_contacts_table(
         search=search, org_filter=org or None, min_score=min_score, sort_by=sort, page=page
     )
     return templates.TemplateResponse(
+        request,
         "partials/contacts_table.html",
         {
             "request": request,
@@ -2428,6 +2487,7 @@ def partial_ner_results(
         page=page,
     )
     return templates.TemplateResponse(
+        request,
         "partials/ner_results.html",
         {
             "request": request,
@@ -2456,6 +2516,7 @@ def partial_shadows_table(
         page=page,
     )
     return templates.TemplateResponse(
+        request,
         "partials/shadows_table.html",
         {
             "request": request,
@@ -2484,6 +2545,7 @@ def partial_plaud_recordings(
         search=search or None,
     )
     return templates.TemplateResponse(
+        request,
         "partials/plaud_recordings.html",
         {"request": request, "recordings": recordings},
     )
@@ -2496,6 +2558,7 @@ def partial_plaud_recording_detail(request: Request, file: str = "", idx: int = 
     detail = bridge.get_plaud_recording_detail(file)
     suggestions = bridge.get_plaud_speaker_suggestions(file) if file else []
     return templates.TemplateResponse(
+        request,
         "partials/plaud_recording_detail.html",
         {"request": request, "detail": detail, "suggestions": suggestions[:15], "badge_idx": idx},
     )
@@ -2507,6 +2570,7 @@ def partial_thread_viewer(request: Request, source_type: str, source_id: str):
     bridge = request.app.state.bridge
     data = bridge.get_thread(source_type, source_id)
     return templates.TemplateResponse(
+        request,
         "partials/thread_viewer.html",
         {"request": request, "source_type": source_type, "source_id": source_id, **data},
     )

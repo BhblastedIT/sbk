@@ -51,6 +51,12 @@ scheduler.AutoScheduler.start = lambda self: None
 from app.main import app
 from fastapi.testclient import TestClient
 from fastapi.routing import APIRoute
+try:
+    from fastapi.routing import iter_route_contexts
+except ImportError:  # FastAPI < 0.137.2 has no iter_route_contexts (app.routes is flat before 0.137.0)
+    ALL_ROUTES = list(app.routes)
+else:  # FastAPI >= 0.137.2: included routers are nodes of a tree (since 0.137.0), walk it
+    ALL_ROUTES = list(iter_route_contexts(app.routes))
 """
 )
 
@@ -120,9 +126,9 @@ def _cli(args: list[str], tmp: Path, config: dict | None = None):
 
 def _result(proc) -> dict:
     line = [x for x in proc.stdout.splitlines() if x.startswith("RESULT ")]
-    assert line, (
-        f"rc {proc.returncode}\nSTDOUT:\n{proc.stdout[-3000:]}\nSTDERR:\n{proc.stderr[-6000:]}"
-    )
+    assert (
+        line
+    ), f"rc {proc.returncode}\nSTDOUT:\n{proc.stdout[-3000:]}\nSTDERR:\n{proc.stderr[-6000:]}"
     return json.loads(line[-1][len("RESULT ") :])
 
 
@@ -243,7 +249,7 @@ def test_every_get_route_on_an_empty_root_answers_without_5xx_and_the_server_sur
         + f"""
 import json, re, urllib.parse
 DEMO = {DEMO_QUERY!r}
-paths = sorted({{r.path for r in app.routes if isinstance(r, APIRoute) and "GET" in r.methods}})
+paths = sorted({{r.path for r in ALL_ROUTES if isinstance(getattr(r, "original_route", r), APIRoute) and "GET" in r.methods}})
 bad, seen = [], 0
 with TestClient(app, raise_server_exceptions=False) as c:
     for path in paths:
@@ -297,7 +303,7 @@ def test_every_hx_get_in_the_templates_has_a_get_route(tmp_path):
         _APP
         + f"""
 import json, pathlib, re
-routes = [r for r in app.routes if isinstance(r, APIRoute) and "GET" in r.methods]
+routes = [r for r in ALL_ROUTES if isinstance(getattr(r, "original_route", r), APIRoute) and "GET" in r.methods]
 missing, checked = [], 0
 for f in sorted(pathlib.Path({str(ROOT / "dashboard" / "app" / "templates")!r}).rglob("*.html")):
     for url in re.findall(r'hx-get="([^"]+)"', f.read_text()):

@@ -1,11 +1,5 @@
 ""
 
-
-
-
-
-
-
 from __future__ import annotations
 
 import json
@@ -40,8 +34,6 @@ def _briefing_log_path(d: date | None = None) -> Path:
 
 def _collect_briefing_sections(bridge) -> tuple[list, list, list, list, str, dict]:
     ""
-
-
 
     from briefing import br_daily_briefing as br
 
@@ -95,7 +87,6 @@ def briefing_send(request: Request):
     ""
     from briefing import br_daily_briefing as br
 
-
     path = _briefing_log_path()
     if path.exists():
         try:
@@ -137,7 +128,6 @@ def briefing_partial(request: Request):
         directory=str(Path(__file__).resolve().parent.parent / "templates")
     )
 
-
     path = _briefing_log_path()
     already_sent = False
     sent_at = ""
@@ -151,7 +141,6 @@ def briefing_partial(request: Request):
         except (json.JSONDecodeError, OSError):
             pass
 
-
     preview_text = ""
     if not already_sent:
         try:
@@ -163,6 +152,7 @@ def briefing_partial(request: Request):
             log.warning("Briefing preview generation failed: %s", e)
 
     return templates.TemplateResponse(
+        request,
         "partials/briefing_preview.html",
         {
             "request": request,

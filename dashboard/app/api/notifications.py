@@ -23,12 +23,10 @@ def _aggregate_notifications(bridge, include_date: bool = False) -> list[dict]:
 
     notifications: list[dict] = []
 
-
     with ThreadPoolExecutor(max_workers=3) as executor:
         f_sources = executor.submit(bridge.get_freshness_report)
         f_alerts = executor.submit(bridge.get_decay_alerts)
         f_followup = executor.submit(bridge.get_followup_items, 0)
-
 
     try:
         sources = f_sources.result()
@@ -61,7 +59,6 @@ def _aggregate_notifications(bridge, include_date: bool = False) -> list[dict]:
     except Exception as e:
         log.warning("Failed to aggregate source health notifications: %s", e)
 
-
     try:
         alerts = f_alerts.result()
         for alert in alerts[:10]:
@@ -81,7 +78,6 @@ def _aggregate_notifications(bridge, include_date: bool = False) -> list[dict]:
             notifications.append(entry)
     except Exception as e:
         log.warning("Failed to aggregate decay notifications: %s", e)
-
 
     try:
         followup_data = f_followup.result()
@@ -111,11 +107,6 @@ def _aggregate_notifications(bridge, include_date: bool = False) -> list[dict]:
 def get_notifications(request: Request):
     ""
 
-
-
-
-
-
     bridge = request.app.state.bridge
     notifications = _aggregate_notifications(bridge, include_date=True)
 
@@ -140,6 +131,7 @@ def notifications_panel(request: Request):
 
     templates = getattr(request.app.state, "templates", None) or _templates
     return templates.TemplateResponse(
+        request,
         "partials/notifications_panel.html",
         {"request": request, "notifications": notifications},
     )

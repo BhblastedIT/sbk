@@ -1,11 +1,5 @@
 ""
 
-
-
-
-
-
-
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
@@ -34,6 +28,7 @@ def focus_mode_partial(request: Request, max_items: int = 3):
     bridge = request.app.state.bridge
     data = bridge.get_focus_items(max_items=max_items)
     return templates.TemplateResponse(
+        request,
         "partials/focus_mode.html",
         {"request": request, **data},
     )

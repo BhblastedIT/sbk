@@ -404,8 +404,7 @@ def _ocr_with_pil_basic(image_path: str) -> str:
         w, h = gray.size
 
 
-        pixels = list(gray.getdata())
-        if not pixels:
+        if w == 0 or h == 0:
             return ""
 
 

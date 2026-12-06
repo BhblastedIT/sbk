@@ -189,6 +189,7 @@ def _from_source(svc, msg_id: str, nome: str) -> bytes | None:
 def download_one(svc, row: dict, folder: Path) -> dict:
     """Download one attachment and return its index row (status downloaded/vanished/error)."""
 
+    from google.auth.exceptions import GoogleAuthError
     from googleapiclient.errors import HttpError
 
     year = str(row["data"])[:4] if row.get("data") is not None else "no-date"
@@ -229,6 +230,16 @@ def download_one(svc, row: dict, folder: Path) -> dict:
                 return {**result, "stato": "errore", "motivo": f"Gmail {http_status}"}
             time.sleep(5 * 3**attempt)
         except OSError as e:
+            return {**result, "stato": "errore", "motivo": type(e).__name__}
+        except GoogleAuthError:
+            # refused credentials (RefreshError, TransportError) are not about this attachment: they propagate and
+            # stop the run immediately, as before, instead of asking for the token once per attachment
+            raise
+        except Exception as e:
+            # errors of the response for this attachment, like decompression: record it and the run goes on.
+            # httplib2 0.32 stops an over-inflated compressed response with DecodeRatioError or DecodeLimitError,
+            # which derive from Exception and live in a module 0.31 does not have; without this line the error left
+            # the thread, stopped the mailbox run and repeated it on the same attachment at every execution
             return {**result, "stato": "errore", "motivo": type(e).__name__}
     return {**result, "stato": "errore", "motivo": "retries exhausted"}
 

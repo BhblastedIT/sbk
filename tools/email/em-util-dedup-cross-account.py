@@ -16,19 +16,23 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
+from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
-import google_oauth  # noqa: E402
+import google_accesso  # noqa: E402
 
 from sbk_config import EMAILS_DIR  # noqa: E402
+
+SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 
 
 def service(label: str):
     """Gmail client of one of your mailboxes, from its own login (em-l0-auth.py)."""
-    return google_oauth.gmail_service(label)
+    creds = google_accesso.credenziali(label, SCOPES)
+    return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
 def exists(svc, mid: str) -> str:

@@ -8,15 +8,20 @@ import base64
 import sys
 from pathlib import Path
 
+from googleapiclient.discovery import build
+
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
-import google_oauth  # noqa: E402
+import google_accesso  # noqa: E402
+
+SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 
 
 def svc(mailbox):
-    return google_oauth.gmail_service(mailbox)
+    c = google_accesso.credenziali(mailbox, SCOPES)
+    return build("gmail", "v1", credentials=c, cache_discovery=False)
 
 
 def hdr(msg, name):

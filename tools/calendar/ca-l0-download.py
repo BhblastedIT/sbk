@@ -53,6 +53,8 @@ GMAIL_ACCOUNTS_FILE = EMAILS_DIR / "accounts.json"
 
 log = logging.getLogger("ca-l0-download")
 
+import google_accesso  # noqa: E402
+
 
 class SenzaLogin(Exception):
     ""
@@ -64,6 +66,10 @@ def get_calendar_service(account_name: str, email: str = "", senza_login: bool =
 
 
 
+
+    creds = google_accesso.della_casella(email, SCOPES)
+    if creds is not None:
+        return build("calendar", "v3", credentials=creds, cache_discovery=False)
 
     # Every mailbox signs in with its own browser login (Keychain sbk-gcal/<label>).
     refresh_token = get_secret("sbk-gcal", account_name)

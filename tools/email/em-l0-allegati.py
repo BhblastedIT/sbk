@@ -44,7 +44,7 @@ _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
-import google_oauth  # noqa: E402
+import google_accesso  # noqa: E402
 
 from sbk_config import EMAILS_DIR, mark_last_run, safe_write_parquet  # noqa: E402
 
@@ -137,7 +137,10 @@ def read_index(percorso: Path) -> pd.DataFrame:
 
 def _service(label: str):
     """Gmail client of one mailbox, from its own login (Keychain sbk-gmail/<label>)."""
-    return google_oauth.gmail_service(label)
+    from googleapiclient.discovery import build
+
+    creds = google_accesso.credenziali(label, SCOPES)
+    return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
 def _data(svc, msg_id: str, att_id: str) -> bytes:

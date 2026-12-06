@@ -19,6 +19,8 @@ if str(_TOOLS) not in sys.path:
 
 from sbk_config import KNOWLEDGE_META_DIR, safe_write_json  # noqa: E402
 
+import google_accesso  # noqa: E402
+
 RICORRENZE = KNOWLEDGE_META_DIR / "ricorrenze.json"
 VERIFICATE = KNOWLEDGE_META_DIR / "ricorrenze-verificate.json"
 REGISTRO = KNOWLEDGE_META_DIR / "ricorrenze-calendario.json"
@@ -170,7 +172,7 @@ def _servizio():
     from googleapiclient.discovery import build
 
     nome = _ACCOUNT["nome"]
-    creds = google_oauth.stored_credentials(KEYCHAIN_SERVICE, nome)
+    creds = google_accesso.credenziali(nome, SCOPE, portachiavi="sbk-gcal-write")
     if creds is None:
         raise RuntimeError(
             f"no calendar login for '{nome}': run "

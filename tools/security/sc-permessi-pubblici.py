@@ -79,6 +79,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 
+import google_accesso  # noqa: E402
+
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("sc-permessi")
 
@@ -109,7 +111,7 @@ def _drive():
     from googleapiclient.discovery import build
 
     nome = _ACCOUNT["nome"]
-    creds = google_oauth.stored_credentials("sbk-gdrive", nome)
+    creds = google_accesso.credenziali(nome, SCOPES, portachiavi="sbk-gdrive")
     if creds is None:
         raise SystemExit(
             f"No Drive login for '{nome}'. Run: python3 tools/gdrive/gd-l0-auth.py --account {nome}"

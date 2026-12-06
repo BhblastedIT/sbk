@@ -762,6 +762,10 @@ class Passo:
 
 
 
+_NOME_INVENTARIO = "L1 Inventory (domains, repos)"
+
+
+
 
 
 
@@ -862,7 +866,7 @@ CATENA: tuple[Passo, ...] = (
 
     Passo(
         id="l1_inventario",
-        nome="L1 Inventory (domains, repos)",
+        nome=_NOME_INVENTARIO,
         strato="L2",
         consuma=(
             "gsc/property.json",
@@ -4121,7 +4125,8 @@ def run_pipeline(
 
 
     if decisione.get("l1_inventario"):
-        log.info("\n=== Inventory (domains, repos, people) ===")
+        titolo_inventario = "\n=== Inventory (domains, repos) ==="
+        log.info(titolo_inventario)
         _esegui("l1_inventario", ferma_la_linea=False)
 
 

@@ -64,7 +64,7 @@ STADI: dict[str, tuple[str, str]] = {
     ),
     "l1_inventario": (
         "Inventory",
-        "Merges the inventory sources into three tables: domains, repos and people.",
+        "Merges the inventory sources into two tables: domains and repos.",
     ),
     "l2_knowledge_extract": (
         "Facts into the brain",

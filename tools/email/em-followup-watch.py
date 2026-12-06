@@ -38,10 +38,13 @@ from email.mime.text import MIMEText
 from email.utils import formataddr
 from pathlib import Path
 
+from googleapiclient.discovery import build
+
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
+import google_accesso  # noqa: E402
 import google_oauth  # noqa: E402
 
 STATE_DIR = (
@@ -49,11 +52,13 @@ STATE_DIR = (
     / "state"
     / "followup-watch"
 )
+SCOPE = "https://mail.google.com/"
 
 
 def _service(mailbox: str):
     """Gmail client of your mailbox (label or address), from its login made by em-l0-auth.py."""
-    return google_oauth.gmail_service(mailbox)
+    creds = google_accesso.credenziali(mailbox, [SCOPE])
+    return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
 def _newest(svc, query: str) -> dict | None:

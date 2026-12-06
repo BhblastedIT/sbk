@@ -23,6 +23,8 @@ load_dotenv(REPO / ".env", override=True)
 
 import google_oauth  # noqa: E402
 
+import google_accesso  # noqa: E402
+
 import sbk_config as cfg  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -64,7 +66,7 @@ def login(etichetta: str) -> None:
 def _servizio(etichetta: str):
     from googleapiclient.discovery import build
 
-    creds = google_oauth.credentials(KEYCHAIN, etichetta, SCOPES)
+    creds = google_accesso.credenziali(etichetta, SCOPES, portachiavi="sbk-gsc")
     return build("searchconsole", "v1", credentials=creds, cache_discovery=False)
 
 

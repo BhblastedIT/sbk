@@ -23,6 +23,8 @@ load_dotenv(REPO / ".env", override=True)
 
 import google_oauth  # noqa: E402
 
+import google_accesso  # noqa: E402
+
 import sbk_config as cfg  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -57,7 +59,7 @@ def login(etichetta: str) -> None:
 
 
 def _credenziali(etichetta: str):
-    return google_oauth.credentials(KEYCHAIN, etichetta, SCOPES)
+    return google_accesso.credenziali(etichetta, SCOPES, portachiavi="sbk-ga")
 
 
 def property_disponibili(creds) -> list[dict]:

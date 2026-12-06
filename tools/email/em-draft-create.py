@@ -47,10 +47,13 @@ warnings.filterwarnings("ignore")
 
 from pathlib import Path  # noqa: E402
 
+from googleapiclient.discovery import build  # noqa: E402
+
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
+import google_accesso  # noqa: E402
 import google_oauth  # noqa: E402
 
 # The mailbox login made by tools/email/em-l0-auth.py <label> (scope https://mail.google.com/)
@@ -65,7 +68,8 @@ _QP_UTF8.body_encoding = email_charset.QP
 
 def _service(account: str, mailbox: str, scope: str):
     """Gmail client of the mailbox `account` (label or address); `scope` is informative."""
-    return google_oauth.gmail_service(account or mailbox)
+    creds = google_accesso.credenziali(account or mailbox, [scope])
+    return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
 def _addrs(value: str) -> list:

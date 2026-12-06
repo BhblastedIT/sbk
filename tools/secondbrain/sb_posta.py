@@ -510,10 +510,13 @@ def _servizio(casella: str):
     tools = Path(__file__).resolve().parents[1]
     if str(tools) not in sys.path:
         sys.path.insert(0, str(tools))
-    import google_oauth
+    import google_accesso
+    from googleapiclient.discovery import build
 
+    permessi = ["https://www.googleapis.com/auth/gmail.readonly"]
     try:
-        return google_oauth.gmail_service(casella)
+        cred = google_accesso.credenziali(casella, permessi)
+        return build("gmail", "v1", credentials=cred, cache_discovery=False)
     except SystemExit as e:
         raise RuntimeError(str(e)) from None
 

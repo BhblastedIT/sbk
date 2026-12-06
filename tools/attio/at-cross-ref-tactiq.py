@@ -17,7 +17,6 @@
 import argparse
 import json
 import logging
-import os
 import re
 import sys
 from datetime import datetime
@@ -27,9 +26,9 @@ from pathlib import Path
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
-from sbk_config import ATTIO_DIR
+from sbk_config import ATTIO_DIR, TACTIQ_RAW_DIR
 
-TACTIQ_RAW = Path(os.path.expanduser("~/.sbk-data/tactiq/raw"))
+TACTIQ_RAW = TACTIQ_RAW_DIR
 TRANSCRIPTS_DIR = ATTIO_DIR / "transcripts"
 
 log = logging.getLogger("cross-ref")

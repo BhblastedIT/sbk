@@ -318,10 +318,15 @@ def gmail(casella: str, scope: str):
     tools = str(Path(__file__).resolve().parent.parent)
     if tools not in sys.path:
         sys.path.insert(0, tools)
-    import google_oauth
+    import google_accesso
+    from googleapiclient.discovery import build
 
     service = "sbk-gmail-settings" if scope.startswith("gmail.settings") else "sbk-gmail"
-    return google_oauth.gmail_service(casella, keychain_service=service).users()
+    permessi = [f"https://www.googleapis.com/auth/{scope}"]
+    cred = google_accesso.credenziali(
+        casella, permessi, portachiavi=service
+    )
+    return build("gmail", "v1", credentials=cred, cache_discovery=False).users()
 
 
 def riprova(chiamata, tentativi: int = 6):

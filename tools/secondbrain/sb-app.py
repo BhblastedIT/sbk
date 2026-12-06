@@ -259,7 +259,11 @@ L1_NOMI = {
     "linkedin": ("li-l1",),
     "chatgpt": ("cg-l1",),
 }
-INVENTARIO_L1 = "L1 Inventory (domains, repos, people)"
+
+
+
+
+INVENTARIO_L1 = "L1 Inventory (domains, repos)"
 
 
 L1_USCITA = {

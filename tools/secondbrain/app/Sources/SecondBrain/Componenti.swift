@@ -282,7 +282,7 @@ struct Cifra: View {
 
 extension IconaFonte {
     static func simbolo(_ fonte: Fonte) -> String {
-        switch fonte.id {
+        return switch fonte.id {
         case "email": "envelope.fill"
         case "calendar": "calendar"
         case "slack": "number"

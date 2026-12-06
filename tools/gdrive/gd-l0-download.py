@@ -72,6 +72,8 @@ MAX_FILE_SIZE = 15 * 1024 * 1024
 
 log = logging.getLogger("gdrive-dl")
 
+import google_accesso  # noqa: E402
+
 
 
 
@@ -187,6 +189,9 @@ def get_credentials(account_name: str) -> Credentials:
 
 
 def build_service(account_name: str, email: str = ""):
+    creds = google_accesso.della_casella(email, SCOPES)
+    if creds is not None:
+        return build("drive", "v3", credentials=creds, cache_discovery=False)
     # Every account signs in with its own browser login (Keychain sbk-gdrive/<label>).
     creds = get_credentials(account_name)
     if not creds:

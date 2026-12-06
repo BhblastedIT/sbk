@@ -2210,10 +2210,15 @@ def partial_reconnection_suggestions(request: Request, limit: int = 10):
     )
 
 
+# Starlette >= 1.3.1 caps each urlencoded form field at 1 MB (GHSA-82w8-qh3p-5jfq). The search
+# page posts whole results or the answer back in one field: these two partials get a larger cap.
+_FORM_FIELD_MAX = 8 * 1024 * 1024
+
+
 @app.post("/partials/search_results", response_class=HTMLResponse)
 async def partial_search_results(request: Request):
     ""
-    form = await request.form()
+    form = await request.form(max_part_size=_FORM_FIELD_MAX)
     results_json = form.get("results_json", "{}")
     try:
         data = json.loads(results_json)
@@ -2234,7 +2239,7 @@ async def partial_search_results(request: Request):
 @app.post("/partials/synthesis", response_class=HTMLResponse)
 async def partial_synthesis(request: Request):
     ""
-    form = await request.form()
+    form = await request.form(max_part_size=_FORM_FIELD_MAX)
     answer = form.get("answer", "")
     return templates.TemplateResponse(
         request,

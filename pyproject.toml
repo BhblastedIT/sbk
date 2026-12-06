@@ -37,7 +37,7 @@ dependencies = [
     "uvicorn[standard]>=0.34",
     "sse-starlette>=2.0",
     "jinja2>=3.1",
-    "python-multipart>=0.0.9",
+    "python-multipart>=0.0.31",
     "markdown>=3.5",
     # pytz removed — never imported, use zoneinfo (DEP-06)
     "mlx>=0.24",

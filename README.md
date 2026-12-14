@@ -1,6 +1,6 @@
 # SBK — Super Brain Kernel
 
-**Version 0.3.1** · by **salvatoresng** · an open-source project published by **[Bhblasted](https://www.bhblasted.com)**
+**Version 0.3.1** · by **salvatoresng** · an open-source project published by **[BH Blasted](https://www.bhblasted.com/open-source)**
 
 Website: **[superbrainkernel.com](https://superbrainkernel.com)**
 

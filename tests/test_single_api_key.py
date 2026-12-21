@@ -72,6 +72,7 @@ def test_no_file_reads_or_names_the_key_queue():
         *ROOT.glob("docs/**/*.md"),
         *ROOT.glob(".claude/**/*.md"),
         ROOT / "README.md",
+        ROOT / "AGENTS.md",
         ROOT / "CLAUDE.md",
         ROOT / ".env.example",
         ROOT / "sbk.config.example.json",

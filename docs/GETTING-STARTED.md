@@ -1,7 +1,7 @@
 # SBK — Step-by-step install
 
 The manual guide. If you work with Claude Code or another AI agent, let it read
-[CLAUDE.md](../CLAUDE.md) first: it walks you through the same steps.
+[AGENTS.md](../AGENTS.md) first: it walks you through the same steps.
 
 ## 0. Prerequisites
 

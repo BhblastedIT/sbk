@@ -152,8 +152,8 @@ Data lives **outside the repo**, in `~/.sbk-data/` (configurable with
 ## Setting it up
 
 1. **Have Claude Code (or an AI agent)?** Open the repo and tell it *"read
-   CLAUDE.md and help me set up SBK with my sources"*. SBK is designed to be
-   installed with an agent guiding you. → [CLAUDE.md](CLAUDE.md)
+   AGENTS.md and help me set up SBK with my sources"*. SBK is designed to be
+   installed with an agent guiding you. → [AGENTS.md](AGENTS.md)
 2. **By hand?** → [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)
 
 In short:

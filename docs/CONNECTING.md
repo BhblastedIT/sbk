@@ -7,7 +7,7 @@ to run and how to check that it worked. Each source is a plugin under `tools/<pl
 
 Connect only the sources you use, in the order you like. The sections are grouped by category, and
 categories and plugins are in alphabetical order: the order says nothing about where to begin. If you
-work with an AI agent, [CLAUDE.md](../CLAUDE.md) tells it to walk you through this guide in the order
+work with an AI agent, [AGENTS.md](../AGENTS.md) tells it to walk you through this guide in the order
 you choose.
 
 Every connection is your own: an export you make, a personal token, or an app you create in your own

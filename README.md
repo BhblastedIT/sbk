@@ -1,6 +1,6 @@
 # SBK — Super Brain Kernel
 
-**Version 0.3.1** · by **salvatoresng** · an open-source project published by **[BH Blasted](https://www.bhblasted.com/open-source)**
+**Version 0.4.0** · by **salvatoresng** · an open-source project published by **[BH Blasted](https://www.bhblasted.com/open-source)**
 
 Website: **[superbrainkernel.com](https://superbrainkernel.com)**
 
@@ -81,6 +81,18 @@ Personio. Turn on only the ones you use. How each one connects:
 [docs/CONNECTING.md](docs/CONNECTING.md) and the `README.md` in its folder. *Partial* means
 it works in part, or was tested only against mocked services.
 
+Which ones ask for a key ([the checklist](docs/CONNECTING.md#checklist) has the exact names):
+
+- **A key or token you create**, kept in `.env` or the Keychain: `atlassian`, `attio`, `clickup`,
+  `databases` (a connection string), `docusign` (integration key and RSA key), `fathom`, `fireflies`,
+  `github`, `granola` (or its CSV export), `imap-caldav` (an app password), `lemlist`, `linear`, `notion`,
+  `personio`, `pipedrive`, `slack` (the user token of your own Slack app).
+- **Your own app and a browser sign-in**: the Google plugins (`email`, `calendar`, `gdrive`, `gsc`,
+  `analytics`, and `contacts` from Google), `microsoft365`, `teams`, `zoom`, `hubspot`, `whoop`.
+- **A session already on your Mac**, nothing to create: `plaud`, `tactiq`.
+- **No key**, an export or files of your own: `ai-history`, `apple-health`, `chatgpt`, `contacts` from
+  an export, `linkedin`, `telegram`, `voice-memos`, `whatsapp`.
+
 - `ai-history` (`ai-`): what you typed to your AI assistants, to learn how you work:
   your Claude Code logs, and the ChatGPT, Claude.ai or Manus exports of the tools you
   used. On request; nothing goes to a model without your consent.
@@ -112,6 +124,8 @@ it works in part, or was tested only against mocked services.
   HubSpot app, which needs HubSpot permissions on your user (partial).
 - `imap-caldav` (`ic-`): any mailbox over IMAP and any calendar over CalDAV or a
   calendar link, with your app password (partial).
+- `lemlist` (`ll-`): your lemlist team's outreach campaigns, read-only and never the inbox: who was
+  invited, by which sender, who accepted or replied, with your team's API key (partial).
 - `linear` (`ln-`): your Linear issues, with your personal API key (partial).
 - `linkedin` (`li-`): the data export of your LinkedIn account.
 - `microsoft365` (`ms-`): your Outlook mail, calendars and contacts, with your own app
@@ -163,14 +177,24 @@ git clone https://github.com/BhblastedIT/sbk
 cd sbk
 # 2. dependencies (needs uv: https://docs.astral.sh/uv/)
 uv sync
-# 3. configure who you are and which sources you turn on
+# 3. first run: a few questions about you, the answers go to your personal folder
+uv run python tools/primo_avvio.py
+# 4. configure who you are and which sources you turn on
 mkdir -p ~/.sbk-data/personal/data && cp sbk.config.example.json ~/.sbk-data/personal/data/sbk.config.json   # then edit it
 cp .env.example .env                          # add your keys
-# 4. see the pipeline plan without running it
+# 5. see the pipeline plan without running it
 uv run python tools/cross-source/xs-pipeline-run.py --all --dry-run
-# 5. dashboard
+# 6. dashboard
 uv run python dashboard/run.py
 ```
+
+**First run.** Nothing about you is in the code. The first run asks for it (your name, the name the app calls you, your mailboxes and which one is the main
+one, your companies' domains) and writes the answers to your personal folder,
+`~/.sbk-data/personal/data/`, never into the code. The macOS app asks the same questions the first
+time it opens, and *Settings › General › Redo the first run* asks them again.
+
+**Language.** SBK starts in English. Italian is a choice: *Settings › General › Language* in the
+macOS app (the engine the app starts follows it), or `SB_LINGUA=it` in the terminal.
 
 ## Principles
 

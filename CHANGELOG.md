@@ -4,6 +4,45 @@ All notable changes to SBK are listed here. After you pull a new version, rebuil
 and reinstall the SecondBrain app so you are running the new code. Your own data
 and settings are kept.
 
+## 0.4.0 — 2026-12-24
+
+A large update of the engine, the pipeline and the macOS app, and a first run that sets SBK up for you.
+
+### First run
+- SBK asks who you are the first time: `uv run python tools/primo_avvio.py` in the terminal, or the app on its first
+  launch (Settings › General › "Redo the first run" asks again). Nine questions: your full name, first name, how the
+  app calls you, nickname, other spellings, your mailboxes, the main one, other addresses of yours, the domains of
+  your companies. It shows what it will write and asks before writing.
+- The answers stay on your computer, in `<data root>/personal/data/`, never in the code or in git. The engine reads
+  them: your name, addresses and domains no longer have to be written by hand in `sbk.config.json`. That file still
+  works as a fallback, and nicknames in `own_names` are added to the first run's names.
+
+### Language
+- SBK starts in English, the app and the engine alike. Italian is a choice in Settings › General › Language, and
+  `SB_LINGUA=it` in the terminal.
+
+### Nothing about anybody in the code
+- Every value that belongs to whoever installs SBK (names, mailboxes, domains, time zone, folder names, lists of
+  companies, Notion property and database names) is read from your own data or settings and starts empty.
+
+### Engine, pipeline and app
+- The pipeline, the knowledge layer and the app come up to date: new stages and screens, the commitment tracker with
+  English options (`--verify`, `--dry-run`, `--days`; the old `--expire` is gone, close a commitment with `--mark`)
+  and the digest on its scheduled run.
+- The three extraction stages that call Claude (fact extraction, relations, deep extraction) use your own Anthropic
+  API key through the Batch API, run only with `--all`, and ask before spending. The two stages that need the
+  subscription module are not part of this release.
+- Scheduled scripts (jobs, the L3 cleanup, backup, storage levels) find the repo from where they sit, so SBK runs
+  from whatever folder you cloned it into.
+- The app and Inspiration speak of your terminal in general: no particular terminal manager is assumed.
+- The docs say which sources need a key or a token of yours and which read an export or a session already on your Mac
+  (README, docs/GETTING-STARTED.md, docs/CONNECTING.md).
+
+### What may change for you
+- If you wrote `owner`, `own_emails` or `organisations` in `sbk.config.json`, they keep working until you run the first
+  run; after it, its answers come first.
+- Rebuild and reinstall the app after you pull: the app and the engine move together.
+
 ## 0.3.1 — 2026-12-06
 
 A security release: dependency updates and the code changes they need. No new

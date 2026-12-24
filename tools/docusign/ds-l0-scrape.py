@@ -44,6 +44,8 @@ from pathlib import Path
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
+import dati_propri  # noqa: E402
+
 from sbk_config import DOCUSIGN_RAW_DIR, safe_write_json, safe_write_parquet
 
 
@@ -52,6 +54,8 @@ RAW_DIR = DOCUSIGN_RAW_DIR
 OUTPUT_DIR = RAW_DIR / "raw"
 PROCESSED_DIR = RAW_DIR / "processed"
 METADATA_FILE = RAW_DIR / "contracts-metadata.json"
+
+_TITOLARE = "the owner"
 DETAILS_FILE = OUTPUT_DIR / "contract-details.json"
 ERRORS_FILE = OUTPUT_DIR / "_scrape_errors.json"
 
@@ -59,10 +63,15 @@ DEFAULT_DELAY = 3.0
 CHROME_JS_TIMEOUT = 30
 DOCUSIGN_DOMAIN = "docusign"
 
-# DocuSign API region base and envelope start date: set these to match your
-# account via env vars (the region base must match the account's data center).
-DOCUSIGN_API_BASE = os.environ.get("DOCUSIGN_API_BASE", "https://na4.docusign.net")
-DOCUSIGN_FROM_DATE = os.environ.get("DOCUSIGN_FROM_DATE", "2020-01-01T00:00:00Z")
+
+# DocuSign API region base and envelope start date: DOCUSIGN_API_BASE / DOCUSIGN_FROM_DATE in the environment
+# win, then API_BASE / DAL_GIORNO in your own data (the region base must match the account's data center).
+DOCUSIGN_API_BASE: str = os.environ.get("DOCUSIGN_API_BASE") or dati_propri.carica(
+    "ds-l0-scrape", "API_BASE", "https://na4.docusign.net", facoltativa=True
+)
+DOCUSIGN_FROM_DATE: str = os.environ.get("DOCUSIGN_FROM_DATE") or dati_propri.carica(
+    "ds-l0-scrape", "DAL_GIORNO", "2020-01-01T00:00:00Z", facoltativa=True
+)
 
 log = logging.getLogger("docusign-scraper")
 
@@ -760,7 +769,7 @@ def scrape_all_recipients(
             error_list.append({"envelopeId": eid, "name": name, "error": err_msg})
 
             if "timeout" in str(e).lower():
-                log.info("    Pausa 5s per timeout...")
+                log.info("    Pausing 5s after the timeout...")
                 time.sleep(5)
 
 
@@ -782,8 +791,6 @@ def discover_and_scrape_via_api(
     existing_details: dict,
     delay: float = DEFAULT_DELAY,
     limit: int | None = None,
-    api_base: str = DOCUSIGN_API_BASE,
-    from_date: str = DOCUSIGN_FROM_DATE,
 ) -> dict:
     ""
 
@@ -871,7 +878,7 @@ def discover_and_scrape_via_api(
     })()
     """
 
-    js = js.replace("__API_BASE__", api_base).replace("__FROM_DATE__", from_date)
+    js = js.replace("__API_BASE__", DOCUSIGN_API_BASE).replace("__FROM_DATE__", DOCUSIGN_FROM_DATE)
 
     all_envelopes = []
     result = chrome_js(js, timeout=45)
@@ -908,7 +915,7 @@ def discover_and_scrape_via_api(
         (function() {{
             try {{
                 var xhr = new XMLHttpRequest();
-                xhr.open('GET', '{api_base}{next_uri}', false);
+                xhr.open('GET', '{DOCUSIGN_API_BASE}{next_uri}', false);
                 xhr.withCredentials = true;
                 xhr.setRequestHeader('Accept', 'application/json');
                 xhr.send();
@@ -1219,12 +1226,12 @@ def main():
 Examples:
   # First: open Chrome and log in to apps.docusign.com
 
-  python3 tools/docusign-scraper.py --dry-run     # test connection
-  python3 tools/docusign-scraper.py                # full scrape
-  python3 tools/docusign-scraper.py --limit 5      # test with 5 contracts
-  python3 tools/docusign-scraper.py --delay 5      # slower (5s between requests)
-  python3 tools/docusign-scraper.py --stats        # show stats from scraped data
-  python3 tools/docusign-scraper.py --merge        # update contacts-docusign.parquet
+  python3 tools/docusign/ds-l0-scrape.py --dry-run     # test connection
+  python3 tools/docusign/ds-l0-scrape.py                # full scrape
+  python3 tools/docusign/ds-l0-scrape.py --limit 5      # test with 5 contracts
+  python3 tools/docusign/ds-l0-scrape.py --delay 5      # slower (5s between requests)
+  python3 tools/docusign/ds-l0-scrape.py --stats        # show stats from scraped data
+  python3 tools/docusign/ds-l0-scrape.py --merge        # update contacts-docusign.parquet
         """,
     )
     parser.add_argument("--dry-run", action="store_true", help="Only test connection, don't scrape")
@@ -1249,7 +1256,7 @@ Examples:
     parser.add_argument(
         "--use-owner-browser-tab",
         action="store_true",
-        help="required for scraping: acknowledges that this drives the owner's Chrome tab",
+        help=f"required for the scrape: declares that you know this drives the Chrome tab of {_TITOLARE}",
     )
     args = parser.parse_args()
 
@@ -1373,7 +1380,7 @@ Examples:
 
     show_stats(details)
 
-    log.info("Next step: python3 tools/docusign-scraper.py --merge")
+    log.info("Next step: python3 tools/docusign/ds-l0-scrape.py --merge")
     log.info("(merges emails into contacts-docusign.parquet)")
 
 

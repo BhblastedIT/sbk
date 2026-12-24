@@ -71,6 +71,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sb_attivita as A  # noqa: E402
+from sb_lingua import Coppie, scegli  # noqa: E402
 
 
 DA = "telefono"
@@ -86,43 +87,76 @@ ESITI = ("fatto", "gia_cosi", "gia_arrivato", "superato", "non_ce_piu", "rifiuta
 
 _PER_INTERO = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
-TESTI = {
 
-    "esito_fatto": "Done.",
-    "esito_gia_cosi": "It was already like this.",
-    "esito_gia_arrivato": "It had already reached the Mac.",
-    "esito_superato": "Not applied, on the Mac it had changed afterwards, {quando}.",
-    "esito_superato_telefono": "Not applied, it had changed again from the phone afterwards, {quando}.",
-    "esito_non_ce_piu": "This task no longer exists.",
 
-    "perso": "From the phone {quando}, {cosa}. Not applied, on the Mac it had changed afterwards, {quando_dopo}.",
-    "perso_senza_ora": "From the phone, {cosa}. Not applied, on the Mac it had changed afterwards, {quando_dopo}.",
-    "perso_dal_telefono": "From the phone {quando}, {cosa}. Not applied, it had changed again from the phone afterwards, {quando_dopo}.",
-    "perso_dal_telefono_senza_ora": "From the phone, {cosa}. Not applied, it had changed again from the phone afterwards, {quando_dopo}.",
-    "alle": "at {ora}",
-    "giorno_alle": "{giorno} at {ora}",
-    "valore_titolo": "title «{valore}»",
-    "valore_stato": "status {valore}",
-    "valore_priorita": "priority {valore}",
-    "valore_scadenza": "due date {valore}",
-    "valore_scadenza_tolta": "due date removed",
-    "valore_stima": "estimated time {valore}",
-    "valore_stima_tolta": "estimated time removed",
-    "valore_area": "area {valore}",
-    "valore_area_tolta": "no area",
-    "valore_pianificata": "start {valore}",
-    "valore_pianificata_tolta": "removed from the calendar",
-    "valore_elimina": "to delete",
+_TESTI: Coppie = {
 
-    "rifiuto_verbo": "I don't know how to make this change.",
-    "rifiuto_campo": "This field cannot be changed from the phone.",
-    "rifiuto_descrizione": "From the phone the description is appended at the end, not rewritten.",
-    "rifiuto_versione": "I don't know which version of the task you had, I won't delete it.",
-    "rifiuto_data": "The date must be written in full: year, month and day.",
-    "rifiuto_annulla": "I don't know which change to undo.",
-    "rifiuto_task": "I don't know which task this is.",
-    "rifiuto_vuoto": "The text is empty.",
+    "esito_fatto": ("Fatto.", "Done."),
+    "esito_gia_cosi": ("Era già così.", "It was already like this."),
+    "esito_gia_arrivato": ("Era già arrivato al Mac.", "It had already reached the Mac."),
+    "esito_superato": (
+        "Non applicato, sul Mac era cambiata dopo, {quando}.",
+        "Not applied, on the Mac it had changed afterwards, {quando}.",
+    ),
+    "esito_superato_telefono": (
+        "Non applicato, dopo era cambiata ancora dal telefono, {quando}.",
+        "Not applied, it had changed again from the phone afterwards, {quando}.",
+    ),
+    "esito_non_ce_piu": ("Questa task non c'è più.", "This task no longer exists."),
+
+    "perso": (
+        "Dal telefono {quando}, {cosa}. Non applicato, sul Mac era cambiata dopo, {quando_dopo}.",
+        "From the phone {quando}, {cosa}. Not applied, on the Mac it had changed afterwards, {quando_dopo}.",
+    ),
+    "perso_senza_ora": (
+        "Dal telefono, {cosa}. Non applicato, sul Mac era cambiata dopo, {quando_dopo}.",
+        "From the phone, {cosa}. Not applied, on the Mac it had changed afterwards, {quando_dopo}.",
+    ),
+    "perso_dal_telefono": (
+        "Dal telefono {quando}, {cosa}. Non applicato, dopo era cambiata ancora dal telefono, {quando_dopo}.",
+        "From the phone {quando}, {cosa}. Not applied, it had changed again from the phone afterwards, {quando_dopo}.",
+    ),
+    "perso_dal_telefono_senza_ora": (
+        "Dal telefono, {cosa}. Non applicato, dopo era cambiata ancora dal telefono, {quando_dopo}.",
+        "From the phone, {cosa}. Not applied, it had changed again from the phone afterwards, {quando_dopo}.",
+    ),
+    "alle": ("alle {ora}", "at {ora}"),
+    "giorno_alle": ("{giorno} alle {ora}", "{giorno} at {ora}"),
+    "valore_titolo": ("titolo «{valore}»", "title “{valore}”"),
+    "valore_stato": ("stato {valore}", "status {valore}"),
+    "valore_priorita": ("priorità {valore}", "priority {valore}"),
+    "valore_scadenza": ("scadenza {valore}", "due date {valore}"),
+    "valore_scadenza_tolta": ("scadenza tolta", "due date removed"),
+    "valore_stima": ("tempo stimato {valore}", "estimated time {valore}"),
+    "valore_stima_tolta": ("tempo stimato tolto", "estimated time removed"),
+    "valore_area": ("area {valore}", "area {valore}"),
+    "valore_area_tolta": ("senza area", "no area"),
+    "valore_pianificata": ("inizio {valore}", "start {valore}"),
+    "valore_pianificata_tolta": ("tolta dal calendario", "removed from the calendar"),
+    "valore_elimina": ("da eliminare", "to delete"),
+
+    "rifiuto_verbo": ("Questo cambio non lo so fare.", "I don't know how to make this change."),
+    "rifiuto_campo": (
+        "Questo campo dal telefono non si cambia.",
+        "This field cannot be changed from the phone.",
+    ),
+    "rifiuto_descrizione": (
+        "Dal telefono la descrizione si allunga in fondo, non si riscrive.",
+        "From the phone the description is appended at the end, not rewritten.",
+    ),
+    "rifiuto_versione": (
+        "Non so che versione della task avevi, non la elimino.",
+        "I don't know which version of the task you had, I won't delete it.",
+    ),
+    "rifiuto_data": (
+        "La data arriva scritta per intero, anno, mese e giorno.",
+        "The date must be written in full, year, month and day.",
+    ),
+    "rifiuto_annulla": ("Non so quale cambio togliere.", "I don't know which change to undo."),
+    "rifiuto_task": ("Non so di quale task si tratta.", "I don't know which task this is."),
+    "rifiuto_vuoto": ("Il testo è vuoto.", "The text is empty."),
 }
+TESTI = scegli(_TESTI)
 
 
 
@@ -693,7 +727,8 @@ def applica(cambi: list) -> dict:
     for g in sorted(cambi, key=_ordine):
         try:
             esiti.append(applica_uno(g))
-        except Exception as e:  # noqa: BLE001 a failure is not an outcome: we say where it stopped
+
+        except Exception as e:  # noqa: BLE001
             fermo = {
                 "chiave": g.get("chiave") if isinstance(g, dict) else None,
                 "guasto": type(e).__name__,
@@ -824,7 +859,8 @@ def giro(mezzo: Cartella, taglio: int = DESCR_MAX) -> dict:
             if _firma_di(mezzo.pubblicata()) != firma:
                 mezzo.pubblica(fotografia(taglio))
                 numeri["fotografia"] = 1
-        except Exception as ex:  # noqa: BLE001 the run stops, but its line is there: with the failure name, never a message
+
+        except Exception as ex:  # noqa: BLE001
             numeri["errori"] = 1
             numeri["guasto"] = type(ex).__name__
         finally:

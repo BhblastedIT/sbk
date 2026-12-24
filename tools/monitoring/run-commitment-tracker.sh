@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks commitment deadlines and expires stale ones. No model call (--verify is not passed).
+# Sends the daily digest of commitment deadlines (overdue and due within a day). No model call.
 # Works from any folder and from launchd: the repo is found from where this script sits,
 # uv from your PATH.
 
@@ -20,4 +20,4 @@ cd "$SBK_PROJECT" || {
     echo "ERROR: cannot access $SBK_PROJECT." >&2
     exit 1
 }
-exec "$UV" run python3 tools/monitoring/commitment-tracker.py --check --expire
+exec "$UV" run python3 tools/monitoring/commitment-tracker.py --digest-slack

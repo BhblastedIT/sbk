@@ -1,0 +1,126 @@
+{
+  "stato": {
+    "ok": true,
+    "completo": false,
+    "scrive": true,
+    "domande": [
+      {
+        "id": "nome_intero",
+        "testo": "Your full name, as you usually write it",
+        "forma": "testo",
+        "obbligatoria": true,
+        "predefinito": null,
+        "chiavi": 7,
+        "stato": "manca",
+        "mancano": 3
+      },
+      {
+        "id": "battesimo",
+        "testo": "Your first name",
+        "forma": "testo",
+        "obbligatoria": false,
+        "predefinito": "the first word of your full name",
+        "chiavi": 19,
+        "stato": "vuota",
+        "mancano": 0
+      },
+      {
+        "id": "nome_breve",
+        "testo": "What the app should call you in its messages",
+        "forma": "testo",
+        "obbligatoria": false,
+        "predefinito": "your first name",
+        "chiavi": 1,
+        "stato": "vuota",
+        "mancano": 0
+      },
+      {
+        "id": "soprannome",
+        "testo": "The nickname people call you, if you have one",
+        "forma": "testo",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 1,
+        "stato": "vuota",
+        "mancano": 0
+      },
+      {
+        "id": "alias",
+        "testo": "Other ways your name shows up in chats and recordings, separated by commas",
+        "forma": "elenco",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 14,
+        "stato": "manca",
+        "mancano": 12
+      },
+      {
+        "id": "caselle",
+        "testo": "Your email addresses, each with a short label (like work) and its address",
+        "forma": "caselle",
+        "obbligatoria": true,
+        "predefinito": null,
+        "chiavi": 8,
+        "stato": "manca",
+        "mancano": 5
+      },
+      {
+        "id": "principale",
+        "testo": "Which of these addresses is your main one (its label)",
+        "forma": "voce-di-caselle",
+        "obbligatoria": false,
+        "predefinito": "the first address",
+        "chiavi": 1,
+        "stato": "vuota",
+        "mancano": 0
+      },
+      {
+        "id": "altre_caselle",
+        "testo": "Other addresses of yours the app should recognize as yours without using them, separated by commas",
+        "forma": "elenco-caselle",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 1,
+        "stato": "vuota",
+        "mancano": 0
+      },
+      {
+        "id": "domini",
+        "testo": "Your companies' domains, like example.com, separated by commas",
+        "forma": "elenco-domini",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 2,
+        "stato": "manca",
+        "mancano": 1
+      }
+    ]
+  },
+  "piano": null,
+  "errori": [
+    {
+      "domanda": "caselle",
+      "frase": "Each address needs a short label and an address like name@example.com.",
+      "dettaglio": "the answer to “caselle” is not in the form “caselle”"
+    },
+    {
+      "domanda": "nome_intero",
+      "frase": "This answer is needed.",
+      "dettaglio": "the answer to “nome_intero” is missing"
+    }
+  ],
+  "testi": {},
+  "righe": {
+    "alias": [
+      "Alessandro Demo"
+    ]
+  },
+  "caselle": {
+    "caselle": [
+      [
+        "lavoro",
+        "alex-at-example"
+      ]
+    ]
+  }
+}

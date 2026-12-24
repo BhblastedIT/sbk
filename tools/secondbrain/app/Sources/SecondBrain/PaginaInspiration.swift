@@ -35,7 +35,7 @@ struct PaginaInspiration: View {
 
                     VStack {
                         Fascia(salute: .attenzione, testo: e, dettaglio: nil) {
-                            Button("Retry") { Task { await store.caricaInspiration() } }
+                            Button(L.l("Riprova", "Retry")) { Task { await store.caricaInspiration() } }
                         }
                         .frame(maxWidth: 720)
                         Spacer()
@@ -52,7 +52,7 @@ struct PaginaInspiration: View {
         .task { await store.seguiInspiration() }
         .onDisappear {
 
-            store.fermaEMandaRegistrazione("section changed")
+            store.fermaEMandaRegistrazione(L.l("sezione cambiata", "section changed"))
         }
     }
 }
@@ -143,8 +143,10 @@ struct Inspiration: Codable, Hashable {
     }
 
 
+
+
     func t(_ chiave: String, _ valori: [String: String] = [:], o altrimenti: String? = nil) -> String {
-        var testo = testi[chiave] ?? altrimenti ?? chiave
+        var testo = testi[chiave] ?? altrimenti ?? TestiMancanti.manca(chiave)
         for (k, v) in valori { testo = testo.replacingOccurrences(of: "{\(k)}", with: v) }
         return testo
     }
@@ -1039,7 +1041,7 @@ struct VociVista: View {
     }
 
     private func aiuto(_ r: RigaTesta, accesa: Bool) -> String {
-        let torna = ispirazione.testi["testa_mostra_tutti"].flatMap { $0.isEmpty ? nil : $0 } ?? "Show them all"
+        let torna = ispirazione.testi["testa_mostra_tutti"].flatMap { $0.isEmpty ? nil : $0 } ?? L.l("Mostrali tutti", "Show them all")
         return [r.frase, accesa ? torna : r.pulsante_aiuto].filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
@@ -1052,12 +1054,15 @@ struct VociVista: View {
         let n = r.ids.count
         let (chiave, ripiego): (String, String)
         switch r.vista {
-        case "nuovi": (chiave, ripiego) = n == 1 ? ("testa_voce_nuovi_uno", "{n} new to confirm") : ("testa_voce_nuovi", "{n} new to confirm")
+
+        case "da_confermare":
+            (chiave, ripiego) = n == 1 ? ("testa_voce_da_confermare_uno", L.l("{n} da confermare", "{n} to confirm")) : ("testa_voce_da_confermare", L.l("{n} da confermare", "{n} to confirm"))
+        case "nuovi": (chiave, ripiego) = n == 1 ? ("testa_voce_nuovi_uno", L.l("{n} nuovo da confermare", "{n} new to confirm")) : ("testa_voce_nuovi", L.l("{n} nuovi da confermare", "{n} new to confirm"))
         case "di_prima" where conNuovi:
-            (chiave, ripiego) = n == 1 ? ("testa_voce_di_prima_uno", "one more proposed earlier") : ("testa_voce_di_prima", "{n} more proposed earlier")
+            (chiave, ripiego) = n == 1 ? ("testa_voce_di_prima_uno", L.l("un altro proposto prima", "one more proposed earlier")) : ("testa_voce_di_prima", L.l("altri {n} proposti prima", "{n} more proposed earlier"))
         case "di_prima":
-            (chiave, ripiego) = n == 1 ? ("testa_voce_di_prima_sola_uno", "{n} to confirm, proposed earlier")
-                                       : ("testa_voce_di_prima_sola", "{n} to confirm, proposed earlier")
+            (chiave, ripiego) = n == 1 ? ("testa_voce_di_prima_sola_uno", L.l("{n} da confermare, proposto prima", "{n} to confirm, proposed earlier"))
+                                       : ("testa_voce_di_prima_sola", L.l("{n} da confermare, proposti prima", "{n} to confirm, proposed earlier"))
         default: return r.frase
         }
         let testo = i.testi[chiave].flatMap { $0.isEmpty ? nil : $0 } ?? ripiego
@@ -1177,7 +1182,7 @@ struct RigaTestaBacheca: View {
 
 
     private var tornaATutti: String {
-        ispirazione.testi["testa_mostra_tutti"].flatMap { $0.isEmpty ? nil : $0 } ?? "Show them all"
+        ispirazione.testi["testa_mostra_tutti"].flatMap { $0.isEmpty ? nil : $0 } ?? L.l("Mostrali tutti", "Show them all")
     }
 
 
@@ -1610,6 +1615,7 @@ struct MenuSpunto: View {
     let ispirazione: Inspiration
 
     var conOriginale = true
+    @Environment(Store.self) private var store
 
     var body: some View {
         if let u = URL(string: spunto.url), !spunto.url.isEmpty {
@@ -1624,6 +1630,22 @@ struct MenuSpunto: View {
         if let u = URL(string: spunto.permalink), !spunto.permalink.isEmpty {
             Button(ispirazione.t("rispondi_slack")) { NSWorkspace.shared.open(u) }
         }
+
+
+
+        Divider()
+        if spunto.a_parte == true {
+            Button(ispirazione.t("rimetti_fra_gli_spunti", o: L.l("Rimettilo fra gli spunti", "Put it back among the items"))) { gesto("rimetti") }
+                .help(ispirazione.t("aiuto_rimetti_fra_gli_spunti", o: ""))
+        } else {
+            Button(ispirazione.t("togli_dagli_spunti", o: L.l("Togli dagli spunti", "Take out of the items"))) { gesto("togli") }
+                .help(ispirazione.t("aiuto_togli_dagli_spunti", o: ""))
+        }
+    }
+
+    private func gesto(_ verbo: String) {
+        let id = spunto.id
+        Task { if let e = await store.azioneInspiration([verbo, id]) { store.erroreGesto = e } }
     }
 }
 
@@ -2342,32 +2364,53 @@ struct ColonnaTesto: View {
         let L = s.lavorazione
 
         let inFila = L?.adessoFila != nil
+
+
+
+
+        if let L {
+            RiquadroLavorazione(spunto: s, lavorazione: L, ispirazione: i, prossimo: prossimo, colonnaIntera: true)
+        } else {
+            colonnaDiPrima(s, d, i, L, inFila)
+        }
+    }
+
+
+    @ViewBuilder
+    static func intestazione(_ s: Spunto, _ i: Inspiration, _ L: Lavorazione?) -> some View {
+        let d = s.dettaglio
+        let inFila = L?.adessoFila != nil
+        VStack(alignment: .leading, spacing: 4) {
+            Text(s.titolo).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            Text(d.testa).font(Testo.secondario).foregroundStyle(.secondary)
+
+
+            if s.lavorazione == nil, let b = s.badge {
+                Label(b.aiuto, systemImage: Salute(motore: b.salute) == .neutra ? "eye.slash" : Simbolo.attenzione)
+                    .font(Testo.secondario)
+                    .foregroundStyle(Salute(motore: b.salute).colore)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
+        if inFila {
+            EmptyView()
+        } else if let L, L.perche.c_e || L.perche.confermato {
+            if !s.progetto.isEmpty {
+                Label(s.progetto, systemImage: "arrow.turn.down.right").font(Testo.corpo)
+                    .help(i.t("dove_va"))
+            }
+        } else if !d.dalla_didascalia, !d.destinazione.isEmpty {
+            Label(d.destinazione, systemImage: "arrow.turn.down.right").font(Testo.corpo)
+                .help(i.t("dove_va"))
+        }
+    }
+
+    @ViewBuilder
+    private func colonnaDiPrima(_ s: Spunto, _ d: DettaglioSpunto, _ i: Inspiration, _ L: Lavorazione?, _ inFila: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spazio.griglia) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(s.titolo).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                    Text(d.testa).font(Testo.secondario).foregroundStyle(.secondary)
-
-
-                    if s.lavorazione == nil, let b = s.badge {
-                        Label(b.aiuto, systemImage: Salute(motore: b.salute) == .neutra ? "eye.slash" : Simbolo.attenzione)
-                            .font(Testo.secondario)
-                            .foregroundStyle(Salute(motore: b.salute).colore)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                if inFila {
-                    EmptyView()
-                } else if let L, L.perche.c_e || L.perche.confermato {
-                    if !s.progetto.isEmpty {
-                        Label(s.progetto, systemImage: "arrow.turn.down.right").font(Testo.corpo)
-                            .help(i.t("dove_va"))
-                    }
-                } else if !d.dalla_didascalia, !d.destinazione.isEmpty {
-                    Label(d.destinazione, systemImage: "arrow.turn.down.right").font(Testo.corpo)
-                        .help(i.t("dove_va"))
-                }
+                Self.intestazione(s, i, L)
 
 
 

@@ -1,0 +1,5 @@
+# ID: a1000000000000000000000000000005
+# Date: 2026-11-22
+# Duration: 3m
+
+[00:01 - 00:26] Speaker 1: Promemoria per me, rivedere il piano della settimana prossima.

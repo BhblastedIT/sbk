@@ -201,7 +201,17 @@ def rileggi() -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    ap = argparse.ArgumentParser(
+        description=F(__doc__, "L1 inventory: the infrastructure sources become three tables.")
+    )
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
     if not any((cfg.DATA_ROOT / s).exists() for s in ("gsc", "analytics", "github")):

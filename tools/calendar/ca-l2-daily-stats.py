@@ -21,6 +21,8 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import titolare  # noqa: E402
+
 from sbk_config import (  # noqa: E402
     CALENDARS_DIR,
     mark_last_run,
@@ -31,7 +33,8 @@ log = logging.getLogger("sbk.calendar.daily-stats")
 
 DEFAULT_MAX_DURATION = 720
 DEFAULT_BTB_GAP = 15
-FALLBACK_TZ = "UTC"
+
+FALLBACK_TZ = titolare.fuso() or "UTC"
 
 
 

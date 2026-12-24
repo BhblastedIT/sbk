@@ -79,14 +79,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 
-import google_accesso  # noqa: E402
-
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("sc-permessi")
 
-# Your own Drive login, the one stored by tools/gdrive/gd-l0-auth.py (Keychain
-# service "sbk-gdrive"). The scan sees the shared drives you are a member of.
-ACCOUNT_DEFAULT = "default"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import google_accesso  # noqa: E402
+import titolare  # noqa: E402
+
+CASELLA = titolare.casella()
 
 
 
@@ -103,19 +103,14 @@ CHE_SCRIVONO = {"writer", "fileOrganizer", "organizer", "owner"}
 VISIBILITA_PUBBLICHE = ["anyoneWithLink", "anyoneCanFind"]
 
 
-_ACCOUNT = {"nome": ACCOUNT_DEFAULT}
-
-
 def _drive():
-    import google_oauth
     from googleapiclient.discovery import build
 
-    nome = _ACCOUNT["nome"]
-    creds = google_accesso.credenziali(nome, SCOPES, portachiavi="sbk-gdrive")
-    if creds is None:
-        raise SystemExit(
-            f"No Drive login for '{nome}'. Run: python3 tools/gdrive/gd-l0-auth.py --account {nome}"
+    if not CASELLA:
+        sys.exit(
+            "missing the owner's mailbox for the permissions check (titolare.json in your own data, tools/titolare.py)"
         )
+    creds = google_accesso.credenziali(CASELLA, SCOPES, portachiavi="sbk-gdrive")
     return build("drive", "v3", credentials=creds, cache_discovery=False)
 
 
@@ -315,12 +310,7 @@ def stampa(r: dict) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument(
-        "--account",
-        default=ACCOUNT_DEFAULT,
-        help="the Drive login saved by gd-l0-auth.py --account <name> (default: %(default)s)",
-    )
-    ap.add_argument("--drive", help="filter the drives by substring of the name")
+    ap.add_argument("--drive", help="filter the drives by a substring of the name")
     ap.add_argument("--json", type=Path, help="writes the raw data, drive by drive")
     ap.add_argument(
         "--paralleli",
@@ -329,7 +319,6 @@ def main() -> int:
         help="calls in flight together (default 8). These are network waits, not computation.",
     )
     a = ap.parse_args()
-    _ACCOUNT["nome"] = a.account
 
     svc = _drive()
     drives = list(

@@ -1,0 +1,25 @@
+{
+  "CASELLE": {
+    "apple": "titolare.apple@example.com",
+    "acme": "titolare@example.com",
+    "acme_alias": "titolare.alias@example.com",
+    "beta": "titolare.beta@example.com",
+    "dominio_io": "titolare@io.example",
+    "gamma": "titolare@gamma.example",
+    "delta": "titolare@delta.example",
+    "epsilon": "titolare@epsilon.example"
+  },
+  "ALTRE_CASELLE": [
+    "titolare@posta-personale.example",
+    "titolare.altra@posta-personale.example",
+    "titolare@gruppo-alfa.example",
+    "titolare@gruppo-beta.example",
+    "titolare@gruppo-eta.example",
+    "titolare@impresa-uno.example",
+    "titolare@impresa-due.example",
+    "titolare@impresa-tre.example",
+    "titolare@impresa-quattro.example",
+    "titolare@impresa-cinque.example"
+  ],
+  "FUSO": "Europe/Rome"
+}

@@ -173,6 +173,17 @@ struct ScelteFiltri: Codable, Hashable {
 
 struct FiltroSpunti: Codable, Hashable {
     var scelte: [String: [String]]
+
+
+
+    var senzaNuovi: FiltroSpunti {
+        guard let v = scelte["a_che_punto"], v.contains("nuovi") else { return self }
+        var f = self
+        var nuove: [String] = []
+        for x in v.map({ $0 == "nuovi" ? "da_confermare" : $0 }) where !nuove.contains(x) { nuove.append(x) }
+        f.scelte["a_che_punto"] = nuove
+        return f
+    }
     var ordine: String
     var gruppo: String
 
@@ -593,7 +604,8 @@ enum AdattatoreFiltri {
         let passo = s.passoVoce
         if uscite.contains(passo), ["uscito", "da_fare", ""].contains(tipo) { return passo }
         switch tipo {
-        case "da_confermare": return s.segno?.salute == "accento" ? "nuovi" : "da_confermare"
+
+        case "da_confermare": return "da_confermare"
         case "domanda": return s.segno?.parola == i.testi["segno_ti_aspetta"] ? "ti_aspetta" : "domanda"
         case "da_dire": return "da_dire"
         case "da_far_partire", "da_avviare", "tocca_te": return "da_far_partire"
@@ -694,38 +706,38 @@ enum AdattatoreFiltri {
             return fuori + [VoceFiltri(id: senza, nome: senzaNome)]
         }
         func vf(_ id: String, _ chiave: String, _ ripiego: String) -> VoceFiltri { VoceFiltri(id: id, nome: t(i, chiave, ripiego)) }
-        let nonDetto = t(i, "filtri_voce_non_detto", "Not said yet")
+        let nonDetto = t(i, "filtri_voce_non_detto", L.l("Non ancora detto", "Not decided yet"))
 
         let aChePunto = [
-            vf("nuovi", "segno_nuovo_da_confermare", "New, to confirm"),
-            vf("da_confermare", "segno_da_confermare", "To confirm"),
-            vf("domanda", "filtri_voce_domanda", "Questions for you"),
-            vf("ti_aspetta", "segno_ti_aspetta", "Waiting for you in the terminal"),
-            vf("da_dire", "segno_da_dire", "To tell the agent"),
-            vf("da_far_partire", "segno_da_far_partire", "To start"),
-            vf("da_leggere", "filtri_voce_da_leggere", "To read"),
-            vf("da_scegliere", "segno_da_scegliere", "To choose"),
-            vf("task_da_creare", "segno_task_da_creare", "Task to create"),
-            vf("agente_aperto", "filtri_voce_agente_aperto", "Agent open in the terminal"),
-            vf("al_lavoro", "segno_lavora", "Working"),
-            vf("capisco", "segno_capisco", "Still figuring it out"),
-            vf("fermo", "filtri_voce_fermo", "Stopped"),
-            vf("riferimento", "menu_riferimento", "References"),
-            vf("cosa_da_fare", "menu_cosa_da_fare", "To do"),
-            vf("letto", "menu_letto", "Studies read"),
-            vf("non_serve", "menu_non_serve", "Not needed"),
+            vf("da_confermare", "segno_da_confermare", L.l("Da confermare", "To confirm")),
+            vf("domanda", "filtri_voce_domanda", L.l("Domande per te", "Questions for you")),
+
+            vf("ti_aspetta", "segno_ti_aspetta", L.l("Ti aspetta \(NomeTerminale.dentro)", "Waiting for you \(NomeTerminale.dentro)")),
+            vf("da_dire", "segno_da_dire", L.l("Da dire all'agente", "To tell the agent")),
+            vf("da_far_partire", "segno_da_far_partire", L.l("Da far partire", "To start")),
+            vf("da_leggere", "filtri_voce_da_leggere", L.l("Da leggere", "To read")),
+            vf("da_scegliere", "segno_da_scegliere", L.l("Da scegliere", "To choose")),
+            vf("task_da_creare", "segno_task_da_creare", L.l("Task da creare", "Task to create")),
+            vf("agente_aperto", "filtri_voce_agente_aperto", L.l("Agente aperto \(NomeTerminale.dentro)", "Agent open \(NomeTerminale.dentro)")),
+            vf("al_lavoro", "segno_lavora", L.l("Al lavoro", "Working")),
+            vf("capisco", "segno_capisco", L.l("Lo sto capendo", "I'm understanding it")),
+            vf("fermo", "filtri_voce_fermo", L.l("Fermo", "Stopped")),
+            vf("riferimento", "menu_riferimento", L.l("Riferimenti", "References")),
+            vf("cosa_da_fare", "menu_cosa_da_fare", L.l("Da fare", "To do")),
+            vf("letto", "menu_letto", L.l("Studi letti", "Studies read")),
+            vf("non_serve", "menu_non_serve", L.l("Non servono", "Not needed")),
         ]
         let strade = [
-            vf("sviluppo", "strada_sviluppo", "We develop it"),
-            vf("studio", "strada_studio", "We study it"),
+            vf("sviluppo", "strada_sviluppo", L.l("Lo sviluppiamo", "We'll develop it")),
+            vf("studio", "strada_studio", L.l("Lo studiamo", "We'll study it")),
 
 
-            taskInAttivita(i) ? vf("cosa_da_fare_owner", "strada_cosa_da_fare_attivita", "I put it in Tasks")
-                : vf("cosa_da_fare_owner", "strada_cosa_da_fare_owner", "It's a thing to do, you do it"),
-            vf("cosa_da_fare_team", "strada_cosa_da_fare_team", "It's for the team to do"),
-            vf("cosa_da_fare", "strada_cosa_da_fare", "It's a thing to do"),
-            vf("riferimento", "strada_riferimento", "I keep it as a reference"),
-            vf("non_serve", "strada_non_serve", "Not needed"),
+            taskInAttivita(i) ? vf("cosa_da_fare_owner", "strada_cosa_da_fare_attivita", L.l("La metto in Attività", "I'll put it in Tasks"))
+                : vf("cosa_da_fare_owner", "strada_cosa_da_fare_owner", L.l("È una cosa da fare, la fai tu", "It's a to-do, you do it")),
+            vf("cosa_da_fare_team", "strada_cosa_da_fare_team", L.l("È da fare per il team", "It's a to-do for the team")),
+            vf("cosa_da_fare", "strada_cosa_da_fare", L.l("È una cosa da fare", "It's a to-do")),
+            vf("riferimento", "strada_riferimento", L.l("Lo tengo come riferimento", "I'll keep it as a reference")),
+            vf("non_serve", "strada_non_serve", L.l("Non serve", "Not needed")),
         ]
         let tipiScope = ["funzione", "strumento", "contenuto", "negozio_sito", "idea_societa", "lettura"]
         let cosaE = tipiScope.map { id in
@@ -741,47 +753,47 @@ enum AdattatoreFiltri {
         let contenuti = i.tipi.map { VoceFiltri(id: $0.id, nome: $0.nome) }
 
         var d = [
-            DimensioneFiltri(id: "a_che_punto", nome: t(i, "filtri_dim_a_che_punto", "Status"),
-                             voci: voci("a_che_punto", aChePunto, senzaNome: t(i, "filtri_voce_altri", "Set aside"))),
+            DimensioneFiltri(id: "a_che_punto", nome: t(i, "filtri_dim_a_che_punto", L.l("Stato", "Status")),
+                             voci: voci("a_che_punto", aChePunto, senzaNome: t(i, "filtri_voce_altri", L.l("Tenuti da parte", "Set aside")))),
             DimensioneFiltri(id: "cosa_ne_facciamo",
-                             nome: t(i, "filtri_dim_cosa_ne_facciamo", t(i, "scope_scegli_strada", "What we do with it")),
+                             nome: t(i, "filtri_dim_cosa_ne_facciamo", t(i, "scope_scegli_strada", L.l("Cosa ne facciamo", "What we do with it"))),
                              voci: voci("cosa_ne_facciamo", strade, senzaNome: nonDetto)),
-            DimensioneFiltri(id: "che_cosa_e", nome: t(i, "filtri_dim_che_cosa_e", "What it is"),
+            DimensioneFiltri(id: "che_cosa_e", nome: t(i, "filtri_dim_che_cosa_e", L.l("Cos'è", "What it is")),
                              voci: voci("che_cosa_e", cosaE, senzaNome: nonDetto)),
-            DimensioneFiltri(id: "progetto", nome: t(i, "filtri_dim_progetto", t(i, "progetto", "Project")),
-                             voci: voci("progetto", progetti, senzaNome: t(i, "senza_progetto", "Without project"))),
+            DimensioneFiltri(id: "progetto", nome: t(i, "filtri_dim_progetto", t(i, "progetto", L.l("Progetto", "Project"))),
+                             voci: voci("progetto", progetti, senzaNome: t(i, "senza_progetto", L.l("Senza progetto", "No project")))),
             DimensioneFiltri(id: "area", nome: t(i, "filtri_dim_area", t(i, "scope_area", "Area")),
-                             voci: voci("area", aree, senzaNome: t(i, "filtri_voce_senza_area", "Without area"))),
-            DimensioneFiltri(id: "le_tue_parole", nome: t(i, "filtri_dim_le_tue_parole", t(i, "le_tue_parole", "Your words")),
-                             voci: [vf("parole", "filtri_voce_parole", "With your words"),
-                                    vf("audio", "filtri_voce_audio", "With an audio of yours"),
-                                    vf(senza, "filtri_voce_senza_parole", "Without your words")],
+                             voci: voci("area", aree, senzaNome: t(i, "filtri_voce_senza_area", L.l("Senza area", "No area")))),
+            DimensioneFiltri(id: "le_tue_parole", nome: t(i, "filtri_dim_le_tue_parole", t(i, "le_tue_parole", L.l("Le tue parole", "Your words"))),
+                             voci: [vf("parole", "filtri_voce_parole", L.l("Con le tue parole", "With your words")),
+                                    vf("audio", "filtri_voce_audio", L.l("Con un tuo audio", "With your audio")),
+                                    vf(senza, "filtri_voce_senza_parole", L.l("Senza le tue parole", "No words from you"))],
                              una: false),
-            DimensioneFiltri(id: "domande", nome: t(i, "filtri_dim_domande", "Questions"),
-                             voci: [vf("con", "filtri_voce_con_domande", "With questions"),
-                                    vf("legge", "filtri_voce_domande_legge", "With legal questions"),
-                                    vf(senza, "filtri_voce_senza_domande", "Without questions")],
+            DimensioneFiltri(id: "domande", nome: t(i, "filtri_dim_domande", L.l("Domande", "Questions")),
+                             voci: [vf("con", "filtri_voce_con_domande", L.l("Con domande", "With questions")),
+                                    vf("legge", "filtri_voce_domande_legge", L.l("Con domande di legge", "With legal questions")),
+                                    vf(senza, "filtri_voce_senza_domande", L.l("Senza domande", "No questions"))],
                              una: false),
-            DimensioneFiltri(id: "da_dove", nome: t(i, "filtri_dim_da_dove", "Where from"),
-                             voci: voci("da_dove", piattaforme, senzaNome: t(i, "filtri_voce_senza_dove", "Unknown"))),
-            DimensioneFiltri(id: "contenuto", nome: t(i, "filtri_dim_contenuto", "Format"),
-                             voci: voci("contenuto", contenuti, senzaNome: t(i, "filtri_voce_senza_tipo", "Unknown"))),
-            DimensioneFiltri(id: "quando", nome: t(i, "filtri_dim_quando", "When it arrived"),
-                             voci: [vf("oggi", "filtri_voce_oggi", "Today"),
-                                    VoceFiltri(id: "settimana", nome: t(i, "filtri_voce_ultimi_giorni", "In the last {n} days", n: settimana)),
-                                    VoceFiltri(id: "mese", nome: t(i, "filtri_voce_ultimi_giorni", "In the last {n} days", n: mese)),
-                                    VoceFiltri(id: "prima", nome: t(i, "filtri_voce_giorni_fa", "More than {n} days ago", n: mese)),
-                                    vf(senza, "filtri_voce_senza_data", "Without date")],
+            DimensioneFiltri(id: "da_dove", nome: t(i, "filtri_dim_da_dove", L.l("Da dove", "Where from")),
+                             voci: voci("da_dove", piattaforme, senzaNome: t(i, "filtri_voce_senza_dove", L.l("Non si sa", "Unknown")))),
+            DimensioneFiltri(id: "contenuto", nome: t(i, "filtri_dim_contenuto", L.l("Formato", "Format")),
+                             voci: voci("contenuto", contenuti, senzaNome: t(i, "filtri_voce_senza_tipo", L.l("Non si sa", "Unknown")))),
+            DimensioneFiltri(id: "quando", nome: t(i, "filtri_dim_quando", L.l("Quando è arrivato", "When it arrived")),
+                             voci: [vf("oggi", "filtri_voce_oggi", L.l("Oggi", "Today")),
+                                    VoceFiltri(id: "settimana", nome: t(i, "filtri_voce_ultimi_giorni", L.l("Negli ultimi {n} giorni", "In the last {n} days"), n: settimana)),
+                                    VoceFiltri(id: "mese", nome: t(i, "filtri_voce_ultimi_giorni", L.l("Negli ultimi {n} giorni", "In the last {n} days"), n: mese)),
+                                    VoceFiltri(id: "prima", nome: t(i, "filtri_voce_giorni_fa", L.l("Più di {n} giorni fa", "More than {n} days ago"), n: mese)),
+                                    vf(senza, "filtri_voce_senza_data", L.l("Senza data", "No date"))],
                              una: false),
         ]
 
         if i.voci.contains(where: { !$0.propostoQuando.isEmpty }) {
             d.append(DimensioneFiltri(
-                id: "attesa", nome: t(i, "filtri_dim_attesa", "How long it's been waiting"),
-                voci: [VoceFiltri(id: "meno_settimana", nome: t(i, "filtri_voce_meno_di", "Less than {n} days", n: settimana)),
-                       VoceFiltri(id: "piu_settimana", nome: t(i, "filtri_voce_prima_di", "More than {n} days", n: settimana)),
-                       VoceFiltri(id: "piu_mese", nome: t(i, "filtri_voce_prima_di", "More than {n} days", n: mese)),
-                       vf(senza, "filtri_voce_non_ti_aspetta", "Not waiting for you")],
+                id: "attesa", nome: t(i, "filtri_dim_attesa", L.l("Da quanto ti aspetta", "How long it's been waiting")),
+                voci: [VoceFiltri(id: "meno_settimana", nome: t(i, "filtri_voce_meno_di", L.l("Da meno di {n} giorni", "Less than {n} days"), n: settimana)),
+                       VoceFiltri(id: "piu_settimana", nome: t(i, "filtri_voce_prima_di", L.l("Da più di {n} giorni", "More than {n} days"), n: settimana)),
+                       VoceFiltri(id: "piu_mese", nome: t(i, "filtri_voce_prima_di", L.l("Da più di {n} giorni", "More than {n} days"), n: mese)),
+                       vf(senza, "filtri_voce_non_ti_aspetta", L.l("Non ti aspetta", "Not waiting for you"))],
                 una: false))
         }
         return d
@@ -791,17 +803,17 @@ enum AdattatoreFiltri {
 
     static func ordini(_ i: Inspiration) -> [SceltaFiltri] {
         var o = [
-            SceltaFiltri(id: "recenti", nome: t(i, "ordine_recenti", "Most recent"), campo: "quando", verso: "discendente",
+            SceltaFiltri(id: "recenti", nome: t(i, "ordine_recenti", L.l("Più recenti", "Most recent")), campo: "quando", verso: "discendente",
                          vuoti: "in_fondo"),
-            SceltaFiltri(id: "vecchi", nome: t(i, "ordine_vecchi", "Oldest"), campo: "quando", verso: "ascendente",
+            SceltaFiltri(id: "vecchi", nome: t(i, "ordine_vecchi", L.l("Più vecchi", "Oldest")), campo: "quando", verso: "ascendente",
                          vuoti: "in_fondo"),
         ]
         if i.voci.contains(where: { !$0.propostoQuando.isEmpty }) {
-            o.append(SceltaFiltri(id: "attesa", nome: t(i, "filtri_ordine_attesa", "Waiting for you the longest"),
+            o.append(SceltaFiltri(id: "attesa", nome: t(i, "filtri_ordine_attesa", L.l("Ti aspettano da più tempo", "Waiting for you the longest")),
                                   campo: "proposto_quando", verso: "ascendente", vuoti: "in_fondo"))
         }
 
-        o.append(SceltaFiltri(id: "per_te", nome: t(i, "ordine_per_te", "Yours first")))
+        o.append(SceltaFiltri(id: "per_te", nome: t(i, "ordine_per_te", L.l("Prima quelli per te", "Those for you first"))))
         return o
     }
 
@@ -809,17 +821,17 @@ enum AdattatoreFiltri {
 
     static func gruppi(_ i: Inspiration) -> [SceltaFiltri] {
         [
-            SceltaFiltri(id: "niente", nome: t(i, "filtri_gruppo_niente", "No group"), dimensione: ""),
-            SceltaFiltri(id: "progetto", nome: t(i, "filtri_dim_progetto", t(i, "progetto", "Project")), dimensione: "progetto"),
-            SceltaFiltri(id: "strada", nome: t(i, "filtri_dim_cosa_ne_facciamo", t(i, "scope_scegli_strada", "What we do with it")),
+            SceltaFiltri(id: "niente", nome: t(i, "filtri_gruppo_niente", L.l("Nessun gruppo", "No group")), dimensione: ""),
+            SceltaFiltri(id: "progetto", nome: t(i, "filtri_dim_progetto", t(i, "progetto", L.l("Progetto", "Project"))), dimensione: "progetto"),
+            SceltaFiltri(id: "strada", nome: t(i, "filtri_dim_cosa_ne_facciamo", t(i, "scope_scegli_strada", L.l("Cosa ne facciamo", "What we do with it"))),
                          dimensione: "cosa_ne_facciamo"),
-            SceltaFiltri(id: "a_che_punto", nome: t(i, "filtri_dim_a_che_punto", "Status"), dimensione: "a_che_punto"),
+            SceltaFiltri(id: "a_che_punto", nome: t(i, "filtri_dim_a_che_punto", L.l("Stato", "Status")), dimensione: "a_che_punto"),
         ]
     }
 
 
     static func pronti(_ i: Inspiration) -> [FiltroConNome] {
-        let daConfermare = ["nuovi", "da_confermare"]
+        let daConfermare = ["da_confermare"]
         let attesa = i.voci.contains(where: { !$0.propostoQuando.isEmpty }) ? "attesa" : FiltroSpunti.ordinePartenza
         func p(_ id: String, _ ripiego: String, _ scelte: [String: [String]], _ ordina: String = FiltroSpunti.ordinePartenza,
                _ raggruppa: String = FiltroSpunti.gruppoPartenza) -> FiltroConNome {
@@ -827,14 +839,18 @@ enum AdattatoreFiltri {
                           filtro: FiltroSpunti(scelte: scelte, ordine: ordina, gruppo: raggruppa))
         }
         return [
-            p("nuovi", "New to confirm", ["a_che_punto": ["nuovi"]]),
-            p("arretrati", "To confirm, proposed earlier", ["a_che_punto": ["da_confermare"]], attesa, "strada"),
-            p("riferimento", "To keep as a reference", ["a_che_punto": daConfermare, "cosa_ne_facciamo": ["riferimento"]]),
-            p("team", "To do for the team", ["a_che_punto": daConfermare, "cosa_ne_facciamo": ["cosa_da_fare_team"]],
+
+            p("da_confermare", L.l("Da confermare", "To confirm"), ["a_che_punto": daConfermare]),
+            p("riferimento", L.l("Da tenere come riferimento", "To keep as a reference"), ["a_che_punto": daConfermare, "cosa_ne_facciamo": ["riferimento"]]),
+            p("team", L.l("Da fare per il team", "To do for the team"), ["a_che_punto": daConfermare, "cosa_ne_facciamo": ["cosa_da_fare_team"]],
               FiltroSpunti.ordinePartenza, "progetto"),
-            p("mie_parole", "With your words, to confirm", ["a_che_punto": daConfermare, "le_tue_parole": ["parole"]]),
-            p("legge", "Legal questions", ["domande": ["legge"]], FiltroSpunti.ordinePartenza, "progetto"),
-            p("terminale", "Waiting for you in the terminal", ["a_che_punto": ["ti_aspetta", "da_dire"]], attesa),
+            p("mie_parole", L.l("Con le tue parole, da confermare", "With your words, to confirm"), ["a_che_punto": daConfermare, "le_tue_parole": ["parole"]]),
+            p("legge", L.l("Domande di legge", "Legal questions"), ["domande": ["legge"]], FiltroSpunti.ordinePartenza, "progetto"),
+
+
+
+
+            p("terminale",L.l("Ti aspettano \(NomeTerminale.dentro)", "Waiting for you \(NomeTerminale.dentro)"), ["a_che_punto": ["ti_aspetta", "da_dire"]], attesa),
         ]
     }
 }
@@ -971,8 +987,8 @@ struct PulsanteFiltri: View {
         .tint(quanti > 0 ? Color.accentColor : nil)
         .fixedSize()
         .help(Parole.t(ispirazione, "aiuto_filtri",
-                       "You can pick several items. Under the same title one is enough, under different titles they all count. "
-                           + "The number next to each item takes into account the choices under the other titles."))
+                       L.l("Puoi scegliere più voci. Sotto lo stesso titolo ne basta una, sotto titoli diversi valgono tutte. ", "You can pick several options. Under the same heading one is enough, under different headings they all must match. ")
+                           + L.l("Il numero accanto a ogni voce tiene conto delle scelte sotto gli altri titoli.", "The number next to each option counts the choices under the other headings.")))
     }
 }
 
@@ -1001,7 +1017,7 @@ struct MenuOrdineEGruppi: View {
                       gruppo == FiltroSpunti.gruppoPartenza ? nomeGruppo : "\(Parole.raggruppaPer(i)) \(nomeGruppo.lowercased())"]
             .filter { !$0.isEmpty }.joined(separator: " · ")
         let spiega = [i.t("aiuto_ordine"),
-                      Parole.t(i, "aiuto_raggruppa", "The ideas split into groups, each with its title and its number.")]
+                      Parole.t(i, "aiuto_raggruppa", L.l("Gli spunti divisi in gruppi, ognuno col suo titolo e il suo numero.", "The items split into groups, each with its heading and count."))]
             .filter { !$0.isEmpty }.joined(separator: " ")
 
         let etichetta = ordine != FiltroSpunti.ordinePartenza && !nomeOrdine.isEmpty
@@ -1053,7 +1069,7 @@ struct MenuFiltriSalvati: View {
         .fixedSize()
         .tint(acceso == nil ? nil : Color.accentColor)
         .help(Parole.t(i, "aiuto_filtri_salvati",
-                       "The ready filters and the ones you saved. Pick one and all its choices come back, including the order and the groups."))
+                       L.l("I filtri pronti e quelli che hai salvato tu. Scegline uno e tornano tutte le sue scelte, anche l'ordine e i gruppi.", "The built-in filters and the ones you saved. Pick one and all its choices come back, including sort order and groups.")))
     }
 }
 
@@ -1081,12 +1097,12 @@ struct VociFiltriSalvati: View {
         Divider()
         Button(Parole.salvaQuesto(i)) { store.chiediNomeFiltroInspiration = true }
             .disabled(!qualcosa)
-            .help(Parole.t(i, "filtri_salva_aiuto", "You find it here under the name you give it"))
+            .help(Parole.t(i, "filtri_salva_aiuto", L.l("Lo ritrovi qui col nome che gli dai", "You'll find it here under the name you give it")))
         if !salvati.isEmpty {
             Menu(Parole.togliSalvato(i)) {
                 ForEach(salvati) { p in
                     Button(p.nome) { Task { await store.togliFiltroSalvatoInspiration(p.nome) } }
-                        .help(Parole.t(i, "filtri_togli_aiuto", "It leaves the list, you can save it again whenever you want"))
+                        .help(Parole.t(i, "filtri_togli_aiuto", L.l("Esce dall'elenco, lo puoi salvare di nuovo quando vuoi", "It's removed from the list. You can save it again anytime")))
                 }
             }
         }
@@ -1364,15 +1380,15 @@ struct FoglioSalvaFiltro: View {
             Text(store.riassuntoFiltroInspiration(i, quadro))
                 .font(Testo.secondario).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            TextField(Parole.t(i, "filtri_nome_segnaposto", "The filter name"), text: $nome)
+            TextField(Parole.t(i, "filtri_nome_segnaposto", L.l("Il nome del filtro", "Filter name")), text: $nome)
                 .textFieldStyle(.roundedBorder)
                 .focused($dentro)
                 .onSubmit(fai)
             HStack {
                 Spacer()
-                Button(Parole.t(i, "annulla", "Cancel"), role: .cancel) { esci() }
+                Button(Parole.t(i, "annulla", L.l("Annulla", "Cancel")), role: .cancel) { esci() }
                     .keyboardShortcut(.cancelAction)
-                Button(Parole.t(i, "filtri_salva_pulsante", "Save"), action: fai)
+                Button(Parole.t(i, "filtri_salva_pulsante", L.l("Salva", "Save")), action: fai)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(nome.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -1404,20 +1420,20 @@ enum Parole {
         i.testi[chiave].flatMap { $0.isEmpty ? nil : $0 } ?? ripiego
     }
 
-    static func filtri(_ i: Inspiration) -> String { t(i, "filtri_titolo", "Filters") }
-    static func salvati(_ i: Inspiration) -> String { t(i, "filtri_salvati", "Saved filters") }
+    static func filtri(_ i: Inspiration) -> String { t(i, "filtri_titolo", L.l("Filtri", "Filters")) }
+    static func salvati(_ i: Inspiration) -> String { t(i, "filtri_salvati", L.l("Filtri salvati", "Saved filters")) }
 
-    static func salva(_ i: Inspiration) -> String { t(i, "filtri_salva", "Save this filter") }
+    static func salva(_ i: Inspiration) -> String { t(i, "filtri_salva", L.l("Salva questo filtro", "Save this filter")) }
     static func salvaQuesto(_ i: Inspiration) -> String { salva(i).hasSuffix("…") ? salva(i) : salva(i) + "…" }
-    static func ordinaPer(_ i: Inspiration) -> String { t(i, "filtri_ordine", "Sort by") }
-    static func raggruppaPer(_ i: Inspiration) -> String { t(i, "filtri_gruppo", "Group by") }
+    static func ordinaPer(_ i: Inspiration) -> String { t(i, "filtri_ordine", L.l("Ordina per", "Sort by")) }
+    static func raggruppaPer(_ i: Inspiration) -> String { t(i, "filtri_gruppo", L.l("Raggruppa per", "Group by")) }
 
-    static func ordineEGruppi(_ i: Inspiration) -> String { t(i, "filtri_ordine_e_gruppi", "Order and groups") }
-    static func pronti(_ i: Inspiration) -> String { t(i, "filtri_pronti", "Ready") }
-    static func tuoi(_ i: Inspiration) -> String { t(i, "filtri_tuoi", "Yours") }
-    static func togli(_ i: Inspiration) -> String { t(i, "filtri_togli", t(i, "togli", "Remove")) }
-    static func togliTutti(_ i: Inspiration) -> String { t(i, "filtri_togli_tutti", t(i, "togli_filtri", "Remove the filters")) }
-    static func togliSalvato(_ i: Inspiration) -> String { t(i, "filtri_togli_salvato", "Remove a saved filter") }
+    static func ordineEGruppi(_ i: Inspiration) -> String { t(i, "filtri_ordine_e_gruppi", L.l("Ordine e gruppi", "Order and groups")) }
+    static func pronti(_ i: Inspiration) -> String { t(i, "filtri_pronti", L.l("Pronti", "Built-in")) }
+    static func tuoi(_ i: Inspiration) -> String { t(i, "filtri_tuoi", L.l("I tuoi", "Yours")) }
+    static func togli(_ i: Inspiration) -> String { t(i, "filtri_togli", t(i, "togli", L.l("Togli", "Remove"))) }
+    static func togliTutti(_ i: Inspiration) -> String { t(i, "filtri_togli_tutti", t(i, "togli_filtri", L.l("Togli i filtri", "Clear filters"))) }
+    static func togliSalvato(_ i: Inspiration) -> String { t(i, "filtri_togli_salvato", L.l("Togli un filtro salvato", "Remove a saved filter")) }
 
 
 
@@ -1426,8 +1442,9 @@ enum Parole {
     static func gettoneVista(_ i: Inspiration, _ r: RigaTesta) -> String {
         if !r.gettone.isEmpty { return r.gettone }
         switch r.vista {
-        case "nuovi": return t(i, "filtri_pronto_nuovi", "New to confirm")
-        case "di_prima": return t(i, "filtri_pronto_arretrati", "To confirm, proposed earlier")
+        case "da_confermare": return t(i, "filtri_pronto_da_confermare", L.l("Da confermare", "To confirm"))
+        case "nuovi": return t(i, "filtri_pronto_nuovi", L.l("Nuovi da confermare", "New to confirm"))
+        case "di_prima": return t(i, "filtri_pronto_arretrati", L.l("Da confermare, proposti prima", "To confirm, proposed earlier"))
         default: return senzaNumeroInTesta(r.frase)
         }
     }
@@ -1445,8 +1462,8 @@ enum Parole {
 
 
     static func conto(_ i: Inspiration, _ n: Int) -> String {
-        if n == 1 { return t(i, "spunti_conto_uno", "1 spunto") }
-        return t(i, "spunti_conto", "{n} spunti").replacingOccurrences(of: "{n}", with: "\(n)")
+        if n == 1 { return t(i, "spunti_conto_uno", L.l("1 spunto", "1 item")) }
+        return t(i, "spunti_conto", L.l("{n} spunti", "{n} items")).replacingOccurrences(of: "{n}", with: "\(n)")
     }
 }
 
@@ -1492,7 +1509,7 @@ extension Store {
     static func filtroInspirationRicordato() -> FiltroSpunti {
         guard let dati = UserDefaults.standard.data(forKey: chiaveFiltroInspiration),
               let f = try? JSONDecoder().decode(FiltroSpunti.self, from: dati) else { return .partenza }
-        return f
+        return f.senzaNuovi
     }
 
     static func ricordaFiltroInspiration(_ f: FiltroSpunti) {
@@ -1502,6 +1519,7 @@ extension Store {
 
     func filtriSalvati(_ i: Inspiration) -> [FiltroConNome] {
         (i.filtriSalvatiMotore ?? filtriSalvatiInspiration).filter { !$0.nome.isEmpty }
+            .map { FiltroConNome(id: $0.id, nome: $0.nome, filtro: $0.filtro.senzaNuovi, aiuto: $0.aiuto) }
     }
 
 
@@ -1616,20 +1634,20 @@ extension Store {
         let r = await motore.chiedi(["inspiration", "filtri-salvati"] + argomenti, scadenza: 30)
         let esito = try? JSONDecoder().decode(EsitoFiltriSalvati.self, from: r.dati)
         guard let esito else {
-            let titolo = inspiration?.testi["errore_titolo"] ?? "It didn't work"
+            let titolo = inspiration?.testi["errore_titolo"] ?? L.l("Non è andata", "It didn't work")
             erroreGesto = r.scaduto
-                ? "\(titolo). \(inspiration?.testi["motore_scaduto"] ?? "The engine did not respond in time. Try again")"
-                : "\(titolo). The engine did not respond as it should."
+                ? L.l("\(titolo). \(inspiration?.testi["motore_scaduto"] ?? "Il motore non ha risposto in tempo. Riprova")", "\(titolo). \(inspiration?.testi["motore_scaduto"] ?? "The engine didn't respond in time. Try again")")
+                : L.l("\(titolo). Il motore non ha risposto come doveva.", "\(titolo). The engine did not respond as it should.")
             return
         }
         guard esito.ok else {
-            erroreGesto = esito.messaggio ?? (inspiration?.testi["errore_titolo"] ?? "It didn't work")
+            erroreGesto = esito.messaggio ?? (inspiration?.testi["errore_titolo"] ?? L.l("Non è andata", "It didn't work"))
             return
         }
         if let f = esito.filtri { filtriSalvatiInspiration = f } else { await leggiFiltriSalvatiInspiration() }
         if let m = esito.messaggio?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty { notizia = m }
 
-        await caricaInspiration(motivo: "after the saved filters")
+        await caricaInspiration(motivo: L.l("dopo i filtri salvati", "after the saved filters"))
     }
 }
 

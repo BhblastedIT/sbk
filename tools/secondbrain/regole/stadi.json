@@ -15,7 +15,14 @@
    "legge": "~/.sbk-data/emails/",
    "scrive": "~/.sbk-data/enriched/",
    "regole_di_owner": [
-    "Keep idempotency."
+    {
+     "regola": "Keep idempotency.",
+     "regola_en": "Keep idempotency.",
+     "quando": "",
+     "fonte": "",
+     "rispettata": "",
+     "prova": ""
+    }
    ],
    "prove": [
     "Demo example."
@@ -33,7 +40,14 @@
    "legge": "~/.sbk-data/enriched/",
    "scrive": "~/.sbk-data/exports/",
    "regole_di_owner": [
-    "Do not merge uncertain entities."
+    {
+     "regola": "Do not merge uncertain entities.",
+     "regola_en": "Do not merge uncertain entities.",
+     "quando": "",
+     "fonte": "",
+     "rispettata": "",
+     "prova": ""
+    }
    ],
    "prove": [
     "Demo example."

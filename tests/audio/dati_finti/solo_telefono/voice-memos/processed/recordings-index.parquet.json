@@ -1,0 +1,38 @@
+[
+ {
+  "recording_id": "audio-clip-2026-11-19-08-15-00",
+  "title": "Audio Clip (2026-11-19 08_15_00)",
+  "source": "voice-memo",
+  "source_file": "Audio Clip (2026-11-19 08_15_00).m4a",
+  "duration_seconds": 95.0,
+  "duration_minutes": 1.58,
+  "date": "",
+  "location": "",
+  "language": "it",
+  "word_count": 11,
+  "segment_count": 1,
+  "speaker_count": 1,
+  "has_diarization": false,
+  "topics": "",
+  "entities_companies": "",
+  "entities_people": ""
+ },
+ {
+  "recording_id": "new-recording-30",
+  "title": "New Recording 30",
+  "source": "voice-memo",
+  "source_file": "New Recording 30.m4a",
+  "duration_seconds": 40.0,
+  "duration_minutes": 0.67,
+  "date": "",
+  "location": "",
+  "language": "it",
+  "word_count": 9,
+  "segment_count": 1,
+  "speaker_count": 1,
+  "has_diarization": false,
+  "topics": "",
+  "entities_companies": "",
+  "entities_people": ""
+ }
+]

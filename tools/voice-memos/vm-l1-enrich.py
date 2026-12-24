@@ -20,11 +20,29 @@ import pandas as pd
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
+import dati_propri  # noqa: E402
 from text_utils import normalize_name  # noqa: E402
 
+
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "vm-l1-enrich", "NOME_DI_BATTESIMO", "owner", facoltativa=True
+)
+CHIAVE_SEGMENTI_TITOLARE = dati_propri.carica(
+    "vm-l1-enrich", "CHIAVE_SEGMENTI_TITOLARE", "owner_segments", facoltativa=True
+)
+CHIAVE_CARATTERI_TITOLARE = dati_propri.carica(
+    "vm-l1-enrich", "CHIAVE_CARATTERI_TITOLARE", "owner_chars", facoltativa=True
+)
+CHIAVE_CORPUS_TITOLARE = dati_propri.carica(
+    "vm-l1-enrich", "CHIAVE_CORPUS_TITOLARE", "owner_corpus", facoltativa=True
+)
+FILE_CORPUS_TITOLARE = dati_propri.carica(
+    "vm-l1-enrich", "FILE_CORPUS_TITOLARE", "owner-speech-corpus-voicememos.json", facoltativa=True
+)
+
 from sbk_config import (  # noqa: E402
-    OWNER_LABEL,
-    OWNER_SPEAKER_LABELS,
     VOICE_MEMOS_DIR,
     VOICE_MEMOS_PROCESSED_DIR,
     VOICE_MEMOS_TRANSCRIPTS_DIR,
@@ -44,19 +62,12 @@ PROCESSED_DIR = VOICE_MEMOS_PROCESSED_DIR
 log = logging.getLogger("voice-memos-enrich")
 
 
-# Your names and speaker labels, from sbk.config.json (owner, own_names).
-OWNER_ALIASES = {normalize_name(x) for x in OWNER_SPEAKER_LABELS}
-# How a segment spoken by you is labelled in the output.
-OWNER_SPEAKER = OWNER_LABEL
+
+OWNER_ALIASES = set(dati_propri.carica("vm-l1-enrich", "OWNER_ALIASES", []))
 
 
 
-KNOWN_LOCATIONS = {
-    "city center": "City",
-    "central station": "City",
-    "airport": "Airport",
-    "hotel downtown": "City",
-}
+KNOWN_LOCATIONS = dati_propri.carica("vm-l1-enrich", "KNOWN_LOCATIONS", {})
 
 
 
@@ -71,16 +82,20 @@ def _patterns(names) -> list[str]:
     ]
 
 
-# Companies and people to spot in your memos: sbk.config.json "voice_memos" -> "companies" and
-# "people". Nothing is built in, so an empty list means no company or person tags.
-COMPANY_PATTERNS = _patterns(user_cfg("voice_memos.companies", []))
-PERSON_PATTERNS = _patterns(user_cfg("voice_memos.people", []))
+# Companies and people to spot in your memos: your own data first, then sbk.config.json "voice_memos" ->
+# "companies" and "people". Nothing is built in, so an empty list means no company or person tags.
+COMPANY_PATTERNS = dati_propri.carica("vm-l1-enrich", "COMPANY_PATTERNS", []) or _patterns(
+    user_cfg("voice_memos.companies", [])
+)
+PERSON_PATTERNS = dati_propri.carica("vm-l1-enrich", "PERSON_PATTERNS", []) or _patterns(
+    user_cfg("voice_memos.people", [])
+)
 
 
 
 
 
-def is_owner_name(name: str) -> bool:
+def is_owner(name: str) -> bool:
     ""
     n = normalize_name(name)
     return n in OWNER_ALIASES
@@ -171,21 +186,33 @@ def extract_entities(text: str) -> dict:
     }
 
 
+
+
+
+_TEMA_IMMOBILI = (
+    r"\b(?:immobil|appartament|costruire|costruzione|hotel|ristruttur|preliminare|notari|vendita)\b"
+)
+_TEMI_PROPRI: dict[str, str] = {}
+
+
+_TEMA_LEGALE = r"\b(?:contratt|avvocato|notai|preliminare|firmato|sentenza|legal)\b"
+
+
 def extract_topics(title: str, text_preview: str) -> list[str]:
     ""
     topics = []
     combined = f"{title} {text_preview}".lower()
 
     topic_patterns = {
-        "real-estate": r"\b(?:immobil|appartament|costruire|costruzione|hotel|ristruttur|notari|vendita)\b",
+        "real-estate": _TEMA_IMMOBILI,
         "fundraising": r"\b(?:fundrais|investitor|raccogliere|round|safe|pre-money|valuation|capitali)\b",
         "marketing": r"\b(?:marketing|ads|campagne|brand|advertising|Meta|Google|TikTok|lead|funnel|SEO)\b",
         "sales": r"\b(?:vendita|sales|commerciale|clienti|pipeline|fatturato|ticket)\b",
         "strategy": r"\b(?:strategi|piano|obiettivo|crescita|scalare|espansione|merge|acquisiz)\b",
         "people": r"\b(?:team|assunzioni|licenziament|dipendent|coaching|formazione|leadership)\b",
-        "legal": r"\b(?:contratt|avvocato|notai|preliminare|firmato|sentenza|legal)\b",
+        "legal": _TEMA_LEGALE,
         "finance": r"\b(?:fatturato|EBITDA|revenue|budget|costi|P&L|break even|cash flow)\b",
-        "events": r"\b(?:conference|expo|summit)\b",
+        **_TEMI_PROPRI,
         "investment": r"\b(?:invest|portfolio|rendimento|yield|partecipazione)\b",
         "networking": r"\b(?:partnership|collabora|intro|connessione|rete|contatto)\b",
         "product": r"\b(?:prodotto|piattaforma|app|software|UI|UX|tool|SaaS)\b",
@@ -438,9 +465,9 @@ def build_speech_segments(recordings: list[dict]) -> pd.DataFrame:
 
             speaker_resolved = speaker
             if not r["has_diarization"]:
-                speaker_resolved = OWNER_SPEAKER
+                speaker_resolved = _NOME_DI_BATTESIMO
             elif speaker == dominant:
-                speaker_resolved = f"{OWNER_SPEAKER} (dominant)"
+                speaker_resolved = f"{_NOME_DI_BATTESIMO} (dominant)"
             else:
                 speaker_resolved = speaker
 
@@ -474,28 +501,28 @@ def build_owner_corpus(recordings: list[dict]) -> dict:
 
 
 
-    log.info("Phase 4: Building owner speech corpus...")
+    log.info(f"Phase 4: Building {_NOME_DI_BATTESIMO} speech corpus...")
 
     corpus_recordings = []
     total_segments = 0
     total_chars = 0
 
     for r in recordings:
-        owner_segments = []
+        segmenti_titolare = []
         dominant = r["dominant_speaker"]
 
         for seg in r["segments"]:
-            is_owner = False
+            e_titolare = False
 
             if not r["has_diarization"]:
 
-                is_owner = True
+                e_titolare = True
             elif seg["speaker"] == dominant:
 
-                is_owner = True
+                e_titolare = True
 
-            if is_owner and seg["text"]:
-                owner_segments.append(
+            if e_titolare and seg["text"]:
+                segmenti_titolare.append(
                     {
                         "text": seg["text"],
                         "start": seg["start_time"],
@@ -505,9 +532,9 @@ def build_owner_corpus(recordings: list[dict]) -> dict:
                     }
                 )
 
-        if owner_segments:
-            total_segments += len(owner_segments)
-            total_chars += sum(s["chars"] for s in owner_segments)
+        if segmenti_titolare:
+            total_segments += len(segmenti_titolare)
+            total_chars += sum(s["chars"] for s in segmenti_titolare)
 
             corpus_recordings.append(
                 {
@@ -518,9 +545,9 @@ def build_owner_corpus(recordings: list[dict]) -> dict:
                     "language": r["language"],
                     "duration_seconds": round(r["duration_seconds"], 1),
                     "location": r["location"],
-                    "owner_segments": len(owner_segments),
-                    "owner_chars": sum(s["chars"] for s in owner_segments),
-                    "segments": owner_segments,
+                    CHIAVE_SEGMENTI_TITOLARE: len(segmenti_titolare),
+                    CHIAVE_CARATTERI_TITOLARE: sum(s["chars"] for s in segmenti_titolare),
+                    "segments": segmenti_titolare,
                 }
             )
 
@@ -535,7 +562,7 @@ def build_owner_corpus(recordings: list[dict]) -> dict:
     }
 
     log.info(
-        f"  Owner corpus: {len(corpus_recordings)} recordings, "
+        f"  {_NOME_DI_BATTESIMO} corpus: {len(corpus_recordings)} recordings, "
         f"{total_segments} segments, {total_chars:,} chars"
     )
     return corpus
@@ -624,7 +651,7 @@ def build_summary(
             "top_people": dict(all_people.most_common(20)),
         },
         "speakers": speaker_stats,
-        "owner_corpus": {
+        CHIAVE_CORPUS_TITOLARE: {
             "recordings": corpus["total_recordings"],
             "segments": corpus["total_segments"],
             "chars": corpus["total_chars"],
@@ -712,7 +739,7 @@ def main():
     if "corpus" in steps_to_run:
         corpus = build_owner_corpus(recordings)
         if not args.dry_run:
-            out = PROCESSED_DIR / "owner-speech-corpus-voicememos.json"
+            out = PROCESSED_DIR / FILE_CORPUS_TITOLARE
             out.write_text(json.dumps(corpus, ensure_ascii=False, indent=2))
             log.info(f"  Saved -> {out}")
 

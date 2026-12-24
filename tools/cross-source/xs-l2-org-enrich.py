@@ -20,14 +20,17 @@ _TOOLS_DIR = _THIS_DIR.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
+
 import sbk_config as cfg  # noqa: E402
 
 log = logging.getLogger("sbk.org-enrich")
 
 
-# Alias -> canonical name of your own organisations ("organisations.aliases" in
-# sbk.config.json, e.g. {"dco": "Demo Co Ltd"}). Empty by default.
-COMPANY_ALIASES: dict[str, str] = {k.lower(): v for k, v in cfg.OWN_ORG_ALIASES.items()}
+COMPANY_ALIASES: dict[str, str] = {
+
+    **dati_propri.carica("xs-l2-org-enrich", "ALIAS_TERZI", {}),
+}
 
 
 def _normalize_company_name(name: str) -> str:

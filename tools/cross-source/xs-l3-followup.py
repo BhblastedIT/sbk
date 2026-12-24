@@ -507,7 +507,7 @@ def generate_markdown(grouped: dict[str, list[dict]], today: datetime) -> str:
 
     total = sum(len(items) for items in grouped.values())
     overdue = sum(1 for items in grouped.values() for i in items if i["is_overdue"])
-    lines.append(f"**{total} azioni** con deadline ({overdue} scadute)\n")
+    lines.append(f"**{total} actions** with deadline ({overdue} overdue)\n")
 
     urgency_order = {"OVERDUE": 0, "TODAY": 1, "URGENT": 2, "UPCOMING": 3}
 

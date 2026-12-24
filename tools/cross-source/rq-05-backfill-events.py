@@ -23,7 +23,6 @@ from sbk_config import (
     ENRICHED_DIR,
     KNOWLEDGE_ENTITIES_DIR,
     OWN_EMAILS,
-    OWNER_SPEAKER_LABELS,
     RQ_DIR,
     SLACK_DIR,
     TACTIQ_DIR,
@@ -34,9 +33,16 @@ _CROSS_DIR = Path(__file__).resolve().parent
 if str(_CROSS_DIR) not in sys.path:
     sys.path.insert(0, str(_CROSS_DIR))
 
+import dati_propri  # noqa: E402
 from rq_entity_bridge import build_entity_bridge, load_bridge, resolve, save_bridge
 from rq_event_store import EVENT_DIM_CONTRIBUTIONS, EVENT_WEIGHTS, EventStore
 from rq_scoring_blocklist import is_blocked, load_blocklist
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+_NOME_PROPRIETARIO_MIN = _NOME_PROPRIETARIO.lower()
+
+_TITOLARE = "the owner"
 
 log = logging.getLogger("rq.backfill")
 
@@ -663,6 +669,16 @@ def backfill_slack(
 
 
 
+
+
+_SEGNO_DEL_TITOLARE = dati_propri.carica(
+    "rq-05-backfill-events", "SEGNO_DEL_TITOLARE", "_owner_", facoltativa=True
+)
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "rq-05-backfill-events", "NOME_DI_BATTESIMO", "\x00", facoltativa=True
+)
+
+
 def backfill_calls(
     store: EventStore,
     bridge: dict[str, str],
@@ -696,7 +712,7 @@ def backfill_calls(
     events: list[dict] = []
     total_events = 0
 
-    owner_names = set(OWNER_SPEAKER_LABELS) | {"_owner_"}
+    owner_names = {_NOME_PROPRIETARIO_MIN, _SEGNO_DEL_TITOLARE, _NOME_DI_BATTESIMO}
 
     for _, row in df.iterrows():
         meeting_id = str(row.get("meeting_id", ""))
@@ -784,7 +800,7 @@ def backfill_whatsapp(
         log.warning("WhatsApp data not found at %s", wa_path)
         return 0
 
-    owner_names = set(OWNER_SPEAKER_LABELS)
+    owner_names = {_NOME_PROPRIETARIO_MIN, _NOME_DI_BATTESIMO}
 
 
 
@@ -801,7 +817,7 @@ def backfill_whatsapp(
     df = tbl.filter(mask).to_pandas()
     del tbl, from_l, to_l, mask
     log.info(
-        "Processing %d WhatsApp interactions involving you (pre-filtered from %d)",
+        f"Processing %d WhatsApp interactions involving {_TITOLARE} (pre-filtered from %d)",
         len(df),
         total_rows,
     )

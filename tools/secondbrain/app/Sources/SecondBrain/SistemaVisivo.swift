@@ -125,21 +125,25 @@ struct Segnale: Equatable, Sendable {
 
     static func run(_ r: Run) -> Segnale {
 
-        if let s = Vocabolario.segnale("run", r.vivo ? "in_corso" : (r.esito ?? "sconosciuto")) { return s }
-        if r.vivo { return Segnale(salute: .inCorso, parola: "running", aiuto: "Running now.") }
+
+
+
+        if let s = Vocabolario.segnale("run", r.vivo ? "in_corso" : (r.stato_a_vista?.esito ?? r.esito ?? "sconosciuto")) { return s }
+        if r.vivo { return Segnale(salute: .inCorso, parola: L.l("in corso", "running"), aiuto: L.l("Sta girando adesso.", "Running now.")) }
         switch r.esito {
-        case "ok": return Segnale(salute: .ok, parola: "finished", aiuto: "Closed all its steps.")
+        case "ok": return Segnale(salute: .ok, parola: L.l("finito", "finished"), aiuto: L.l("Ha chiuso tutti i suoi step.", "Closed all its steps."))
         case "incompleto":
-            return Segnale(salute: .attenzione, parola: "incomplete", aiuto: "Reached the end, but at least one step did not close.")
+            return Segnale(salute: .attenzione, parola: L.l("incompleto", "incomplete"), aiuto: L.l("È arrivato in fondo, ma almeno uno step non ha chiuso.", "Reached the end, but at least one step did not close."))
         case "fallito":
-            return Segnale(salute: .errore, parola: "not finished", aiuto: "Stopped on an error, the later steps did not run.")
+            return Segnale(salute: .errore, parola: L.l("non finito", "not finished"), aiuto: L.l("Si è fermato per un errore, gli step dopo non sono partiti.", "Stopped on an error, the later steps did not run."))
         case "fermato":
-            return Segnale(salute: .neutra, simbolo: Simbolo.fermato, parola: "stopped by you", aiuto: "Stopped before the end with Stop.")
+
+            return Segnale(salute: .neutra, simbolo: Simbolo.fermato, parola: L.l("fermato", "stopped"), aiuto: L.l("Fermato prima della fine.", "Stopped before the end."))
         case "interrotto":
-            return Segnale(salute: .attenzione, parola: "interrupted", aiuto: "It was interrupted without saying how it ended, for example by a Mac restart. It must be redone.")
+            return Segnale(salute: .attenzione, parola: L.l("interrotto", "interrupted"), aiuto: L.l("Si è interrotto senza dire com'è finito, per esempio con un riavvio del Mac. Va rifatto.", "It was interrupted without saying how it ended, for example by a Mac restart. It must be redone."))
         case "non_partito":
-            return Segnale(salute: .neutra, simbolo: Simbolo.fermato, parola: "did not start", aiuto: "It did not start, another run was already going.")
-        default: return Segnale(salute: .neutra, simbolo: Simbolo.nonMisurata, parola: "unknown outcome")
+            return Segnale(salute: .neutra, simbolo: Simbolo.fermato, parola: L.l("non partito", "did not start"), aiuto: L.l("Non è partito, girava già un altro run.", "It did not start, another run was already going."))
+        default: return Segnale(salute: .neutra, simbolo: Simbolo.nonMisurata, parola: L.l("esito sconosciuto", "unknown outcome"))
         }
     }
 
@@ -147,15 +151,15 @@ struct Segnale: Equatable, Sendable {
         if let s = Vocabolario.segnale("passo", stato) ?? (["fatto", "in_corso", "ritento", "fallito", "saltato", "interrotto"]
             .contains(stato) ? nil : Vocabolario.segnale("passo", "da_fare")) { return s }
         return switch stato {
-        case "fatto": Segnale(salute: .ok, parola: "done", aiuto: "The step closed cleanly.")
-        case "in_corso": Segnale(salute: .inCorso, parola: "running", aiuto: "Running now.")
-        case "ritento": Segnale(salute: .attenzione, parola: "retrying", aiuto: "It did not close, and retries on its own. There are three attempts.")
-        case "fallito": Segnale(salute: .errore, parola: "not closed", aiuto: "It did not close even on the last attempt. The run continues with the others.")
+        case "fatto": Segnale(salute: .ok, parola: L.l("fatto", "done"), aiuto: L.l("Il passo ha chiuso bene.", "The step closed cleanly."))
+        case "in_corso": Segnale(salute: .inCorso, parola: L.l("in corso", "running"), aiuto: L.l("Sta girando adesso.", "Running now."))
+        case "ritento": Segnale(salute: .attenzione, parola: L.l("riprova", "retrying"), aiuto: L.l("Non ha chiuso, e riprova da solo. I tentativi sono tre.", "It did not close, and retries on its own. There are three attempts."))
+        case "fallito": Segnale(salute: .errore, parola: L.l("non chiuso", "not closed"), aiuto: L.l("Non ha chiuso nemmeno all'ultimo tentativo. Il run va avanti con gli altri.", "It did not close even on the last attempt. The run continues with the others."))
         case "saltato":
-            Segnale(salute: .neutra, simbolo: Simbolo.saltato, parola: "outside this run",
-                    aiuto: "It did not run in this run, because nothing had changed or because it is not part of it.")
-        case "interrotto": Segnale(salute: .attenzione, parola: "interrupted", aiuto: "It stopped halfway, it must be redone.")
-        default: Segnale(salute: .neutra, simbolo: Simbolo.mai, parola: "to do", aiuto: "It has not started yet.")
+            Segnale(salute: .neutra, simbolo: Simbolo.saltato, parola: L.l("fuori da questo run", "outside this run"),
+                    aiuto: L.l("In questo run non è girato, perché non era cambiato niente o perché non ne fa parte.", "It did not run in this run, because nothing had changed or because it is not part of it."))
+        case "interrotto": Segnale(salute: .attenzione, parola: L.l("interrotto", "interrupted"), aiuto: L.l("Si è fermato a metà, va rifatto.", "It stopped halfway, it must be redone."))
+        default: Segnale(salute: .neutra, simbolo: Simbolo.mai, parola: L.l("da fare", "to do"), aiuto: L.l("Deve ancora partire.", "It has not started yet."))
         }
     }
 }
@@ -216,8 +220,13 @@ struct Distintivo: View {
         .accessibilityElement(children: .combine)
     }
 
-    static let aPagamento = Distintivo(testo: "paid", simbolo: Simbolo.aPagamento, tinta: .purple)
-    static let aMano = Distintivo(testo: "manual", simbolo: Simbolo.manuale)
+
+    static var aPagamento: Distintivo {
+        ModoSpesa.corrente == .chiave
+            ? Distintivo(testo: L.l("a pagamento", "paid"), simbolo: Simbolo.aPagamento, tinta: .purple)
+            : Distintivo(testo: L.l("coi modelli", "with models"), simbolo: Simbolo.aPagamento, tinta: .purple)
+    }
+    static var aMano: Distintivo { Distintivo(testo: L.l("a mano", "manual"), simbolo: Simbolo.manuale) }
 }
 
 
@@ -225,7 +234,7 @@ struct Etichetta: View {
     let testo: String
 
 
-    static let aiuto = "The technical name of the phase. L0 is the download, L1 the reading, L2 the merge and the knowledge, L3 the texts, the graph and the indices, RQ the relationships."
+    static var aiuto: String { L.l("Il nome tecnico della fase. L0 è lo scarico, L1 la lettura, L2 l'unione e la conoscenza, L3 i testi, il grafo e gli indici, RQ le relazioni.", "The technical name of the phase. L0 is the download, L1 the reading, L2 the merge and the knowledge, L3 the texts, the graph and the indices, RQ the relationships.") }
 
     var body: some View {
         Text(testo)
@@ -277,6 +286,11 @@ enum Testo {
     static let verdetto = Font.title2.weight(.semibold)
 
     static let titoloSezione = Font.title3.weight(.semibold)
+
+
+
+
+    static let titoloScheda = Font.system(size: 22, weight: .semibold)
 
     static let titoloGruppo = Font.headline
     static let corpo = Font.body
@@ -366,6 +380,8 @@ enum Simbolo {
         case "pallino": nonGira
         case "attenzione": attenzione
         case "in_corso": inCorso
+
+        case "pausa": "pause.circle.fill"
         default: nil
         }
     }
@@ -385,7 +401,10 @@ enum Simbolo {
     static let chiusa = "archivebox"
     static let daCostruire = "hammer"
     static let manuale = "hand.point.up.left"
-    static let aPagamento = "creditcard"
+
+
+
+    static var aPagamento: String { ModoSpesa.corrente == .chiave ? "creditcard" : "text.magnifyingglass" }
     static let terminale = "apple.terminal"
     static let fullRun = "play.fill"
 

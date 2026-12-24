@@ -1,0 +1,11 @@
+{
+  "_ABBREVIATION_MAP_FALLBACK": {
+    "AAA": "Azienda Alfa Uno",
+    "BBBB": "Azienda Beta Due"
+  },
+  "GRUPPO_FALLBACK": [
+    "acme",
+    "acme digital",
+    "beta studio"
+  ]
+}

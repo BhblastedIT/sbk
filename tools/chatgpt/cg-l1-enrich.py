@@ -20,7 +20,9 @@ import pandas as pd
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
-from sbk_config import CHATGPT_DIR, DATA_ROOT, OWN_ORG_DISPLAY_NAMES, safe_write_parquet, user_cfg
+import dati_propri  # noqa: E402
+
+from sbk_config import CHATGPT_DIR, DATA_ROOT, safe_write_parquet
 
 
 
@@ -43,6 +45,7 @@ CATEGORY_RULES: dict[str, list[str]] = {
         r"\bpitch\b",
         r"\bdeck\b",
         r"\bfundraising\b",
+        *dati_propri.carica("cg-l1-enrich", "CATEGORIE_IN_PIU", {}).get("FUNDRAISING", []),
         r"\bSAFE\b",
         r"\bbridge\b",
         r"\bterm\s*sheet\b",
@@ -54,7 +57,10 @@ CATEGORY_RULES: dict[str, list[str]] = {
         r"\bdilution\b",
     ],
     "LEGAL": [
-        r"\blegal\b",
+
+
+
+        *dati_propri.carica("cg-l1-enrich", "CATEGORIE_IN_PIU", {}).get("LEGAL", []),
         r"\blawsuit\b",
         r"\bclaim[s]?\b",
         r"\blegal\b",
@@ -85,6 +91,7 @@ CATEGORY_RULES: dict[str, list[str]] = {
     ],
     "PRODUCT": [
         r"\bplatform\b",
+        *dati_propri.carica("cg-l1-enrich", "CATEGORIE_IN_PIU", {}).get("PRODUCT", []),
         r"\bAPI\b",
         r"\bfeature[s]?\b",
         r"\bUI\b",
@@ -105,6 +112,7 @@ CATEGORY_RULES: dict[str, list[str]] = {
         r"\bstrateg",
         r"\bcompetitor\b",
         r"\bmarket\s*analysis\b",
+        *dati_propri.carica("cg-l1-enrich", "CATEGORIE_IN_PIU", {}).get("STRATEGY", []),
         r"\bportfolio\b",
         r"\bexit\b",
     ],
@@ -147,25 +155,7 @@ def _compile_rules():
 
 
 
-def _entity_pattern(name: str) -> tuple[str, str]:
-    """Whole-word, any-case pattern for a name; spaces match any run of spaces."""
-    words = [re.escape(w) for w in name.split()]
-    return (r"\b" + r"\s*".join(words) + r"\b", name)
-
-
-# Names tagged in your conversations: your own organisations ("organisations" in
-# sbk.config.json) plus "chatgpt.people" and "chatgpt.companies". Empty by default.
-ENTITY_PATTERNS: list[tuple[str, str]] = [
-    _entity_pattern(n)
-    for n in dict.fromkeys(
-        [
-            *OWN_ORG_DISPLAY_NAMES,
-            *(str(c).strip() for c in (user_cfg("chatgpt.companies", []) or [])),
-            *(str(p).strip() for p in (user_cfg("chatgpt.people", []) or [])),
-        ]
-    )
-    if n
-]
+ENTITY_PATTERNS = [tuple(x) for x in dati_propri.carica("cg-l1-enrich", "ENTITY_PATTERNS", [])]
 
 _COMPILED_ENTITIES: list[tuple[re.Pattern, str]] = []
 

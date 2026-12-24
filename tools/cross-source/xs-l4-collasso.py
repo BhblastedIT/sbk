@@ -22,6 +22,7 @@ if str(_QUI) not in sys.path:
 if str(_QUI.parent) not in sys.path:
     sys.path.insert(0, str(_QUI.parent))
 
+import dati_propri  # noqa: E402
 from freno_massa import TroppoDiMassa, verifica_quota  # noqa: E402
 from knowledge_schema import (  # noqa: E402
     FactObservation,
@@ -37,13 +38,7 @@ TIPI_ENTITA = ("person", "organization", "org", "deal", "commitment")
 
 
 MEGA_ORG_PLACEHOLDER_IDS: frozenset[str] = frozenset(
-    {
-        "person_00000000",
-        "person_00000000",
-        "person_00000000",
-        "person_00000000",
-        "person_00000000",
-    }
+    dati_propri.carica("xs-l4-collasso", "MEGA_ORG_PLACEHOLDER_IDS", [])
 )
 
 

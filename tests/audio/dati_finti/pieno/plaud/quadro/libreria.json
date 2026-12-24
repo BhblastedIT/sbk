@@ -1,0 +1,45 @@
+{
+ "scritto": "2026-11-29T14:38:53",
+ "modello": "pyannote/wespeaker-voxceleb-resnet34-LM",
+ "versione": 1,
+ "persone_in_libreria": 2,
+ "impronte_in_libreria": 3,
+ "impronte_dalle_letture": 0,
+ "letture_in_libreria": "spente",
+ "persone": {
+  "persona uno": [
+   {
+    "file_id": "a1000000000000000000000000000001",
+    "voci": [
+     "Speaker 2"
+    ],
+    "da": "conferma del titolare"
+   }
+  ],
+  "persona due": [
+   {
+    "file_id": "a1000000000000000000000000000004",
+    "voci": [
+     "Speaker 2"
+    ],
+    "da": "etichetta su Plaud"
+   },
+   {
+    "file_id": "a1000000000000000000000000000002",
+    "voci": [
+     "Speaker 2"
+    ],
+    "da": "etichetta su Plaud"
+   }
+  ]
+ },
+ "dalle_letture": {},
+ "fuori": [
+  {
+   "nome": "persona tre",
+   "perche": "somiglia a troppe persone, messa da parte",
+   "impronte_tolte": 2,
+   "impronte_rimaste": 0
+  }
+ ]
+}

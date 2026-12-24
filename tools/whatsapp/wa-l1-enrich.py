@@ -15,7 +15,7 @@ Output: <data root>/whatsapp/processed/
   gruppi.parquet                  groups, with the "noise" verdict (big groups you never write in)
   _whatsapp_summary.json          totals
 
-You are recognised through "owner" and "own_names" in sbk.config.json. Optional, in the same file:
+Optional, in sbk.config.json (read when your own data does not set them):
   whatsapp.name_overrides         {"<name as in the export>": "<real name>"}
   whatsapp.group_name_exclusions  ["<group name>", ...] names that are groups, never people
 
@@ -59,11 +59,10 @@ import pandas as pd
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
+import dati_propri  # noqa: E402
 from text_utils import normalize_name  # noqa: E402
 
 from sbk_config import (  # noqa: E402
-    OWN_NAMES_NORMALIZED,
-    OWNER_NAME,
     WHATSAPP_CHATS_DIR,
     WHATSAPP_DIR,
     safe_write_parquet,
@@ -73,26 +72,48 @@ from sbk_config import (  # noqa: E402
 CHATS_DIR = WHATSAPP_CHATS_DIR
 PROCESSED_DIR = WHATSAPP_DIR
 
+
+
+
+
+
+CHIAVI_USCITE = {
+    "gruppi.parquet": ["chiave"],
+    "contacts-whatsapp.parquet": ["name"],
+    "interactions-whatsapp.parquet": ["chat_name", "timestamp", "from_name", "to_name"],
+    "chats-activity.parquet": ["source_file"],
+    "chat-texts.parquet": ["chat_name", "date_start"],
+}
+
 log = logging.getLogger("whatsapp-enrich")
 
 
 
-# You, as sbk.config.json says: "owner" plus every spelling in "own_names". The imports already
-# write your messages under "owner"; the other spellings are caught here too.
-OWNER_CANONICAL = OWNER_NAME
-OWNER_NAMES = {normalize_name(n) for n in OWN_NAMES_NORMALIZED} | {normalize_name(OWNER_NAME)}
+
+OWNER_NAMES = set(dati_propri.carica("wa-l1-enrich", "OWNER_NAMES", []))
+
+OWNER_CANONICAL = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
 
 
-# Group names that the export shows as a sender (never a person): sbk.config.json
-# "whatsapp.group_name_exclusions". Empty = none.
-_GROUP_NAME_EXCLUSIONS_RAW: list[str] = [
+
+
+
+
+# Group names that the export shows as a sender (never a person): your own data first, then
+# sbk.config.json "whatsapp.group_name_exclusions". Empty = none.
+_GROUP_NAME_EXCLUSIONS_RAW = dati_propri.carica("wa-l1-enrich", "_GROUP_NAME_EXCLUSIONS_RAW", []) or [
     str(n) for n in (user_cfg("whatsapp.group_name_exclusions", []) or []) if str(n).strip()
 ]
 
 
-# A name as the export writes it -> the person's real name: sbk.config.json
+
+
+
+# A name as the export writes it -> the person's real name: your own data first, then sbk.config.json
 # "whatsapp.name_overrides", e.g. {"Mom": "Maria Rossi"}. Empty = none.
-_NAME_OVERRIDES_RAW: dict[str, str] = {
+_NAME_OVERRIDES_RAW: dict[str, str] = dati_propri.carica("wa-l1-enrich", "_NAME_OVERRIDES_RAW", {}) or {
     str(k): str(v) for k, v in (user_cfg("whatsapp.name_overrides", {}) or {}).items() if str(v).strip()
 }
 
@@ -176,8 +197,9 @@ def _is_group_name(name: str) -> bool:
 
 
 def is_owner(name: str) -> bool:
-    """True when `name` is you (sbk.config.json "owner" / "own_names")."""
-    return normalize_name(name) in OWNER_NAMES
+    ""
+    n = normalize_name(name)
+    return n in OWNER_NAMES
 
 
 def is_own_name(name: str) -> bool:
@@ -749,10 +771,10 @@ def build_contacts(chats: list[dict]) -> pd.DataFrame:
 
     df.sort_values("messages_sent", ascending=False, inplace=True)
 
-    owner_rows = df[df["name"] == OWNER_CANONICAL]
+    righe_titolare = df[df["name"] == OWNER_CANONICAL]
     others = df[df["name"] != OWNER_CANONICAL]
     log.info(
-        f"Contacts: {len(df)} total, you sent {owner_rows['messages_sent'].sum() if len(owner_rows) else 0} msgs"
+        f"Contacts: {len(df)} total, {_NOME_TITOLARE} sent {righe_titolare['messages_sent'].sum() if len(righe_titolare) else 0} msgs"
     )
     log.info(f"  Top 5 by sent: {', '.join(others.head(5)['name'].tolist())}")
     return df
@@ -774,6 +796,18 @@ _INTERACTION_COLUMNS = [
 
 
 INTERACTION_EGO_STATS: dict[str, int] = {}
+
+
+
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "wa-l1-enrich", "NOME_DI_BATTESIMO", "titolare", facoltativa=True
+)
+SEZIONE_TITOLARE = dati_propri.carica("wa-l1-enrich", "SEZIONE_TITOLARE", "owner", facoltativa=True)
+CHIAVE_CONTATTI_NON_TITOLARE = dati_propri.carica(
+    "wa-l1-enrich", "CHIAVE_CONTATTI_NON_TITOLARE", "contacts_non_owner", facoltativa=True
+)
 
 
 def build_interactions(chats: list[dict]) -> pd.DataFrame:
@@ -938,7 +972,7 @@ def build_interactions(chats: list[dict]) -> pd.DataFrame:
     if chat_senza_ego:
         log.warning(
             "  I-WA: %d chats don't contain the ego among the participants. If the number "
-            "grows, a spelling of your name is missing from own_names in sbk.config.json.",
+            f"grows, OWN_NAMES_NORMALIZED does not cover an alias of {_NOME_DI_BATTESIMO}.",
             chat_senza_ego,
         )
     return df
@@ -1143,9 +1177,9 @@ def build_summary(
     ].to_dict("records")
 
 
-    owner_rows = contacts_df[contacts_df["name"] == OWNER_CANONICAL]
-    owner_sent = int(owner_rows["messages_sent"].sum()) if len(owner_rows) else 0
-    owner_chars = int(owner_rows["chars_sent"].sum()) if len(owner_rows) else 0
+    righe_titolare = contacts_df[contacts_df["name"] == OWNER_CANONICAL]
+    owner_sent = int(righe_titolare["messages_sent"].sum()) if len(righe_titolare) else 0
+    owner_chars = int(righe_titolare["chars_sent"].sum()) if len(righe_titolare) else 0
 
 
     groups = [c for c in chats if c["is_group"]]
@@ -1160,17 +1194,19 @@ def build_summary(
             "chats_group": len(groups),
             "messages": total_msgs,
             "unique_participants": len(all_participants),
-            "contacts_not_you": len(others),
+            CHIAVE_CONTATTI_NON_TITOLARE: len(others),
             "interaction_edges": len(interactions_df),
         },
         "date_range": {
             "min": min(all_dates).isoformat() if all_dates else "",
             "max": max(all_dates).isoformat() if all_dates else "",
         },
-        "owner": {
+        SEZIONE_TITOLARE: {
             "messages_sent": owner_sent,
             "chars_sent": owner_chars,
-            "chats_participated": int(owner_rows["chat_count"].sum()) if len(owner_rows) else 0,
+            "chats_participated": int(righe_titolare["chat_count"].sum())
+            if len(righe_titolare)
+            else 0,
         },
         "top_contacts": top_contacts,
         "top_chats_by_messages": (
@@ -1267,7 +1303,7 @@ def main():
     gruppi_df = build_gruppi(chats)
     if not args.dry_run:
         out = PROCESSED_DIR / "gruppi.parquet"
-        safe_write_parquet(gruppi_df, out, index=False)
+        safe_write_parquet(gruppi_df, out, index=False, chiave=CHIAVI_USCITE[out.name])
         log.info(f"  Saved -> {out}")
     tutte = chats
     chats = [c for c in chats if c.get("tipo_gruppo") != "rumore"]
@@ -1276,7 +1312,7 @@ def main():
     contacts_df = build_contacts(chats)
     if not args.dry_run:
         out = PROCESSED_DIR / "contacts-whatsapp.parquet"
-        safe_write_parquet(contacts_df, out, index=False)
+        safe_write_parquet(contacts_df, out, index=False, chiave=CHIAVI_USCITE[out.name])
         log.info(f"  Saved -> {out}")
 
 
@@ -1284,21 +1320,21 @@ def main():
     verifica_invariante_iwa(interactions_df)
     if not args.dry_run:
         out = PROCESSED_DIR / "interactions-whatsapp.parquet"
-        safe_write_parquet(interactions_df, out, index=False)
+        safe_write_parquet(interactions_df, out, index=False, chiave=CHIAVI_USCITE[out.name])
         log.info(f"  Saved -> {out}")
 
 
     activity_df = build_chats_activity(chats)
     if not args.dry_run:
         out = PROCESSED_DIR / "chats-activity.parquet"
-        safe_write_parquet(activity_df, out, index=False)
+        safe_write_parquet(activity_df, out, index=False, chiave=CHIAVI_USCITE[out.name])
         log.info(f"  Saved -> {out}")
 
 
     chat_texts_df = build_chat_texts(chats)
     if not args.dry_run:
         out = PROCESSED_DIR / "chat-texts.parquet"
-        safe_write_parquet(chat_texts_df, out, index=False)
+        safe_write_parquet(chat_texts_df, out, index=False, chiave=CHIAVI_USCITE[out.name])
         log.info(f"  Saved -> {out}")
 
 

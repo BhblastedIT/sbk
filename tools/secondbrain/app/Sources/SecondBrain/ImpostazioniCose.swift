@@ -8,6 +8,7 @@ import SwiftUI
 struct PannelloImpostazioniCose: View {
     @Environment(Store.self) private var store
     @Environment(\.undoManager) private var undo
+    @Environment(\.nellaCornice) private var nellaCornice
     @State private var sezione = Store.sezioneImpostazioni
 
     static let sezioni = ["stati", "aree", "veloci", "urgenti", "settimana"]
@@ -17,19 +18,18 @@ struct PannelloImpostazioniCose: View {
     var body: some View {
         Group {
             if let c = store.cose, c.stati != nil {
-                HStack(spacing: 0) {
-                    List(selection: Binding(get: { sezione }, set: { if let s = $0 { sezione = s } })) {
-                        ForEach(Self.sezioni, id: \.self) { s in
-                            Label(c.t("impostazioni_\(s)"), systemImage: Self.simboli[s] ?? "circle").tag(s)
-                        }
-                    }
-                    .listStyle(.sidebar)
-                    .frame(width: 170)
-                    Divider()
+
+
+                VStack(alignment: .leading, spacing: 0) {
+                    PilloleImpostazioni(
+                        voci: Self.sezioni.map { VocePillola(id: $0, nome: c.t("impostazioni_\($0)"), simbolo: Self.simboli[$0] ?? "circle") },
+                        scelta: $sezione)
+                    .padding(.horizontal, 20)
+                    .padding(.top, nellaCornice ? 0 : 20)
+                    .padding(.bottom, 4)
                     VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
-                            Text(c.t("impostazioni_\(sezione)")).font(Testo.titoloSezione)
                             Text(c.t("aiuto_impostazioni_\(sezione)")).font(.system(size: 12)).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             switch sezione {
@@ -40,7 +40,7 @@ struct PannelloImpostazioniCose: View {
                             default: SezioneStati(cose: c, store: store, fai: fai)
                             }
                         }
-                        .padding(20)
+                        .padding(.horizontal, 20).padding(.bottom, 20).padding(.top, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
@@ -63,11 +63,14 @@ struct PannelloImpostazioniCose: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 640, minHeight: 460)
+        .frame(minWidth: nellaCornice ? nil : 640, minHeight: nellaCornice ? nil : 460)
         .task { if store.cose == nil { await store.caricaCose() } }
         .onReceive(NotificationCenter.default.publisher(for: .apriImpostazioniAttivita)) { n in
             if let s = n.object as? String { sezione = s }
         }
+
+
+        .onChange(of: sezione) { Store.sezioneImpostazioni = sezione }
     }
 
 
@@ -79,15 +82,23 @@ struct PannelloImpostazioniCose: View {
 
 
 
+
+
+
 struct AperturaImpostazioni: View {
     @Environment(\.openSettings) private var apri
+    @Environment(Store.self) private var store
     static var provaImpostazioni = false
     static var aperture = 0
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
-            .onReceive(NotificationCenter.default.publisher(for: .apriImpostazioniAttivita)) { _ in
-                if Self.provaImpostazioni { Self.aperture += 1 } else { apri() }
-            }
+            .onReceive(NotificationCenter.default.publisher(for: .apriImpostazioniAttivita)) { _ in apriOra() }
+            .onAppear { if store.impostazioniDaAprire { apriOra() } }
+    }
+
+    private func apriOra() {
+        store.impostazioniDaAprire = false
+        if Self.provaImpostazioni { Self.aperture += 1 } else { apri() }
     }
 }
 

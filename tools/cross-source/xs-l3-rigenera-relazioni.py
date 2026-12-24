@@ -56,6 +56,49 @@ def date_per_sorgente(mod, sorgente: str) -> dict[str, str]:
     return fuori
 
 
+
+
+SEPARATORE_TAGLIO = "__tagliato-"
+
+
+def risposte_da_leggere(cartella: Path, ammessi: set[str] | None = None) -> list[tuple[Path, str]]:
+    ""
+
+
+
+
+
+
+
+
+
+    intere: dict[str, Path] = {}
+    tagliate: dict[str, Path] = {}
+    for f in sorted(cartella.glob("*.json")):
+        if "_chunk_" in f.stem:
+            continue
+        if ammessi is not None and f.stem not in ammessi:
+            continue
+        sid, sep, _impronta = f.stem.partition(SEPARATORE_TAGLIO)
+        if not sep:
+            intere[sid] = f
+        elif sid not in tagliate or f.stat().st_mtime > tagliate[sid].stat().st_mtime:
+            tagliate[sid] = f
+    scelte = {**intere, **tagliate}
+    return [(scelte[sid], sid) for sid in sorted(scelte)]
+
+
+def documenti_della_zona(mod, sorgente: str) -> dict[str, dict] | None:
+    ""
+
+
+    from xs_l3_common import _FONTE_DELLA_ZONA
+
+    if sorgente not in _FONTE_DELLA_ZONA or not hasattr(mod, "documenti_della_fonte"):
+        return None
+    return {mod._nome(d): d for d in mod.documenti_della_fonte(sorgente)}
+
+
 def rigenera(solo: str = "", scrivi: bool = False, unisci: bool = True) -> dict:
     import pandas as pd
 
@@ -76,24 +119,48 @@ def rigenera(solo: str = "", scrivi: bool = False, unisci: bool = True) -> dict:
         file_cache = sorted(cartella.glob("*.json"))
         if not file_cache:
             continue
-        date = date_per_sorgente(mod, sorgente)
+
+
+        zona = documenti_della_zona(mod, sorgente)
+        if zona is None:
+            date = date_per_sorgente(mod, sorgente)
+        else:
+            date = {str(d["source_id"]): str(d.get("date") or "") for d in zona.values()}
         log.info(
             "%-14s %6s cached responses · %s dates recovered",
             sorgente,
             f"{len(file_cache):,}",
             f"{len(date):,}",
         )
-        for f in file_cache:
 
 
-            if "_chunk_" in f.stem:
-                continue
+        da_leggere = risposte_da_leggere(cartella, set(zona) if zona is not None else None)
+        if zona is not None:
+            senza_zona = risposte_da_leggere(cartella)
+            fuori_zona = len({sid for _f, sid in senza_zona} - {sid for _f, sid in da_leggere})
+            if fuori_zona:
+                conta["documents outside the zone (wrong, useless, covered)"] += fuori_zona
+        letti = {f for f, _sid in da_leggere}
+        saltate = sum(
+            1
+            for f in file_cache
+            if "_chunk_" not in f.stem
+            and SEPARATORE_TAGLIO not in f.stem
+            and f not in letti
+            and (
+                zona is None
+                or f.stem in zona
+                or any(n.startswith(f.stem + SEPARATORE_TAGLIO) for n in zona)
+            )
+        )
+        if saltate:
+            conta["answers on the full text skipped because of the cut"] += saltate
+        for f, source_id in da_leggere:
             try:
                 parsed = json.loads(f.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 conta["unreadable responses"] += 1
                 continue
-            source_id = f.stem
             data = date.get(source_id, "")
             if not data:
                 senza_data += 1

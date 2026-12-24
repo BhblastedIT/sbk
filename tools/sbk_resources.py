@@ -53,18 +53,19 @@ MARGIN_SLOPE = 0.25
 
 
 
+
+
+RAM_TARATURA_MARGINE_BYTES = 48 * 1024**3
+
+
+
+
+
 STEP_INVARIANT = 0.10
 
 
 
 
-
-SEG_OK = 0.50
-SEG_ADMIT_MAX = 0.65
-SEG_WARN = 0.70
-SEG_YIELD = 0.80
-SEG_CRITICAL = 0.90
-SEG_PANIC = 1.00
 
 
 CPU_HEADROOM_FRACTION = 0.30
@@ -87,6 +88,50 @@ def _sysctl(name: str) -> int | None:
     except (subprocess.SubprocessError, ValueError, OSError):
         pass
     return None
+
+
+
+
+
+
+MARGINE_AMMISSIONE_BYTES = int(0.35 * 94.4 * 1024**3)
+
+
+SEG_ADMIT_MIN = 0.65
+SEG_ADMIT_TETTO_OWNER = 0.75
+
+
+def _scala_compressore(pool_bytes: int | None) -> dict[str, float]:
+    ""
+
+
+
+
+
+    critica, muro = 0.90, 1.00
+    if not pool_bytes or pool_bytes <= 0:
+        ammissione = SEG_ADMIT_MIN
+    else:
+        ammissione = 1.0 - MARGINE_AMMISSIONE_BYTES / pool_bytes
+        ammissione = min(SEG_ADMIT_TETTO_OWNER, max(SEG_ADMIT_MIN, ammissione))
+    d = ammissione - SEG_ADMIT_MIN
+    return {
+        "ok": round(0.50 + d, 4),
+        "ammissione": round(ammissione, 4),
+        "avviso": round(min(0.70 + d, critica - 0.10), 4),
+        "cedi": round(min(0.80 + d, critica - 0.05), 4),
+        "critica": critica,
+        "muro": muro,
+    }
+
+
+_SCALA = _scala_compressore(_sysctl("vm.compressor_pool_size"))
+SEG_OK = _SCALA["ok"]
+SEG_ADMIT_MAX = _SCALA["ammissione"]
+SEG_WARN = _SCALA["avviso"]
+SEG_YIELD = _SCALA["cedi"]
+SEG_CRITICAL = _SCALA["critica"]
+SEG_PANIC = _SCALA["muro"]
 
 
 def total_ram_bytes() -> int:
@@ -156,7 +201,9 @@ class Pressure:
     def __str__(self) -> str:
         return (
             f"segments {self.seg_ratio * 100:.0f}% [{self.level}] · "
-            f"free {self.free_bytes / 1024**3:.1f} GB · "
+
+
+            f"riusabili {self.available_bytes / 1024**3:.1f} GB · "
             f"compressed {self.compressed_bytes / 1024**3:.1f} GB"
         )
 
@@ -228,18 +275,14 @@ def self_footprint() -> int | None:
     return phys_footprint(os.getpid())
 
 
-def descendants(pid: int) -> list[int]:
+def _mappa_figli() -> dict[int, list[int]]:
     ""
-
-
-
-
     try:
         out = subprocess.run(
             ["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, timeout=10
         )
     except (subprocess.SubprocessError, OSError):
-        return []
+        return {}
     children: dict[int, list[int]] = {}
     for line in out.stdout.splitlines():
         parts = line.split()
@@ -250,6 +293,18 @@ def descendants(pid: int) -> list[int]:
         except ValueError:
             continue
         children.setdefault(p, []).append(c)
+    return children
+
+
+def descendants(pid: int, figli: dict[int, list[int]] | None = None) -> list[int]:
+    ""
+
+
+
+
+
+
+    children = figli if figli is not None else _mappa_figli()
     seen: list[int] = []
     stack = list(children.get(pid, []))
     while stack:
@@ -261,10 +316,10 @@ def descendants(pid: int) -> list[int]:
     return seen
 
 
-def tree_footprint(pid: int) -> int:
+def tree_footprint(pid: int, figli: dict[int, list[int]] | None = None) -> int:
     ""
     total = phys_footprint(pid) or 0
-    for child in descendants(pid):
+    for child in descendants(pid, figli):
         total += phys_footprint(child) or 0
     return total
 
@@ -325,6 +380,16 @@ def machine_footprint() -> tuple[int, dict[int, int]]:
     return total, per_pid
 
 
+
+
+SOLA_LETTURA = False
+
+
+def _pulisci_lease(f: Path) -> None:
+    if not SOLA_LETTURA:
+        f.unlink(missing_ok=True)
+
+
 def _read_leases() -> list[dict]:
     ""
 
@@ -336,21 +401,62 @@ def _read_leases() -> list[dict]:
         try:
             d = json.loads(f.read_text())
         except (ValueError, OSError):
-            f.unlink(missing_ok=True)
+            _pulisci_lease(f)
             continue
         pid = d.get("pid")
         if not isinstance(pid, int):
-            f.unlink(missing_ok=True)
+            _pulisci_lease(f)
             continue
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
-            f.unlink(missing_ok=True)
+            _pulisci_lease(f)
             continue
         except PermissionError:
             pass
         out.append(d)
     return out
+
+
+def antenati(salti: int = 4) -> list[int]:
+    ""
+
+
+    out, pid = [], os.getppid()
+    for _ in range(salti):
+        if pid <= 1 or pid in out:
+            break
+        out.append(pid)
+        try:
+            r = subprocess.run(
+                ["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True
+            )
+            pid = int(r.stdout.strip() or 0)
+        except (OSError, ValueError):
+            break
+    return out
+
+
+def posto_del_padre(pids: list[int] | None = None) -> float:
+    ""
+
+
+
+
+    try:
+        miei = set(antenati() if pids is None else pids)
+        return max(
+            (
+                float(x.get("grant_frac") or 0.0)
+                for x in _read_leases()
+                if x.get("pid") in miei
+                and x.get("state") == "active"
+                and x.get("class") == "pipeline"
+            ),
+            default=0.0,
+        )
+    except Exception:  # noqa: BLE001
+        return 0.0
 
 
 @dataclass(frozen=True)
@@ -382,9 +488,16 @@ class Shared:
         )
 
 
-def margin_for(seg: float) -> float:
+def margin_for(seg: float, ram_bytes: int | None = None) -> float:
     ""
-    return min(0.60, MARGIN_BASE + MARGIN_SLOPE * max(0.0, seg))
+
+
+
+    quota = min(0.60, MARGIN_BASE + MARGIN_SLOPE * max(0.0, seg))
+    ram = ram_bytes or total_ram_bytes()
+    if ram > RAM_TARATURA_MARGINE_BYTES:
+        quota *= RAM_TARATURA_MARGINE_BYTES / ram
+    return quota
 
 
 @dataclass(frozen=True)
@@ -422,6 +535,36 @@ def _etime_seconds(e: str) -> int:
     return days * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
 
 
+
+_CLAUDE_NON_SESSIONI = frozenset(
+    {
+        "auth",
+        "mcp",
+        "doctor",
+        "update",
+        "install",
+        "setup-token",
+        "--version",
+        "-v",
+        "--chrome-native-host",
+    }
+)
+
+
+def is_claude_session(cmd: str) -> bool:
+    ""
+
+
+
+
+    parti = cmd.split()
+    if not parti or (
+        os.path.basename(parti[0]) != "claude" and "/.local/share/claude/versions/" not in parti[0]
+    ):
+        return False
+    return not (len(parti) > 1 and parti[1] in _CLAUDE_NON_SESSIONI)
+
+
 def sessions() -> Sessions:
     ""
 
@@ -430,27 +573,41 @@ def sessions() -> Sessions:
 
 
 
+
     try:
         out = subprocess.run(
-            ["ps", "-axo", "pid=,etime=,command="], capture_output=True, text=True, timeout=15
+            ["ps", "-axo", "pid=,ppid=,etime=,command="],
+            capture_output=True,
+            text=True,
+            timeout=15,
         )
     except (subprocess.SubprocessError, OSError):
         return Sessions(0, 0, 0, 0)
+    righe = []
+    for line in out.stdout.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 4 or not is_claude_session(parts[3]):
+            continue
+        try:
+            righe.append((int(parts[0]), int(parts[1]), parts[2]))
+        except ValueError:
+            continue
+    pids = {pid for pid, _, _ in righe}
+    figli: dict[int, list[int]] = {}
+    for line in out.stdout.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) >= 2:
+            try:
+                figli.setdefault(int(parts[1]), []).append(int(parts[0]))
+            except ValueError:
+                continue
     total = 0
     n = 0
     recent = 0
-    for line in out.stdout.splitlines():
-        parts = line.split(None, 2)
-        if len(parts) < 3:
+    for pid, ppid, etime in righe:
+        if ppid in pids:
             continue
-        pid_s, etime, cmd = parts
-        if "/.local/bin/claude" not in cmd:
-            continue
-        try:
-            pid = int(pid_s)
-        except ValueError:
-            continue
-        fp = tree_footprint(pid)
+        fp = tree_footprint(pid, figli)
         if fp <= 0:
             continue
         total += fp
@@ -472,6 +629,8 @@ DEMAND_WINDOW_S = 1800.0
 def _record_demand(total_bytes: int, count: int) -> None:
     ""
 
+    if SOLA_LETTURA:
+        return
     try:
         DEMAND_HISTORY.parent.mkdir(parents=True, exist_ok=True)
         now = time.time()
@@ -984,6 +1143,7 @@ def configure_duckdb(con, *, b: Budget | None = None) -> dict[str, str]:
         try:
             con.execute(f"SET {k}='{v}'" if not v.isdigit() else f"SET {k}={v}")
             applied[k] = v
+
         except Exception:  # noqa: BLE001 — unsupported setting: continue
             continue
     return applied
@@ -1017,69 +1177,177 @@ def wait_for_headroom(
 
 
 if __name__ == "__main__":
-    import argparse
+    import sys
 
-    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+
+
+    if str(Path(__file__).resolve().parent / "secondbrain") not in sys.path:
+        sys.path.append(str(Path(__file__).resolve().parent / "secondbrain"))
+    from sb_lingua import F
+
+    if len(sys.argv) >= 2 and sys.argv[1] == "scala":
+
+
+        nome = sys.argv[2] if len(sys.argv) >= 3 else ""
+        if nome not in _SCALA:
+            print(
+                F(
+                    f"uso: sbk_resources.py scala <{'|'.join(_SCALA)}>",
+                    f"usage: sbk_resources.py scala <{'|'.join(_SCALA)}>",
+                ),
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        print(int(round(_SCALA[nome] * 100)))
+        sys.exit(0)
+
     st = shared_state()
     b = budget()
     p = b.pressure
     R = st.total_ram
-    print("── SBK · dynamic shared resource budget ──")
-    print(f"  Total RAM          : {R / 1024**3:.0f} GB · {cpu_count()} cores")
     print(
-        f"  pressure (segments): {st.seg * 100:.1f}%  [{level_for(st.seg)}]"
-        f"   {p.seg_total:,}/{p.seg_limit:,}"
+        F(
+            "── SBK · budget risorse dinamico e condiviso ──",
+            "── SBK · dynamic shared resource budget ──",
+        )
+    )
+    print(
+        F(
+            f"  RAM totale         : {R / 1024**3:.0f} GB · {cpu_count()} core",
+            f"  total RAM          : {R / 1024**3:.0f} GB · {cpu_count()} cores",
+        )
+    )
+    print(
+        F(
+            f"  pressione (segments): {st.seg * 100:.1f}%  [{level_for(st.seg)}]"
+            f"   {p.seg_total:,}/{p.seg_limit:,}",
+            f"  pressure (segments) : {st.seg * 100:.1f}%  [{level_for(st.seg)}]"
+            f"   {p.seg_total:,}/{p.seg_limit:,}",
+        )
     )
     print()
-    print("  HOW THE MACHINE IS SHARED RIGHT NOW")
+    print(F("  COME E' SPARTITA LA MACCHINA ADESSO", "  HOW THE MACHINE IS SHARED RIGHT NOW"))
     print(
-        f"    tax (sessions, Chrome, Docker, system)    : {st.tax_frac * 100:5.1f}%  "
-        f"{st.tax_frac * R / 1024**3:6.1f} GB"
+        F(
+            f"    tassa (sessioni, Chrome, Docker, sistema) : {st.tax_frac * 100:5.1f}%  "
+            f"{st.tax_frac * R / 1024**3:6.1f} GB",
+            f"    overhead (sessions, Chrome, Docker, OS)   : {st.tax_frac * 100:5.1f}%  "
+            f"{st.tax_frac * R / 1024**3:6.1f} GB",
+        )
     )
     print(
-        f"    safety margin (grows with danger)         : {st.margin_frac * 100:5.1f}%  "
-        f"{st.margin_frac * R / 1024**3:6.1f} GB"
+        F(
+            f"    margine di sicurezza (cresce col pericolo): {st.margin_frac * 100:5.1f}%  "
+            f"{st.margin_frac * R / 1024**3:6.1f} GB",
+            f"    safety margin (grows with danger)         : {st.margin_frac * 100:5.1f}%  "
+            f"{st.margin_frac * R / 1024**3:6.1f} GB",
+        )
     )
     print(
-        f"    pool distributable to jobs                : {st.pool_frac * 100:5.1f}%  "
-        f"{st.pool_bytes / 1024**3:6.1f} GB"
+        F(
+            f"    pool distribuibile ai job                 : {st.pool_frac * 100:5.1f}%  "
+            f"{st.pool_bytes / 1024**3:6.1f} GB",
+            f"    pool available to jobs                    : {st.pool_frac * 100:5.1f}%  "
+            f"{st.pool_bytes / 1024**3:6.1f} GB",
+        )
     )
-    print(f"    registered jobs (active leases)           : {st.n_leases}")
+    print(
+        F(
+            f"    job registrati (lease attivi)             : {st.n_leases}",
+            f"    registered jobs (active leases)           : {st.n_leases}",
+        )
+    )
     sx = sessions()
     print()
-    print("  INTERACTIVE SESSIONS (measured, not declared)")
     print(
-        f"    open now: {sx.count}  ·  {sx.avg_bytes / 1024**3:.2f} GB each  ·  "
-        f"{sx.total_bytes / 1024**3:.1f} GB total"
+        F(
+            "  SESSIONI INTERATTIVE (misurate, non dichiarate)",
+            "  INTERACTIVE SESSIONS (measured, not declared)",
+        )
+    )
+    print(
+        F(
+            f"    aperte ora: {sx.count}  ·  {sx.avg_bytes / 1024**3:.2f} GB l'una  ·  "
+            f"{sx.total_bytes / 1024**3:.1f} GB in tutto",
+            f"    open now: {sx.count}  ·  {sx.avg_bytes / 1024**3:.2f} GB each  ·  "
+            f"{sx.total_bytes / 1024**3:.1f} GB total",
+        )
     )
     tr = demand_trend()
-    verso = "rising" if tr > 0.5 * 1024**3 else ("falling" if tr < -0.5 * 1024**3 else "steady")
-    print(
-        f"    interactive demand: {verso}  ({tr / 1024**3:+.1f} GB/hour)"
-        "   ← this is what counts, not how many sessions there are"
+    verso = (
+        F("in crescita", "rising")
+        if tr > 0.5 * 1024**3
+        else (F("in calo", "falling") if tr < -0.5 * 1024**3 else F("ferma", "steady"))
     )
     print(
-        f"    DYNAMIC CAP for a job: {job_cap() * 100:.1f}%  "
-        f"({job_cap() * R / 1024**3:.1f} GB)  ← not a constant: it drops as you open sessions"
+        F(
+            f"    domanda interattiva: {verso}  ({tr / 1024**3:+.1f} GB/ora)"
+            "   ← conta questo, non quante sessioni sono",
+            f"    interactive demand: {verso}  ({tr / 1024**3:+.1f} GB/hour)"
+            "   ← this is what counts, not how many sessions there are",
+        )
+    )
+    print(
+        F(
+            f"    TETTO DINAMICO per un job: {job_cap() * 100:.1f}%  "
+            f"({job_cap() * R / 1024**3:.1f} GB)  ← non e' una costante: cala se apri sessioni",
+            f"    DYNAMIC CAP for a job: {job_cap() * 100:.1f}%  "
+            f"({job_cap() * R / 1024**3:.1f} GB)  ← not a constant: it drops as you open sessions",
+        )
     )
     print()
-    print(f"  → quota for this job   : {b.job_gb:.1f} GB ({100 * b.job_bytes / R:.1f}% of RAM)")
-    print(f"  → DuckDB               : {b.duckdb_memory_limit} on {b.threads} threads")
-    print(f"  → batch at 200 B/row   : {b.batch_rows(bytes_per_row=200):,} rows")
-    print(f"  → next check in        : {check_interval(st.seg):.0f} s")
+    print(
+        F(
+            f"  → quota per questo job : {b.job_gb:.1f} GB ({100 * b.job_bytes / R:.1f}% della RAM)",
+            f"  → quota for this job   : {b.job_gb:.1f} GB ({100 * b.job_bytes / R:.1f}% of RAM)",
+        )
+    )
+    print(
+        F(
+            f"  → DuckDB               : {b.duckdb_memory_limit} su {b.threads} thread",
+            f"  → DuckDB               : {b.duckdb_memory_limit} on {b.threads} threads",
+        )
+    )
+    print(
+        F(
+            f"  → batch da 200 B/riga  : {b.batch_rows(bytes_per_row=200):,} righe",
+            f"  → batch at 200 B/row   : {b.batch_rows(bytes_per_row=200):,} rows",
+        )
+    )
+    print(
+        F(
+            f"  → prossimo controllo fra: {check_interval(st.seg):.0f} s",
+            f"  → next check in        : {check_interval(st.seg):.0f} s",
+        )
+    )
     me = self_footprint()
     if me:
-        print(f"  my footprint           : {me / 1024**2:.0f} MB")
+        print(
+            F(
+                f"  footprint di me        : {me / 1024**2:.0f} MB",
+                f"  my footprint           : {me / 1024**2:.0f} MB",
+            )
+        )
     print()
-    per_sessione_gb = (me / 1024**3) if me else 1.0
-    print(f"  IF MORE SESSIONS OPEN (~{per_sessione_gb:.2f} GB each, from the current sample):")
+
+    per_sessione = sx.avg_bytes if sx.count else int(1.33 * 1024**3)
+    print(
+        F(
+            f"  SE SI APRONO ALTRE SESSIONI ({per_sessione / 1024**3:.2f} GB l'una, misurato adesso):",
+            f"  IF MORE SESSIONS ARE OPENED ({per_sessione / 1024**3:.2f} GB each, measured now):",
+        )
+    )
     avail0 = p.available_bytes / R
     for extra in (0, 5, 13, 16):
 
-        avail2 = max(0.0, avail0 - extra * per_sessione_gb * 1024**3 / R)
+        avail2 = max(0.0, avail0 - extra * per_sessione / R)
         pool2 = max(0.0, avail2 - st.margin_frac)
         q2 = min(job_cap(), pool2 / max(1, st.n_leases + 1))
         print(
-            f"    +{extra:>2} sessions → available {avail2 * 100:4.1f}% · "
-            f"pool {pool2 * 100:4.1f}% · job quota {q2 * R / 1024**3:4.1f} GB"
+            F(
+                f"    +{extra:>2} sessioni → disponibile {avail2 * 100:4.1f}% · "
+                f"pool {pool2 * 100:4.1f}% · quota job {q2 * R / 1024**3:4.1f} GB",
+                f"    +{extra:>2} sessions → available {avail2 * 100:4.1f}% · "
+                f"pool {pool2 * 100:4.1f}% · job quota {q2 * R / 1024**3:4.1f} GB",
+            )
         )

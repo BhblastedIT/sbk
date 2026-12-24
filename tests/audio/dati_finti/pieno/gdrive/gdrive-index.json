@@ -1,0 +1,45 @@
+[
+ {
+  "id": "1gemFINTO000000000000000000",
+  "name": "Riunione di avanzamento – 2026/11/20 10:00 CET – Appunti di Gemini",
+  "mimeType": "application/vnd.google-apps.document",
+  "size": "0",
+  "createdTime": "2026-11-20T09:46:00.000Z",
+  "modifiedTime": "2026-11-20T09:50:00.000Z",
+  "owners": "['utente.prova@esempio.example']",
+  "webViewLink": "https://docs.google.com/document/d/1gemFINTO000000000000000000/edit?usp=drivesdk",
+  "downloaded": true,
+  "export_format": "Google Doc",
+  "local_path": "{DATO}/gdrive/prova-account/meet-notes/Riunione di avanzamento - 2026_11_20 10_00 CET - Appunti di Gemini.md",
+  "folder_path": ""
+ },
+ {
+  "id": "1meetFINTO00000000000000000",
+  "name": "Riunione di avanzamento - 2026/11/20 10:00 CET – Recording",
+  "mimeType": "video/mp4",
+  "size": "123456789",
+  "createdTime": "2026-11-20T09:46:30.000Z",
+  "modifiedTime": "2026-11-20T09:47:00.000Z",
+  "owners": "['utente.prova@esempio.example']",
+  "webViewLink": "https://drive.google.com/file/d/1meetFINTO00000000000000000/view?usp=drivesdk",
+  "downloaded": false,
+  "export_format": null,
+  "local_path": null,
+  "skip_reason": "video: troppo grande",
+  "folder_path": "Meet Recordings"
+ },
+ {
+  "id": "1altroFINTO0000000000000000",
+  "name": "Preventivo stampa",
+  "mimeType": "application/pdf",
+  "size": "2048",
+  "createdTime": "2026-11-19T08:00:00.000Z",
+  "modifiedTime": "2026-11-19T08:00:00.000Z",
+  "owners": "['utente.prova@esempio.example']",
+  "webViewLink": "https://drive.google.com/file/d/1altroFINTO0000000000000000/view?usp=drivesdk",
+  "downloaded": false,
+  "export_format": null,
+  "local_path": null,
+  "folder_path": ""
+ }
+]

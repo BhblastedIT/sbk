@@ -1,0 +1,42 @@
+{
+  "INTERNAL_DOMAINS": [
+    "gruppo-alfa.example",
+    "gruppo-beta.example",
+    "gruppo-gamma.example",
+    "gruppo-delta.example",
+    "gruppo-epsilon.example",
+    "gruppo-zeta.example",
+    "gruppo-eta.example",
+    "alias-uno.example",
+    "alias-due.example",
+    "alias-tre.example"
+  ],
+  "NICKNAME_ALIASES": {},
+  "OWN_EMAILS": [
+    "titolare@posta-personale.example",
+    "titolare.altra@posta-personale.example",
+    "titolare@gruppo-alfa.example",
+    "titolare@gruppo-beta.example",
+    "titolare@gruppo-eta.example",
+    "titolare@impresa-uno.example",
+    "titolare@impresa-due.example",
+    "titolare@impresa-tre.example",
+    "titolare@impresa-quattro.example",
+    "titolare@impresa-cinque.example"
+  ],
+  "OWN_NAMES_NORMALIZED": [
+    "titolare esempio"
+  ],
+  "OWN_PERSON_ID": "p_00000001",
+  "STT_NAME_CORRECTIONS": {},
+  "MITTENTI_SERVIZI_IN_PIU": {
+    "servizio-finto.example": [
+      "avvisi",
+      "noreply"
+    ]
+  },
+  "DOMINI_SERVIZI_PROPRI": [
+    "negozio-finto.example",
+    "servizio-finto.example"
+  ]
+}

@@ -149,3 +149,35 @@ def test_cost_report_ignores_out_of_window(tmp_path):
     )
     rep = compute_cost_report(ledger_path=ledger, hours=24, as_of=now)
     assert rep["total_calls"] == 0
+
+
+def test_cost_report_dopo_la_rotazione_del_mattino_vede_ancora_le_24_ore(monkeypatch, tmp_path):
+    ""
+
+    import json as _json
+    from datetime import UTC as _UTC
+    from datetime import datetime as _dt
+    from datetime import timedelta as _td
+
+    import monitoring.api_ledger as led
+    import pytest as _pytest
+    from truth.cost_report import compute_cost_report
+
+    oggi0 = _dt.now(_UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    ieri23 = oggi0 - _td(hours=1)
+    if _dt.now(_UTC) - ieri23 >= _td(hours=23):
+        _pytest.skip("ora UTC troppo avanti per avere ieri alle 23 dentro le 24 ore")
+    system = tmp_path / "system"
+    system.mkdir()
+    monkeypatch.setattr(led, "SYSTEM_DIR", system)
+    monkeypatch.setattr(led, "LEDGER_FILE", system / "api-call-ledger.jsonl")
+    monkeypatch.setattr(led, "_last_rotation_date", None)
+    led.LEDGER_FILE.write_text(
+        _json.dumps(
+            {"ts": ieri23.strftime("%Y-%m-%dT%H:%M:%S"), "service": "slack", "status": "ok"}
+        )
+        + "\n"
+    )
+    led.log_api_call("slack", "chat.postMessage", "WRITE", "oggi")
+    rep = compute_cost_report(root=tmp_path, hours=24)
+    assert rep["total_calls"] == 2

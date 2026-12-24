@@ -1,0 +1,20 @@
+{
+  "EMAIL_PRINCIPALE": "titolare.otto@esempio.example",
+  "MY_EMAILS": [
+    "titolare.otto@esempio.example",
+    "titolare.nove@esempio.example",
+    "titolare.dieci@esempio.example"
+  ],
+  "REFUSO_UTENTE": "titolare-refuso",
+  "UTENTE": "sito-tre.example",
+  "CATEGORIE_DI_CASA": {
+    "report": [
+      "report",
+      "overview",
+      "statement.*fake"
+    ],
+    "archive": [
+      "box.*fake"
+    ]
+  }
+}

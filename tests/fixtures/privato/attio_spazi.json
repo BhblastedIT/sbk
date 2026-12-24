@@ -1,0 +1,20 @@
+{
+  "versione": 1,
+  "nota": "Fake test data (tests/conftest.py points SBK_PRIVATE_DIR here): the shape of the list of Attio spaces that lives in your own data (tools/attio/at_spazi.py). Invented keys and names.",
+  "spazi": [
+    {
+      "chiave": "acme",
+      "nome": "Space One",
+      "nome_a_vista": "One",
+      "cartella": "attio",
+      "variabile_ambiente": "ATTIO_API_KEY",
+      "marca": "attio"
+    },
+    {
+      "chiave": "secondo",
+      "nome": "Space Two",
+      "nome_a_vista": "Two",
+      "cartella": "attio-secondo"
+    }
+  ]
+}

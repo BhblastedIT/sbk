@@ -1,0 +1,85 @@
+{
+ "status": 0,
+ "msg": "success",
+ "data": {
+  "items": [
+   {
+    "file_transcription_status": 1,
+    "node_id": "n_00000000000000000000000000000000",
+    "parent_id": "n_11111111111111111111111111111111",
+    "file_id": "of_1a1a1a1a000000000000000000000011",
+    "name": "Riunione con note",
+    "duration_ms": 600000,
+    "created_at_show_ms": 1796999995123,
+    "updated_at_show_ms": 1797000000130,
+    "parent_folder": {
+     "folder_id": "n_11111111111111111111111111111111",
+     "name": "Recordings",
+     "system_folder_type": 1
+    },
+    "status": 1,
+    "version_ms": 1797000000123,
+    "file_task_status": 1,
+    "safe_scan": 0
+   },
+   {
+    "file_transcription_status": 1,
+    "node_id": "n_00000000000000000000000000000000",
+    "parent_id": "n_11111111111111111111111111111111",
+    "file_id": "f_2b2b2b2b000000000000000000000012",
+    "name": "Registrazione dell'app",
+    "duration_ms": 600000,
+    "created_at_show_ms": 1797099995456,
+    "updated_at_show_ms": 1797100000463,
+    "parent_folder": {
+     "folder_id": "n_11111111111111111111111111111111",
+     "name": "Recordings",
+     "system_folder_type": 1
+    },
+    "status": 1,
+    "version_ms": 1797100000456,
+    "file_task_status": 1,
+    "safe_scan": 0
+   },
+   {
+    "file_transcription_status": 1,
+    "node_id": "n_00000000000000000000000000000000",
+    "parent_id": "n_11111111111111111111111111111111",
+    "file_id": "of_3c3c3c3c000000000000000000000013",
+    "name": "Riunione senza note",
+    "duration_ms": 600000,
+    "created_at_show_ms": 1795999995789,
+    "updated_at_show_ms": 1796000000796,
+    "parent_folder": {
+     "folder_id": "n_11111111111111111111111111111111",
+     "name": "Recordings",
+     "system_folder_type": 1
+    },
+    "status": 1,
+    "version_ms": 1796000000789,
+    "file_task_status": 1,
+    "safe_scan": 0
+   },
+   {
+    "file_transcription_status": null,
+    "node_id": "n_00000000000000000000000000000000",
+    "parent_id": "n_11111111111111111111111111111111",
+    "file_id": "of_4d4d4d4d000000000000000000000014",
+    "name": "Registrazione senza trascrizione",
+    "duration_ms": 600000,
+    "created_at_show_ms": 1797199995999,
+    "updated_at_show_ms": 1797200001006,
+    "parent_folder": {
+     "folder_id": "n_11111111111111111111111111111111",
+     "name": "Recordings",
+     "system_folder_type": 1
+    },
+    "status": 1,
+    "version_ms": 1797200000999,
+    "file_task_status": null,
+    "safe_scan": 0
+   }
+  ],
+  "next_cursor": null
+ }
+}

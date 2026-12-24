@@ -321,11 +321,12 @@ def test_person_deep_context_without_a_ranking(tmp_path):
             _load("xs_pdc_t", "tools/cross-source/xs-l2-person-deep-context.py")
             + """
 import pandas as pd
-m.RQ_DIR.mkdir(parents=True, exist_ok=True)
-pd.DataFrame({"person_id": ["p_b", "p_a", ""], "score": [1.0, 5.0, 9.0]}).to_parquet(
-    m.RQ_DIR / "composite-scores.parquet", index=False
-)
-assert m._top_from_scores(5) == [{"person_id": "p_a"}, {"person_id": "p_b"}], m._top_from_scores(5)
+# the ranking's own columns (person, score_v3): a row without a person id is skipped, the best score comes first
+df = pd.DataFrame({"person": ["p_b", "p_a", ""], "score_v3": [1.0, 5.0, 9.0]})
+top = m.prime_dalla_classifica(df, 5)
+assert [x["person_id"] for x in top] == ["p_a", "p_b"], top
+assert [x["rank"] for x in top] == [1, 2] and top[0]["score"] == 5.0, top
+assert m.prime_dalla_classifica(pd.DataFrame({"person_id": ["p_a"], "score": [1.0]}), 5) == []
 print("ok")
 """,
             tmp_path,

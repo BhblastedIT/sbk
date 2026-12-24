@@ -30,6 +30,11 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[2] / "tools")
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
+
 try:
     from tools.plaud.pl_types import Evidence, EvidenceDirection, EvidenceSource
 except ImportError:  # pragma: no cover
@@ -52,12 +57,8 @@ CALENDAR_LOGODDS: float = 0.3
 MAX_ATTENDEES: int = 6
 
 
-# Your own addresses (sbk.config.json "own_emails") are never a speaker candidate.
-try:
-    from sbk_config import OWN_EMAILS as _OWN_EMAILS
-except Exception:  # pragma: no cover - config absent in isolated tests
-    _OWN_EMAILS = set()
-_EXCLUDE_EXACT: frozenset[str] = frozenset(e.lower() for e in _OWN_EMAILS)
+
+_EXCLUDE_EXACT: frozenset[str] = frozenset(dati_propri.carica("pl_calendar", "_EXCLUDE_EXACT", []))
 _EXCLUDE_SUBSTR: tuple[str, ...] = (
     "noreply",
     "no-reply",
@@ -238,7 +239,7 @@ def emit_calendar_evidence(
             weight=CALENDAR_LOGODDS,
             direction=EvidenceDirection.SUPPORT,
             entity_id=p.get("entity_id") or None,
-            quote=f"attendee del meeting a calendario: {p['name']}",
+            quote=f"calendar meeting attendee: {p['name']}",
             meta={"signal": "calendar_attendee", "email": p.get("email", "")},
         )
         for p in persons

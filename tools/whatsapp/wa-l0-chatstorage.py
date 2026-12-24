@@ -65,16 +65,22 @@ from zoneinfo import ZoneInfo
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
-
 from text_utils import normalize_name  # noqa: E402
 
 from sbk_config import DATA_ROOT  # noqa: E402
 
-COPIA = DATA_ROOT / "whatsapp" / "iphone-chatstorage" / "ChatStorage.sqlite"
+
+
+_CARTELLA_COPIA = "iphone-chatstorage"
+_ORIGINE_COPIA = "ChatStorage.sqlite"
+COPIA = DATA_ROOT / "whatsapp" / _CARTELLA_COPIA / "ChatStorage.sqlite"
 
 EPOCA_APPLE = 978307200
 
-FUSO = ZoneInfo("UTC")
+
+import titolare  # noqa: E402
+
+FUSO = ZoneInfo(titolare.fuso() or "UTC")
 
 CHAT_VERE = (0, 1)
 
@@ -498,13 +504,18 @@ def nuovi_per(
     return nuovi, conti, scarti
 
 
-def piano(chat_db: dict[int, dict], st, chats_dir: Path) -> tuple[list, Counter, Counter]:
+def piano(
+    chat_db: dict[int, dict], st, chats_dir: Path, io: str | None = None
+) -> tuple[list, Counter, Counter]:
     ""
 
 
 
 
 
+
+
+    io = st.OWNER_CANONICAL if io is None else io
     telefoni: dict[str, str] | None = None
     slugs = [p.stem for p in chats_dir.glob("*.json") if p.name != "chats-index.json"]
     conti: Counter = Counter()
@@ -525,10 +536,7 @@ def piano(chat_db: dict[int, dict], st, chats_dir: Path) -> tuple[list, Counter,
 
 
 
-                messaggi = [
-                    m if m["sender"] == st.OWNER_CANONICAL else {**m, "_sicuro": False}
-                    for m in messaggi
-                ]
+                messaggi = [m if m["sender"] == io else {**m, "_sicuro": False} for m in messaggi]
         if esistente is None and s["tipo"] == 1 and slug:
             altro = gruppo_rinominato(s, st, slugs)
             if altro:
@@ -557,8 +565,15 @@ def piano(chat_db: dict[int, dict], st, chats_dir: Path) -> tuple[list, Counter,
     return fuori, conti, scarti
 
 
+
+
+
+
+DESCRIZIONE = "WhatsApp: read a copy of the iPhone's chat database (ChatStorage.sqlite) into the imported chats."
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=DESCRIZIONE)
     ap.add_argument(
         "--apply", action="store_true", dest="esegui", help="writes the chats (without: dry run)"
     )
@@ -572,12 +587,30 @@ def main() -> int:
         print(f"No database copy at {args.copia}: pass --db <path>/ChatStorage.sqlite. Nothing read.")
         return 1
 
+    copia = Path(args.copia)
     st = _storico()
+
+    origine = _ORIGINE_COPIA if args.copia == str(COPIA) else copia.name
+    return importa(copia, st, st.OWNER_CANONICAL, args.esegui, origine)
+
+
+def importa(
+    copia: Path,
+    st,
+    io: str,
+    esegui: bool,
+    origine: str,
+    dichiarato: str = "chat",
+    in_cima=None,
+) -> int:
+    ""
+
+
     chats_dir: Path = st.CHATS_DIR
-    con = apri(Path(args.copia))
-    chat_db = leggi_copia(con, st.OWNER_CANONICAL)
+    con = apri(copia)
+    chat_db = leggi_copia(con, io)
     con.close()
-    da_scrivere, conti, scarti = piano(chat_db, st, chats_dir)
+    da_scrivere, conti, scarti = piano(chat_db, st, chats_dir, io)
 
     print(f"chats in the database: {len(chat_db)}")
     for k in (
@@ -597,7 +630,7 @@ def main() -> int:
     ):
         print(f"  {k}: {conti[k]}")
     print("  already present, discarded, by hour:", dict(sorted(scarti.items())))
-    if not args.esegui:
+    if not esegui:
         print("dry run: nothing written. To write, add --apply")
         return 0
 
@@ -605,7 +638,7 @@ def main() -> int:
 
     prima = len([p for p in chats_dir.glob("*.json") if p.name != "chats-index.json"])
     rid = wa_ricevuta.inizio(
-        st.RICEVUTA_DIR, "wa-l0-chatstorage.py", dichiarato="chat", cartelle=[str(args.copia)]
+        st.RICEVUTA_DIR, "wa-l0-chatstorage.py", dichiarato=dichiarato, cartelle=[str(copia)]
     )
 
     copia_dir = chats_dir / f"_prima-chatstorage-{datetime.now():%Y%m%d-%H%M%S}"
@@ -617,7 +650,7 @@ def main() -> int:
             shutil.copy2(file, copia_dir / file.name)
         nuovo = {
             "chat_name": sessioni[0]["nome"],
-            "source_file": "ChatStorage.sqlite",
+            "source_file": origine,
             "messages": nuovi,
             "participants": dict(Counter(m["sender"] for m in nuovi)),
 
@@ -630,6 +663,8 @@ def main() -> int:
         unita[NUMERI_DAL_TELEFONO] = sorted(
             {*((esistente or {}).get(NUMERI_DAL_TELEFONO) or []), *nuovo["phone_numbers"]}
         )
+        if in_cima is not None:
+            unita.update(in_cima(sessioni))
         st.write_chat(slug, unita)
         ultimo = max(ultimo, nuovi[-1]["timestamp"])
     st.regenerate_index()
@@ -646,7 +681,7 @@ def main() -> int:
         chat_prima=prima,
         chat_dopo=dopo,
         dati_fino_al=ultimo or None,
-        dichiarato="chat",
+        dichiarato=dichiarato,
         messaggi_nuovi=conti["messaggi_nuovi"],
         gia_presenti=conti["gia_presenti"],
     )

@@ -97,6 +97,12 @@ def _load_user_config() -> dict:
 _USER_CFG = _load_user_config()
 
 
+# The two-language helpers of the engine (tools/secondbrain/sb_lingua.py); dati_propri, loaded by
+# _load_user_config above, has already put that folder on sys.path.
+import dati_propri  # noqa: E402
+from sb_lingua import F, L  # noqa: E402
+
+
 def user_cfg(path: str, default=None):
     """A value of sbk.config.json by dotted path ("slack.exclude_channel_ids").
 
@@ -197,11 +203,18 @@ VOICE_MEMOS_LANGUAGE: str = str(
 )
 
 
-# --- Who you are (sbk.config.json only: owner, own_names, own_emails, own_person_id)
+# --- Who you are (sbk.config.json: owner, own_names, own_emails, own_person_id)
+# Your names and addresses written by the first run come first (OWNER_NAME here,
+# OWN_NAMES_NORMALIZED and OWN_EMAILS below); "own_person_id" is read from sbk.config.json only.
 # There are no built-in defaults: a missing value stays empty and SBK logs one
 # warning, so the stages that need it simply do not recognise you yet.
-OWNER_NAME: str = str(user_cfg("owner", "") or "").strip()
-# Used in prompts and messages; never a person's name unless you set "owner".
+# Your full name: your own data first (NOME_OWNER of sb_plaud, which the first run writes from your full name and
+# the engine already reads), then "owner" of sbk.config.json, then empty. A value that is not text is not read.
+_OWNER_FROM_FIRST_RUN = dati_propri.carica("sb_plaud", "NOME_OWNER", "", facoltativa=True)
+OWNER_NAME: str = (
+    _OWNER_FROM_FIRST_RUN.strip() if isinstance(_OWNER_FROM_FIRST_RUN, str) else ""
+) or str(user_cfg("owner", "") or "").strip()
+# Used in prompts and messages; never a person's name unless you set it (first run or "owner").
 OWNER_LABEL: str = OWNER_NAME or "the owner"
 OWNER_FIRST_NAME: str = OWNER_NAME.split()[0].lower() if OWNER_NAME else ""
 # A subject label for per-person data: your "owner", lower case.
@@ -439,6 +452,9 @@ CONTENT_LOGS_DIR = CONTENT_DIR / "logs"
 SENSITIVITY_CONFIG_FILE = CONTENT_DIR / "sensitivity-config.json"
 IDEAS_FILE = CONTENT_DIR / "ideas.json"
 COMMITMENTS_DIR = DATA_ROOT / "commitments"
+
+
+COMMITMENTS_STATE_FILE = COMMITMENTS_DIR / "stato-impegni.json"
 COMMITMENTS_FILE = COMMITMENTS_DIR / "commitments.json"
 SIGNALS_DIR = DATA_ROOT / "signals"
 SIGNALS_LOG_FILE = SIGNALS_DIR / "signals-log.json"
@@ -769,13 +785,187 @@ def _str_list(key: str) -> list[str]:
     return [str(v).strip().lower() for v in value if str(v).strip()]
 
 
-OWN_EMAILS: set[str] = set(_str_list("own_emails"))
+ASSENTE = object()
+
+_RIPIEGHI_DETTI: set[str] = set()
 
 
-# Your name as messages and transcripts write it, lower case. "owner" is
-# always included; add nicknames, initials or spellings in "own_names".
-OWN_NAMES_NORMALIZED: set[str] = set(_str_list("own_names")) | (
-    {OWNER_NAME.lower()} if OWNER_NAME else set()
+def _avvisa_una_volta(segno: str, frase: str) -> None:
+    if segno in _RIPIEGHI_DETTI:
+        return
+    _RIPIEGHI_DETTI.add(segno)
+    try:
+        sys.stderr.write("sbk_config: " + frase + "\n")
+
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _in_forma(casella: object) -> str:
+    ""
+    return casella.strip().lower() if isinstance(casella, str) else ""
+
+
+def caselle_per_riconoscere_il_titolare() -> set[str] | None:
+    ""
+
+
+
+
+    caselle = dati_propri.carica("titolare", "CASELLE", {}, facoltativa=True)
+    altre = dati_propri.carica("titolare", "ALTRE_CASELLE", [], facoltativa=True)
+    valori = list(caselle.values()) if isinstance(caselle, dict) else []
+    if isinstance(altre, list):
+        valori.extend(altre)
+    else:
+        _avvisa_una_volta(
+            "titolare:ALTRE_CASELLE",
+            L(
+                "ALTRE_CASELLE in titolare.json non e' una lista di caselle, non si legge",
+                "ALTRE_CASELLE in titolare.json is not a list of mailboxes, it is not read",
+            ),
+        )
+    insieme = {v for v in (_in_forma(c) for c in valori) if v}
+    return insieme or None
+
+
+def casella_principale_del_titolare() -> str | None:
+    ""
+
+
+    caselle = dati_propri.carica("titolare", "CASELLE", {}, facoltativa=True)
+    if not isinstance(caselle, dict) or not caselle:
+        return None
+    voce = dati_propri.carica("titolare", "PRINCIPALE", "", facoltativa=True)
+    nome = voce if isinstance(voce, str) and voce else next(iter(caselle), "")
+    return _in_forma(caselle.get(nome)) or None
+
+
+def ripiego_dal_titolare(
+    modulo: str, chiave: str, vecchio: object, nuovo: object, predefinito: object
+) -> object:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+    if vecchio is ASSENTE:
+        return predefinito if nuovo is None else nuovo
+    insiemi = isinstance(vecchio, (set, frozenset)) and isinstance(nuovo, (set, frozenset))  # noqa: UP038
+
+
+
+    if nuovo is not None and (bool(vecchio - nuovo) if insiemi else nuovo != vecchio):
+        conti = ""
+        if insiemi:
+            solo_vecchia, solo_nuova = str(len(vecchio - nuovo)), str(len(nuovo - vecchio))
+            conti = L(
+                " (" + solo_vecchia + " solo nella vecchia, " + solo_nuova + " solo nel titolare)",
+                " (" + solo_vecchia + " only in the old key, " + solo_nuova + " only in titolare)",
+            )
+        _avvisa_una_volta(
+            modulo + ":" + chiave,
+            L(
+                "la chiave "
+                + chiave
+                + " di "
+                + modulo
+                + ".json e il valore ricavato da titolare.json non coincidono"
+                + conti
+                + ", vale la chiave vecchia come prima. Si corregge quella sbagliata delle due, nei dati propri",
+                "key "
+                + chiave
+                + " of "
+                + modulo
+                + ".json and the value taken from titolare.json differ"
+                + conti
+                + ", the old key wins as before. Fix the wrong one of the two, in your own data",
+            ),
+        )
+    return vecchio
+
+
+# --- Your own values written by the first run -------------------------------
+# The first run (tools/primo_avvio.py) writes your names and domains into your own data, file sbk_config.json
+# (keys OWN_NAMES_NORMALIZED and INTERNAL_DOMAINS), and your addresses into titolare.json (CASELLE and
+# ALTRE_CASELLE), from which OWN_EMAILS is derived. Each value below is read in this order: your own data when they
+# hold it, then sbk.config.json as before, then empty. A value of the wrong shape is not read and leaves the next one.
+
+
+def _own_strings(value: object, key: str, *, domains: bool = False) -> list[str] | None:
+    """`value` from your own data as lower-case strings, or None to fall back to sbk.config.json.
+
+    A string counts as a list of one; a list keeps its non-empty strings. Missing, empty, or a list without strings
+    gives None. Any other shape (a number, an object) is not read: one warning, then None.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):  # noqa: UP038 — 3.10+, breaks on the system python 3.9
+        _avvisa_una_volta(
+            "sbk_config:forma:" + key,
+            L(
+                "la chiave " + key + " di sbk_config.json non e' un elenco, non si legge: vale sbk.config.json",
+                "key " + key + " of sbk_config.json is not a list, it is not read: sbk.config.json applies",
+            ),
+        )
+        return None
+    out = []
+    for v in value:
+        if not isinstance(v, str) or not v.strip():
+            continue
+        v = v.strip().lower()
+        out.append(v.lstrip("@") if domains else v)
+    return [v for v in out if v] or None
+
+
+def _own_or_config(own: object, config: set[str]) -> set[str]:
+    """Your own data when they hold the value, otherwise the value of sbk.config.json.
+
+    Silent on purpose: a tool that is not set up says one clear line, and this choice is not one.
+    """
+    return set(config) if own is None else set(own)
+
+
+# Your addresses, lower case. Your own data first: the key OWN_EMAILS of sbk_config.json when you wrote it,
+# otherwise every address of titolare.json (CASELLE and ALTRE_CASELLE, written by the first run); then
+# "own_emails" of sbk.config.json; then empty.
+_OWN_EMAILS_KEY = _own_strings(
+    dati_propri.carica("sbk_config", "OWN_EMAILS", None, facoltativa=True), "OWN_EMAILS"
+)
+OWN_EMAILS: set[str] = _own_or_config(
+    ripiego_dal_titolare(
+        "sbk_config",
+        "OWN_EMAILS",
+        ASSENTE if _OWN_EMAILS_KEY is None else set(_OWN_EMAILS_KEY),
+        caselle_per_riconoscere_il_titolare(),
+        None,
+    ),
+    set(_str_list("own_emails")),
+)
+
+# Your name as messages and transcripts write it, lower case. Here the sources add up instead of taking the first
+# one: the names the first run wrote (OWN_NAMES_NORMALIZED of sbk_config.json, from your full name), plus
+# "own_names" of sbk.config.json, where you add nicknames, initials or spellings, plus your full name. A nickname
+# written by hand is not lost when you run the first run.
+OWN_NAMES_NORMALIZED: set[str] = (
+    set(
+        _own_strings(
+            dati_propri.carica("sbk_config", "OWN_NAMES_NORMALIZED", None, facoltativa=True),
+            "OWN_NAMES_NORMALIZED",
+        )
+        or []
+    )
+    | set(_str_list("own_names"))
+    | ({OWNER_NAME.lower()} if OWNER_NAME else set())
 )
 
 # Speaker labels that mean you in a transcript ("Alex", "Alex Demo"): your
@@ -811,7 +1001,12 @@ def is_owner_speaker(label: str) -> bool:
 
 
 def _warn_missing_owner() -> None:
-    missing = [k for k in ("owner", "own_emails") if not user_cfg(k)]
+    # Names and addresses written by the first run count: they stand for "owner" and "own_emails".
+    missing = []
+    if not OWNER_NAME and not OWN_NAMES_NORMALIZED:
+        missing.append("owner")
+    if not OWN_EMAILS:
+        missing.append("own_emails")
     if missing:
         log.warning(
             "sbk.config.json has no %s: SBK cannot tell which messages and voices are "
@@ -966,10 +1161,6 @@ NOISE_DOMAINS: set[str] = {
     "jotform.com",
     "typeform.com",
 
-    "stripe.com",
-    "shopify.com",
-
-    "ghost.io",
     "dashlane.com",
 
     # Generic placeholder noise domains; extend via user config.
@@ -1004,7 +1195,8 @@ NOISE_DOMAINS: set[str] = {
 #   OWN_ORG_DISPLAY_NAMES  names as you wrote them; OWN_ORG_NAMES the same, lower case
 #   OWN_ORG_ALIASES        {"other spelling or abbreviation": "Name"}
 #   OWN_ORG_DOMAINS        {"Name": ["domain", ...]} when "domains" is given per organisation
-#   INTERNAL_DOMAINS       every domain listed (sbk-settings.json "internal_domains_extra" adds more)
+#   INTERNAL_DOMAINS       the domains of the first run (your own data), otherwise every domain listed here
+#                          (sbk-settings.json "internal_domains_extra" adds more)
 OWN_ORG_ALIASES: dict[str, str] = {
     str(k).strip(): str(v).strip()
     for k, v in (user_cfg("organisations.aliases", {}) or {}).items()
@@ -1025,7 +1217,16 @@ OWN_ORG_DISPLAY_NAMES: list[str] = _labels_from(
     user_cfg("organisations.names", []) or [], OWN_ORG_DOMAINS, OWN_ORG_ALIASES.values()
 )
 OWN_ORG_NAMES: set[str] = {n.lower() for n in OWN_ORG_DISPLAY_NAMES}
-INTERNAL_DOMAINS: set[str] = set(_org_domains_flat)
+# Your own data first (INTERNAL_DOMAINS of sbk_config.json, written by the first run from your companies' domains),
+# then the domains of "organisations" in sbk.config.json, then empty.
+INTERNAL_DOMAINS: set[str] = _own_or_config(
+    _own_strings(
+        dati_propri.carica("sbk_config", "INTERNAL_DOMAINS", None, facoltativa=True),
+        "INTERNAL_DOMAINS",
+        domains=True,
+    ),
+    set(_org_domains_flat),
+)
 
 
 
@@ -2211,7 +2412,539 @@ def _riepilogo_backup_falliti() -> None:
 atexit.register(_riepilogo_backup_falliti)
 
 
-def _backup_file(p: Path, keep: int = 3) -> None:
+RIGA_INVARIATO = "unchanged, not rewritten:"
+
+
+
+VARIABILE_FILE_ATTESI = "SBK_FILE_ATTESI"
+
+
+MARCA_PORTA_CHIUSA = "GATE CLOSED, the file would go down"
+
+
+CARTELLA_USCITE = ".uscite"
+
+
+IMPOSTAZIONI_SCRITTURA: dict[str, bool] = {"riscrivi_uguali": False, "copie_mai_cancellate": False}
+_IMPOSTAZIONI_LETTE: tuple[int, dict] | None = None
+
+_BLOCCO_CHIAVI = 200_000
+_BLOCCO_USCITE = 2_000
+
+
+_INVARIATI: list[str] = []
+
+
+class PortaChiusa(RuntimeError):
+    ""
+
+
+def impostazione_scrittura(chiave: str) -> bool:
+    ""
+
+
+
+
+    global _IMPOSTAZIONI_LETTE
+    partenza = IMPOSTAZIONI_SCRITTURA[chiave]
+    f = DATA_ROOT / "system" / "impostazioni-pipeline.json"
+    try:
+        firma = f.stat().st_mtime_ns
+    except OSError:
+        return partenza
+    if _IMPOSTAZIONI_LETTE is None or _IMPOSTAZIONI_LETTE[0] != firma:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            sez = d.get("scrittura") if isinstance(d, dict) else None
+        except (OSError, ValueError):
+            sez = None
+        _IMPOSTAZIONI_LETTE = (firma, sez if isinstance(sez, dict) else {})
+    v = _IMPOSTAZIONI_LETTE[1].get(chiave, partenza)
+    return v if isinstance(v, bool) else partenza
+
+
+def stesso_contenuto(a, b, *, blocco: int = 1 << 20) -> bool:
+    ""
+
+    a, b = Path(a), Path(b)
+    try:
+        if a.stat().st_size != b.stat().st_size:
+            return False
+        with a.open("rb") as fa, b.open("rb") as fb:
+            while True:
+                x = fa.read(blocco)
+                if x != fb.read(blocco):
+                    return False
+                if not x:
+                    return True
+    except OSError:
+        return False
+
+
+def _uguale_ai_byte(p: Path, dati: bytes) -> bool:
+    ""
+    try:
+        return p.stat().st_size == len(dati) and p.read_bytes() == dati
+    except OSError:
+        return False
+
+
+def _segna_invariato(p: Path, *, riga: bool) -> None:
+    _INVARIATI.append(str(p))
+    if riga:
+        log.info("%s %s", RIGA_INVARIATO, p)
+    else:
+        log.debug("%s %s", RIGA_INVARIATO, p)
+
+
+def file_invariati() -> list[str]:
+    ""
+    return list(_INVARIATI)
+
+
+def _attesi_invariati() -> list[str]:
+    ""
+
+    attesi = [a for a in os.environ.get(VARIABILE_FILE_ATTESI, "").split(os.pathsep) if a]
+    if not attesi or not _INVARIATI:
+        return []
+    uguali = {str(Path(x).resolve()) for x in _INVARIATI}
+    return [a for a in attesi if str(Path(a).resolve()) in uguali]
+
+
+def _riepilogo_invariati() -> None:
+    if not _INVARIATI:
+        return
+    try:
+        esempi = ", ".join(_INVARIATI[:10]) + (
+            F(" e altri", " and others") if len(_INVARIATI) > 10 else ""
+        )
+        sys.stderr.write(
+            F(
+                f"{RIGA_INVARIATO} {len(_INVARIATI)} file in questo processo, uguali a quelli sul disco ({esempi})\n",
+                f"{RIGA_INVARIATO} {len(_INVARIATI)} files in this process, equal to the ones on disk ({esempi})\n",
+            )
+        )
+        for a in _attesi_invariati():
+            sys.stderr.write(f"{RIGA_INVARIATO} {a}\n")
+
+    except (ValueError, OSError):  # pragma: no cover
+        pass
+
+
+atexit.register(_riepilogo_invariati)
+
+
+def _righe_parquet(p: Path) -> int | None:
+    ""
+    try:
+        import pyarrow.parquet as _pq
+
+        return int(_pq.ParquetFile(p).metadata.num_rows)
+
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _copie_della_porta(p: Path, cartella: Path) -> list[Path]:
+    ""
+
+    import glob as _glob
+
+    forma = re.compile(re.escape(p.name) + r"\.\d{8}-\d{6}(?:-\d+)?")
+    return sorted(c for c in cartella.glob(_glob.escape(p.name) + ".*") if forma.fullmatch(c.name))
+
+
+def _voci_json(p: Path) -> int | None:
+    ""
+
+    try:
+        d = json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    return len(d) if isinstance(d, dict | list) else None
+
+
+def _chiavi_json(p: Path) -> frozenset[str] | int | None:
+    ""
+
+    try:
+        d = json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    if isinstance(d, dict):
+        return frozenset(str(k) for k in d)
+    return len(d) if isinstance(d, list) else None
+
+
+def _ruota_copie(
+    p: Path,
+    copie: list[Path],
+    keep: int,
+    righe_nuove: int | None,
+    chiavi_nuove: frozenset[str] | None = None,
+) -> None:
+    ""
+
+
+
+
+
+
+
+
+    sposta = impostazione_scrittura("copie_mai_cancellate")
+    coperte: set[str] | None = None
+    vecchie = copie[:-keep] if keep > 0 else list(copie)
+
+    for old in reversed(vecchie):
+        if chiavi_nuove is not None and p.suffix == ".json":
+            k = _chiavi_json(old)
+            if isinstance(k, frozenset):
+                if coperte is None:
+                    coperte = set(chiavi_nuove)
+                    for recente in copie[-keep:] if keep > 0 else ():
+                        kr = _chiavi_json(recente)
+                        if isinstance(kr, frozenset):
+                            coperte |= kr
+                mancano = k - coperte
+                if mancano:
+                    log.warning(
+                        F(
+                            "copia %s tenuta fuori dalla rotazione: ha %d voci che il file che si scrive non ha",
+                            "copy %s kept out of the rotation: it has %d entries that the file being written does not have",
+                        ),
+                        old.name,
+                        len(mancano),
+                    )
+                    coperte |= k
+                    continue
+            elif k is None:
+                log.warning(
+                    F(
+                        "copia %s tenuta fuori dalla rotazione: illeggibile, non so quali voci ha",
+                        "copy %s kept out of the rotation: unreadable, I do not know which entries it has",
+                    ),
+                    old.name,
+                )
+                continue
+            elif righe_nuove is not None and k > righe_nuove:
+                log.warning(
+                    F(
+                        "copia %s tenuta fuori dalla rotazione: %d voci, il file che si scrive ne ha %d",
+                        "copy %s kept out of the rotation: %d entries, the file being written has %d",
+                    ),
+                    old.name,
+                    k,
+                    righe_nuove,
+                )
+                continue
+        elif righe_nuove is not None and p.suffix in (".parquet", ".json"):
+            n = _righe_parquet(old) if p.suffix == ".parquet" else _voci_json(old)
+            if n is None or n > righe_nuove:
+                log.warning(
+                    F(
+                        "copia %s tenuta fuori dalla rotazione: %s %s, il file che si scrive ne ha %d",
+                        "copy %s kept out of the rotation: %s %s, the file being written has %d",
+                    ),
+                    old.name,
+                    F("illeggibile, non so quante", "unreadable, I do not know how many")
+                    if n is None
+                    else n,
+                    F("righe", "rows") if p.suffix == ".parquet" else F("voci", "entries"),
+                    righe_nuove,
+                )
+                continue
+        if sposta:
+            try:
+                (old.parent / "vecchie").mkdir(exist_ok=True)
+                os.replace(old, old.parent / "vecchie" / old.name)
+            except OSError as exc:
+                chiave = f"sposta:{type(exc).__name__}"
+                _BACKUP_FALLITI[chiave] = _BACKUP_FALLITI.get(chiave, 0) + 1
+                log.warning(
+                    F(
+                        "vecchio pre-image non spostato in vecchie/ (%s): %s",
+                        "old pre-image not moved to vecchie/ (%s): %s",
+                    ),
+                    old,
+                    exc,
+                )
+            continue
+        try:
+            log.debug("Removing old backup: %s", old)
+            old.unlink()
+        except OSError as exc:
+            chiave = f"unlink:{type(exc).__name__}"
+            _BACKUP_FALLITI[chiave] = _BACKUP_FALLITI.get(chiave, 0) + 1
+            log.warning(
+                F("vecchio pre-image non rimosso (%s): %s", "old pre-image not removed (%s): %s"),
+                old,
+                exc,
+            )
+
+
+def _impronte_chiavi(f: Path, colonne) -> object | None:
+    ""
+
+
+    import numpy as _np
+    import pandas as _pd
+    import pyarrow.parquet as _pq
+
+    colonne = list(colonne)
+    pf = _pq.ParquetFile(f)
+    if not all(c in pf.schema_arrow.names for c in colonne):
+        return None
+    pezzi = []
+    for b in pf.iter_batches(batch_size=_BLOCCO_CHIAVI, columns=colonne):
+        df = b.to_pandas()
+        df = df.astype(object).where(df.notna(), "").astype(str)
+        pezzi.append(_pd.util.hash_pandas_object(df, index=False).to_numpy())
+    return _np.concatenate(pezzi) if pezzi else _np.empty(0, dtype="uint64")
+
+
+def chiavi_perse(vecchio, nuovo, colonne) -> tuple[int, int] | None:
+    ""
+
+    import numpy as _np
+
+    hv = _impronte_chiavi(Path(vecchio), colonne)
+    if hv is None:
+        return None
+    hn = _impronte_chiavi(Path(nuovo), colonne)
+    if hn is None:
+        hn = _np.empty(0, dtype="uint64")
+    return int(_np.isin(hv, hn, invert=True).sum()), len(hv)
+
+
+def _impronte_righe_intere(f: Path, scelte, colonne: list[str]):
+    ""
+
+    import numpy as _np
+    import pandas as _pd
+    import pyarrow.parquet as _pq
+
+    pf = _pq.ParquetFile(f)
+    pezzi = []
+    inizio = 0
+    for b in pf.iter_batches(batch_size=_BLOCCO_USCITE, columns=colonne):
+        pezzo = scelte[inizio : inizio + b.num_rows]
+        inizio += b.num_rows
+        if not pezzo.any():
+            continue
+        df = b.to_pandas()[pezzo]
+        df = df.astype(object).where(df.notna(), "").astype(str)
+        pezzi.append(_pd.util.hash_pandas_object(df, index=False).to_numpy())
+    return _np.concatenate(pezzi) if pezzi else _np.empty(0, dtype="uint64")
+
+
+def righe_uscite(vecchio, nuovo, hv, hn):
+    ""
+
+
+
+
+
+
+
+    import numpy as _np
+
+    maschera = _np.isin(hv, hn, invert=True)
+    uv, cv = _np.unique(hv, return_counts=True)
+    un, cn = _np.unique(hn, return_counts=True)
+    pos = _np.searchsorted(un, uv)
+    dentro = pos < len(un)
+    nel_nuovo = _np.zeros(len(uv), dtype=_np.int64)
+    trovate = dentro.copy()
+    trovate[dentro] = un[pos[dentro]] == uv[dentro]
+    nel_nuovo[trovate] = cn[pos[trovate]]
+    scarse = uv[(nel_nuovo > 0) & (nel_nuovo < cv)]
+    if not len(scarse):
+        return maschera
+    import pyarrow.parquet as _pq
+
+    nomi_nuovo = set(_pq.ParquetFile(nuovo).schema_arrow.names)
+    comuni = [c for c in _pq.ParquetFile(vecchio).schema_arrow.names if c in nomi_nuovo]
+    cand_v = _np.isin(hv, scarse)
+    righe_v = _impronte_righe_intere(Path(vecchio), cand_v, comuni)
+    righe_n = _impronte_righe_intere(Path(nuovo), _np.isin(hn, scarse), comuni)
+    libere: dict[int, int] = {}
+    for h in righe_n.tolist():
+        libere[h] = libere.get(h, 0) + 1
+    for i, h in zip(_np.flatnonzero(cand_v).tolist(), righe_v.tolist(), strict=True):
+        if libere.get(h, 0) > 0:
+            libere[h] -= 1
+        else:
+            maschera[i] = True
+    return maschera
+
+
+def deposita_uscite(vecchio, nuovo, colonne) -> int:
+    ""
+
+
+
+
+
+
+
+    import numpy as _np
+    import pyarrow as _pa
+    import pyarrow.parquet as _pq
+
+    vecchio, nuovo = Path(vecchio), Path(nuovo)
+    hv = _impronte_chiavi(vecchio, colonne)
+    if hv is None:
+        log.warning(
+            F(
+                "righe uscite di %s non contate: il file di prima non ha le colonne %s",
+                "rows dropped from %s not counted: the previous file does not have the columns %s",
+            ),
+            vecchio.name,
+            list(colonne),
+        )
+        return 0
+    hn = _impronte_chiavi(nuovo, colonne)
+    if hn is None:
+        hn = _np.empty(0, dtype="uint64")
+
+    maschera = righe_uscite(vecchio, nuovo, hv, hn)
+    n = int(maschera.sum())
+    if not n:
+        return 0
+    from datetime import datetime as _dt_local
+
+    adesso = _dt_local.now()
+    cartella = vecchio.parent / CARTELLA_USCITE
+    cartella.mkdir(exist_ok=True)
+    pf = _pq.ParquetFile(vecchio)
+    schema = (
+        pf.schema_arrow.remove_metadata()
+        .append(_pa.field("_uscita_il", _pa.string()))
+        .append(_pa.field("_uscita_da", _pa.string()))
+    )
+    nome = vecchio.name[: -len(".parquet")] if vecchio.name.endswith(".parquet") else vecchio.name
+    dest = cartella / f"{nome}-{adesso:%Y%m%d}.parquet"
+    prima = None
+    if dest.exists():
+        try:
+            pp = _pq.ParquetFile(dest)
+            if pp.schema_arrow.remove_metadata().equals(schema):
+                prima = pp
+
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                F(
+                    "deposito %s non leggibile (%s): ne apro un altro",
+                    "store %s not readable (%s): opening another one",
+                ),
+                dest.name,
+                exc,
+            )
+        if prima is None:
+            dest = cartella / f"{nome}-{adesso:%Y%m%d-%H%M%S}.parquet"
+    tmp = cartella / f".{dest.name}.tmp"
+    quando = adesso.astimezone().isoformat(timespec="seconds")
+    da = Path(sys.argv[0]).name if sys.argv and sys.argv[0] else "?"
+    try:
+        with _pq.ParquetWriter(tmp, schema, compression="zstd") as w:
+            if prima is not None:
+                for b in prima.iter_batches(batch_size=_BLOCCO_USCITE):
+                    w.write_table(_pa.Table.from_batches([b]).replace_schema_metadata(None))
+            inizio = 0
+            for b in pf.iter_batches(batch_size=_BLOCCO_USCITE):
+                pezzo = maschera[inizio : inizio + b.num_rows]
+                inizio += b.num_rows
+                if not pezzo.any():
+                    continue
+                t = _pa.Table.from_batches([b]).filter(_pa.array(pezzo))
+                t = t.append_column("_uscita_il", _pa.array([quando] * len(t), _pa.string()))
+                t = t.append_column("_uscita_da", _pa.array([da] * len(t), _pa.string()))
+                w.write_table(t.replace_schema_metadata(None))
+        os.replace(tmp, dest)
+    finally:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+    try:
+        os.chmod(dest, 0o600)
+    except OSError:
+        pass
+    log.warning(
+        F(
+            "%d righe di %s uscite dal file nuovo: messe da parte in %s/%s",
+            "%d rows of %s dropped from the new file: set aside in %s/%s",
+        ),
+        n,
+        vecchio.name,
+        CARTELLA_USCITE,
+        dest.name,
+    )
+    return n
+
+
+def metti_al_posto(tmp, p, *, chiave=None, non_scende=None) -> bool:
+    ""
+
+
+
+
+
+
+    tmp, p = Path(tmp), Path(p)
+    if p.exists():
+        if not impostazione_scrittura("riscrivi_uguali") and stesso_contenuto(tmp, p):
+            tmp.unlink(missing_ok=True)
+            _segna_invariato(p, riga=True)
+            return False
+        parquet = p.suffix == ".parquet"
+        if parquet and non_scende:
+            perse = chiavi_perse(p, tmp, non_scende)
+            if perse is None:
+                log.warning(
+                    F(
+                        "porta di %s: il file di prima non ha le colonne %s, non c'e' niente da confrontare",
+                        "gate of %s: the previous file does not have the columns %s, there is nothing to compare",
+                    ),
+                    p.name,
+                    list(non_scende),
+                )
+            elif perse[0]:
+                raise PortaChiusa(
+                    F(
+                        f"{MARCA_PORTA_CHIUSA}: {p.name} perderebbe {perse[0]} righe su {perse[1]} con una chiave "
+                        f"{list(non_scende)} che nel file nuovo non c'e'. Non ho scritto, il file e' rimasto com'era",
+                        f"{MARCA_PORTA_CHIUSA}: {p.name} would lose {perse[0]} rows out of {perse[1]} with a key "
+                        f"{list(non_scende)} that the new file does not have. I did not write, the file stayed as it was",
+                    )
+                )
+        if parquet and chiave:
+            try:
+                deposita_uscite(p, tmp, chiave)
+
+            except Exception as exc:  # noqa: BLE001
+                k = f"deposito:{type(exc).__name__}"
+                _BACKUP_FALLITI[k] = _BACKUP_FALLITI.get(k, 0) + 1
+                log.error(
+                    F(
+                        "righe uscite di %s NON messe da parte (%s): restano solo nella copia in .backup/",
+                        "rows dropped from %s NOT set aside (%s): they stay only in the copy in .backup/",
+                    ),
+                    p.name,
+                    exc,
+                )
+        _backup_file(p, keep=3, righe_nuove=_righe_parquet(tmp) if parquet else None)
+    os.replace(tmp, p)
+    return True
+
+
+def _backup_file(
+    p: Path,
+    keep: int = 3,
+    *,
+    righe_nuove: int | None = None,
+    chiavi_nuove: frozenset[str] | None = None,
+) -> None:
     ""
 
 
@@ -2236,31 +2969,54 @@ def _backup_file(p: Path, keep: int = 3) -> None:
         _BACKUP_FALLITI[f"mkdir:{type(exc).__name__}"] = (
             _BACKUP_FALLITI.get(f"mkdir:{type(exc).__name__}", 0) + 1
         )
-        log.warning("pre-image NOT created for %s: the .backup folder cannot be created (%s)", p, exc)
+        log.warning(
+            F(
+                "pre-image NON creato per %s: la cartella .backup non nasce (%s)",
+                "pre-image NOT created for %s: the .backup folder cannot be created (%s)",
+            ),
+            p,
+            exc,
+        )
         return
-    ts = _dt_local.now(UTC).strftime("%Y%m%d-%H%M%S")
-    dest = backup_dir / f"{p.name}.{ts}"
-    try:
-        _shutil.copy2(p, dest)
-        os.chmod(dest, 0o600)
-    except OSError as exc:
-        chiave = f"copy:{type(exc).__name__}"
-        _BACKUP_FALLITI[chiave] = _BACKUP_FALLITI.get(chiave, 0) + 1
-        log.warning("pre-image NOT created for %s (%s): the write continues WITHOUT a safety net", p, exc)
-        return
+    copie = _copie_della_porta(p, backup_dir)
+    if copie and stesso_contenuto(p, copie[-1]):
 
-    backups = sorted(backup_dir.glob(f"{p.name}.*"))
-    for old in backups[:-keep]:
+        log.info(
+            F(
+                "copia di %s non rifatta: uguale all'ultima (%s)",
+                "copy of %s not redone: equal to the last one (%s)",
+            ),
+            p.name,
+            copie[-1].name,
+        )
+    else:
+        ts = _dt_local.now(UTC).strftime("%Y%m%d-%H%M%S")
+        dest = backup_dir / f"{p.name}.{ts}"
+
+        n = 1
+        while dest.exists():
+            dest = backup_dir / f"{p.name}.{ts}-{n}"
+            n += 1
         try:
-            log.debug("Removing old backup: %s", old)
-            old.unlink()
+            _shutil.copy2(p, dest)
+            os.chmod(dest, 0o600)
         except OSError as exc:
-            chiave = f"unlink:{type(exc).__name__}"
+            chiave = f"copy:{type(exc).__name__}"
             _BACKUP_FALLITI[chiave] = _BACKUP_FALLITI.get(chiave, 0) + 1
-            log.warning("old pre-image not removed (%s): %s", old, exc)
+            log.warning(
+                F(
+                    "pre-image NON creato per %s (%s): la scrittura prosegue SENZA rete",
+                    "pre-image NOT created for %s (%s): the write goes on WITHOUT a safety net",
+                ),
+                p,
+                exc,
+            )
+            return
+        copie = _copie_della_porta(p, backup_dir)
+    _ruota_copie(p, copie, keep, righe_nuove, chiavi_nuove)
 
 
-def safe_write_parquet(df, path, **kwargs) -> Path:
+def safe_write_parquet(df, path, *, chiave=None, non_scende=None, **kwargs) -> Path:
     ""
 
 
@@ -2270,20 +3026,24 @@ def safe_write_parquet(df, path, **kwargs) -> Path:
 
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-
-    if p.exists():
-        _backup_file(p, keep=3)
-
     tmp = p.with_name(p.name + ".tmp")
     try:
-        df.to_parquet(tmp, **kwargs)
-        tmp.rename(p)
+        if hasattr(df, "to_parquet"):
+            df.to_parquet(tmp, **kwargs)
+        else:
+            import pyarrow.parquet as _pq
+
+            kwargs.pop("index", None)
+            _pq.write_table(df, tmp, **kwargs)
+        scritto = metti_al_posto(tmp, p, chiave=chiave, non_scende=non_scende)
     except Exception:
 
         if tmp.exists():
             tmp.unlink(missing_ok=True)
         log.error("Failed to write parquet: %s", p)
         raise
+    if not scritto:
+        return p
     try:
         os.chmod(p, 0o600)
     except OSError:
@@ -2313,8 +3073,18 @@ def safe_write_json(
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     content = json.dumps(data, indent=indent, ensure_ascii=ensure_ascii, default=str)
+    # A file equal to the bytes on disk stays as it is, with its date and without a copy (as parquet and bytes do).
+    if not impostazione_scrittura("riscrivi_uguali") and _uguale_ai_byte(p, content.encode("utf-8")):
+        _segna_invariato(p, riga=False)
+        return p
     if backup and p.exists():
-        _backup_file(p, keep=3)
+        # the copy with more entries than the new file does not leave the rotation
+        _backup_file(
+            p,
+            keep=3,
+            righe_nuove=len(data) if isinstance(data, dict | list) else None,
+            chiavi_nuove=frozenset(str(k) for k in data) if isinstance(data, dict) else None,
+        )
     tmp = p.with_name(p.name + ".tmp")
 
 
@@ -2384,6 +3154,32 @@ def safe_write_text(path, text, *, encoding="utf-8", mode=0o600, fsync=False):
             if fsync:
                 fh.flush()
                 os.fsync(fh.fileno())
+        os.replace(tmp, str(p))
+        fatto = True
+    finally:
+        if not fatto and os.path.exists(tmp):
+            os.unlink(tmp)
+    if mode is not None:
+        try:
+            os.chmod(p, mode)
+        except OSError:
+            pass
+    return p
+
+
+def safe_write_bytes(path, dati: bytes, *, mode=0o600) -> Path:
+    ""
+
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if not impostazione_scrittura("riscrivi_uguali") and _uguale_ai_byte(p, dati):
+        _segna_invariato(p, riga=True)
+        return p
+    fd, tmp = tempfile.mkstemp(dir=str(p.parent), prefix=p.name + ".", suffix=".tmp")
+    fatto = False
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(dati)
         os.replace(tmp, str(p))
         fatto = True
     finally:
@@ -2781,47 +3577,178 @@ def compute_expected_cadence(
 _active_lock_fds: dict[str, object] = {}
 
 
+_LUCCHETTO_MARGINE_S = 60
+
+
+def _lucchetto_pid(testo: str) -> int | None:
+    ""
+
+    try:
+        pid = int(testo.strip())
+    except ValueError:
+        return None
+    return pid if 0 < pid < 2**31 else None
+
+
+def _lucchetto_vivo(pid: int) -> bool:
+    ""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _lucchetto_partito_dopo(pid: int, istante: float) -> bool | None:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+    import re
+    import subprocess
+    import time
+
+    adesso = time.time()
+    try:
+        risposta = subprocess.run(
+            ["/bin/ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True, timeout=5
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    eta = re.fullmatch(
+        r"(?:(\d{1,7})-)?(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2})",
+        (risposta.stdout or "").strip(),
+        re.ASCII,
+    )
+    if risposta.returncode != 0 or eta is None:
+        return None
+    giorni, ore, minuti, secondi = (int(x or 0) for x in eta.groups())
+    if ore > 23 or minuti > 59 or secondi > 59:
+        return None
+    return (
+        adesso - (((giorni * 24 + ore) * 60 + minuti) * 60 + secondi)
+        > istante + _LUCCHETTO_MARGINE_S
+    )
+
+
+def _lucchetto_avvio(pid: int) -> int | None:
+    ""
+
+
+
+    try:
+        import ctypes
+        import struct
+
+        libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        libproc.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+        libproc.proc_pid_rusage.restype = ctypes.c_int
+        buf = ctypes.create_string_buffer(512)
+        if libproc.proc_pid_rusage(pid, 4, buf) != 0:
+            return None
+
+        avvio = struct.unpack_from("=Q", buf.raw, 16 + 8 * 8)[0]
+
+    except Exception:  # noqa: BLE001
+        return None
+    return avvio or None
+
+
+def _lucchetto_file_avvio(name: str) -> Path:
+    ""
+    return DATA_ROOT / ".locks" / f"{name}.avvio"
+
+
+def _lucchetto_leggi_avvio(name: str) -> tuple[int, int] | None:
+    ""
+
+    import re
+
+    try:
+        with open(_lucchetto_file_avvio(name), "rb") as fh:
+            testo = fh.read(64)
+    except OSError:
+        return None
+    letto = re.fullmatch(rb"(\d{1,10}) (\d{1,20})\n?", testo)
+    if letto is None:
+        return None
+    return int(letto.group(1)), int(letto.group(2))
+
+
+def _lucchetto_scrivi_avvio(name: str) -> None:
+    ""
+
+    avvio = _lucchetto_avvio(os.getpid())
+    if avvio is None:
+        return
+    try:
+        percorso = _lucchetto_file_avvio(name)
+        percorso.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(percorso), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        try:
+            os.write(fd, f"{os.getpid()} {avvio}\n".encode())
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def _lucchetto_avvio_combacia(name: str, pid: int) -> bool:
+    ""
+
+
+    scritto = _lucchetto_leggi_avvio(name)
+    if scritto is None or scritto[0] != pid:
+        return False
+    avvio = _lucchetto_avvio(pid)
+    return avvio is not None and avvio == scritto[1]
+
+
 def acquire_pid_lock(name: str, *, logger: logging.Logger | None = None) -> bool:
     ""
 
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     lock_path = DATA_ROOT / f"{name}.pid"
-    # A data root that does not exist yet (first run, a fresh SBK_DATA_ROOT) must not
-    # turn into a FileNotFoundError when the pid file is written.
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
 
-
-    if lock_path.exists():
-        try:
-            old_pid = int(lock_path.read_text().strip())
-            os.kill(old_pid, 0)
-
-            msg = f"[{name}] Another instance running (PID {old_pid}). Skipping."
-            if logger:
-                logger.warning(msg)
-            else:
-                print(msg, file=sys.stderr)
-            return False
-        except ProcessLookupError:
-
-            lock_path.unlink(missing_ok=True)
-        except ValueError:
-
-            lock_path.unlink(missing_ok=True)
-        except PermissionError:
-
-            return False
-
-
-    try:
-        fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        os.write(fd, str(os.getpid()).encode())
-        os.close(fd)
-    except FileExistsError:
-
-        return False
+    def _avvisa(msg: str) -> None:
+        if logger:
+            logger.warning(msg)
+        else:
+            print(msg, file=sys.stderr)
 
 
 
@@ -2834,38 +3761,124 @@ def acquire_pid_lock(name: str, *, logger: logging.Logger | None = None) -> bool
 
     try:
         import fcntl
-
+    except ImportError:
+        fcntl = None
+    fd = None
+    if fcntl is not None:
         lock_dir = DATA_ROOT / ".locks"
         lock_dir.mkdir(parents=True, exist_ok=True)
         flock_path = lock_dir / f"{name}.lock"
         fd = open(flock_path, "w")  # noqa: SIM115
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
             os.set_inheritable(fd.fileno(), False)
-            _active_lock_fds[name] = fd
         except BlockingIOError:
 
+
+
             fd.close()
-            lock_path.unlink(missing_ok=True)
-            msg = f"[{name}] Another instance holds the lock. Skipping."
-            if logger:
-                logger.warning(msg)
+            try:
+                tenuto_da = _lucchetto_pid(lock_path.read_text())
+            except (OSError, ValueError):
+                tenuto_da = None
+            if tenuto_da is not None and _lucchetto_vivo(tenuto_da):
+                _avvisa(f"[{name}] Another instance running (PID {tenuto_da}). Skipping.")
             else:
-                print(msg, file=sys.stderr)
+                _avvisa(f"[{name}] Another instance holds the lock. Skipping.")
             return False
         except OSError:
 
 
             fd.close()
-    except ImportError:
-        pass
+            fd = None
 
+    def _lascia() -> None:
+        ""
+        if fd is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                fd.close()
+            except OSError:
+                pass
+
+
+
+    try:
+        with open(lock_path, "rb") as fh:
+            vecchio = _lucchetto_pid(fh.read().decode("utf-8", "replace"))
+            st = os.fstat(fh.fileno())
+            scritto = max(st.st_ctime, st.st_mtime, getattr(st, "st_birthtime", 0.0))
+        c_era = True
+    except FileNotFoundError:
+        c_era, vecchio, scritto = False, None, 0.0
+    except OSError:
+
+        _lascia()
+        _avvisa(f"[{name}] Another instance holds the lock. Skipping.")
+        return False
+    if vecchio is not None and _lucchetto_vivo(vecchio):
+
+        riciclato = fd is not None and _lucchetto_partito_dopo(vecchio, scritto)
+        if riciclato is None:
+
+            riciclato = not _lucchetto_vivo(vecchio)
+        elif riciclato and _lucchetto_avvio_combacia(name, vecchio):
+
+
+            riciclato = False
+        if not riciclato:
+            _lascia()
+            _avvisa(f"[{name}] Another instance running (PID {vecchio}). Skipping.")
+            return False
+    if c_era:
+
+        try:
+            lock_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+    try:
+        pfd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(pfd, str(os.getpid()).encode())
+        os.close(pfd)
+    except FileExistsError:
+
+        _lascia()
+        return False
+    _lucchetto_scrivi_avvio(name)
+
+    if fd is not None:
+        _active_lock_fds[name] = fd
     atexit.register(lambda: release_pid_lock(name))
     return True
 
 
 def release_pid_lock(name: str) -> None:
     ""
+
+
+
+
+
+    lock_path = DATA_ROOT / f"{name}.pid"
+    try:
+        mio = _lucchetto_pid(lock_path.read_text()) == os.getpid()
+    except (OSError, ValueError):
+        mio = False
+    if mio:
+        try:
+            lock_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    scritto = _lucchetto_leggi_avvio(name)
+    if scritto is not None and scritto[0] == os.getpid():
+        try:
+            _lucchetto_file_avvio(name).unlink(missing_ok=True)
+        except OSError:
+            pass
 
     fd = _active_lock_fds.pop(name, None)
     if fd is not None:
@@ -2876,11 +3889,6 @@ def release_pid_lock(name: str) -> None:
             fd.close()
         except (ImportError, OSError):
             pass
-
-    try:
-        (DATA_ROOT / f"{name}.pid").unlink(missing_ok=True)
-    except OSError:
-        pass
 
 
 

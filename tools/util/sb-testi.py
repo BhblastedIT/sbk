@@ -50,6 +50,10 @@ ORA = re.compile(r"\b\d{1,2}:\d{2}\b")
 STILE_OPZIONALE: frozenset[str] = frozenset()
 
 
+STILE_OPZIONALE: frozenset[str] = frozenset()
+
+
+
 def controlla(testo: str, chiave: str = "") -> list[str]:
     ""
     out = []
@@ -95,6 +99,7 @@ def _da_modulo(spec: str) -> dict[str, str]:
             nodo.value, ast.Dict
         ):
             out = {}
+
             for k, v in zip(nodo.value.keys, nodo.value.values):  # noqa: B905 also runs with the system python3
                 try:
                     out[str(ast.literal_eval(k))] = str(ast.literal_eval(v))

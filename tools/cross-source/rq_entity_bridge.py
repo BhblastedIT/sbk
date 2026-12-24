@@ -16,10 +16,11 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri
+
 from sbk_config import (
     ENRICHED_DIR,
     KNOWLEDGE_ENTITIES_DIR,
-    OWNER_NAME,
     RQ_DIR,
 )
 
@@ -559,31 +560,61 @@ def resolve(bridge: dict[str, str], identifier: str) -> str | None:
 
     id_parts = _name_parts(name_norm)
     if len(id_parts) >= 2:
-        candidates = []
-        for key, pid in bridge.items():
-            if key.startswith("__"):
-                continue
-
-            if (
-                "@" in key
-                or key.startswith("p_")
-                or key.startswith("person_")
-                or key.startswith("pu_")
-            ):
-                continue
-            key_parts = _name_parts(key)
-            if len(key_parts) < 2:
-                continue
-
-            if id_parts.issubset(key_parts) or key_parts.issubset(id_parts):
-                candidates.append((key, pid))
 
 
-        unique_pids = {pid for _, pid in candidates}
+
+
+
+        parti, per_parola = _indice_nomi(bridge)
+        viste: set[str] = set()
+        unique_pids: set = set()
+        for w in id_parts:
+            for key in per_parola.get(w, ()):
+                if key in viste:
+                    continue
+                viste.add(key)
+                key_parts = parti[key]
+
+                if id_parts.issubset(key_parts) or key_parts.issubset(id_parts):
+                    unique_pids.add(bridge[key])
+
+                    if len(unique_pids) > 1:
+                        return None
         if len(unique_pids) == 1:
-            return candidates[0][1]
+            return next(iter(unique_pids))
 
     return None
+
+
+
+
+_INDICE_NOMI: list = [None, -1, {}, {}]
+
+
+def _indice_nomi(bridge: dict[str, str]) -> tuple[dict[str, frozenset], dict[str, list[str]]]:
+    ""
+
+
+
+    voce = _INDICE_NOMI
+    if voce[0] is bridge and voce[1] == len(bridge):
+        return voce[2], voce[3]
+    parti: dict[str, frozenset] = {}
+    per_parola: dict[str, list[str]] = {}
+    for key in bridge:
+        if key.startswith("__"):
+            continue
+
+        if "@" in key or key.startswith("p_") or key.startswith("person_") or key.startswith("pu_"):
+            continue
+        key_parts = _name_parts(key)
+        if len(key_parts) < 2:
+            continue
+        parti[key] = frozenset(key_parts)
+        for w in key_parts:
+            per_parola.setdefault(w, []).append(key)
+    voce[:] = [bridge, len(bridge), parti, per_parola]
+    return parti, per_parola
 
 
 
@@ -739,11 +770,8 @@ def main():
         identifiers = (
             args.test
             if args.test
-            else [
-                *([OWNER_NAME] if OWNER_NAME else []),
-                "person_00000000",
-                "not-a-real-person@nowhere.example",
-            ]
+
+            else dati_propri.carica("rq_entity_bridge", "IDENTIFICATORI_DI_PROVA", [])
         )
         log.info("  Resolution tests:")
         log.info("  %s", "-" * 50)

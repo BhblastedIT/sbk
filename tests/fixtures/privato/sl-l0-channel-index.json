@@ -1,0 +1,66 @@
+{
+  "CHAT_CLIENTE_PER_ID": {
+    "C00000000A1": "chat-cliente-uno",
+    "C00000000A2": "chat-cliente-due",
+    "C00000000A3": "chat-cliente-tre",
+    "C00000000A4": "chat-cliente-quattro",
+    "C00000000A5": "chat-cliente-cinque",
+    "C00000000A6": "chat-cliente-sei"
+  },
+  "CLIENT_WORKSPACE": "T0000000002",
+  "ENTERPRISE_ORG_ID": "E0000000001",
+  "KNOWN_WORKSPACES": [
+    [
+      "T0000000001",
+      "Spazio Uno"
+    ],
+    [
+      "T0000000002",
+      "Spazio Due"
+    ],
+    [
+      "T0000000003",
+      "Spazio Tre"
+    ],
+    [
+      "T0000000004",
+      "Spazio Quattro"
+    ],
+    [
+      "T0000000005",
+      "Spazio Cinque"
+    ],
+    [
+      "T0000000006",
+      "Spazio Sei"
+    ],
+    [
+      "T0000000007",
+      "Spazio Sette"
+    ],
+    [
+      "T0000000008",
+      "Azienda Sei"
+    ],
+    [
+      "T0000000009",
+      "Spazio Otto"
+    ],
+    [
+      "T0000000010",
+      "Spazio Nove"
+    ],
+    [
+      "T0000000011",
+      "Spazio Dieci"
+    ],
+    [
+      "T0000000012",
+      "Voce_uno"
+    ]
+  ],
+  "NOMI_INTERNI_DI_CASA": [
+    "-gruppo-finto$",
+    "spese-citta-finta"
+  ]
+}

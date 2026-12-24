@@ -35,15 +35,35 @@ def _ensure_dir() -> None:
     SYSTEM_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _first_line_date() -> str | None:
+    ""
+    try:
+        with open(LEDGER_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                ts = str(json.loads(line).get("ts", ""))
+                return ts[:10] if len(ts) >= 10 else None
+    except (OSError, ValueError, AttributeError):
+        return None
+    return None
+
+
 def _maybe_rotate() -> None:
     ""
+
+
+
     global _last_rotation_date
 
     today = datetime.now(UTC).strftime("%Y-%m-%d")
 
 
-    if _last_rotation_date is not None and _last_rotation_date != today:
-        _do_rotate(_last_rotation_date)
+    if _last_rotation_date != today:
+        first = _first_line_date()
+        if first and first != today:
+            _do_rotate(first)
 
     _last_rotation_date = today
 
@@ -77,6 +97,47 @@ def _do_rotate(date_suffix: str) -> None:
         except OSError as e:
             log.warning("Ledger rotation failed: %s", e)
     log.info("API ledger rotated -> %s", archive.name)
+
+
+def _ledger_files(cutoff_epoch: float) -> list[Path]:
+    ""
+
+
+
+
+
+    files: list[Path] = []
+    if SYSTEM_DIR.exists():
+        for f in sorted(SYSTEM_DIR.glob("api-call-ledger-*.jsonl")):
+            try:
+                if f.stat().st_mtime >= cutoff_epoch:
+                    files.append(f)
+            except OSError:
+                continue
+    if LEDGER_FILE.exists():
+        files.append(LEDGER_FILE)
+    return files
+
+
+def _entries_since(cutoff_epoch: float):
+    ""
+    cutoff_ts = datetime.fromtimestamp(cutoff_epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%S")
+    for filepath in _ledger_files(cutoff_epoch):
+        try:
+            with open(filepath, encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        entry = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if entry.get("ts", "") < cutoff_ts:
+                        continue
+                    yield entry
+        except OSError:
+            continue
 
 
 def log_api_call(
@@ -224,63 +285,34 @@ def get_stats(hours: int = 1) -> dict:
 
 
 
-    cutoff = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S")
 
-    cutoff_epoch = time.time() - hours * 3600
-    cutoff_ts = datetime.fromtimestamp(cutoff_epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%S")
 
     by_service: dict[str, dict] = {}
     recent_writes: list[dict] = []
     recent_errors: list[dict] = []
     total = 0
 
-    if not LEDGER_FILE.exists():
-        return {
-            "window_hours": hours,
-            "total": 0,
-            "by_service": {},
-            "recent_writes": [],
-            "recent_errors": [],
-        }
+    for entry in _entries_since(time.time() - hours * 3600):
+        total += 1
+        svc = entry.get("service", "unknown")
+        direction = entry.get("direction", "READ")
+        status = entry.get("status", "ok")
 
-    try:
-        with open(LEDGER_FILE, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+        if svc not in by_service:
+            by_service[svc] = {"READ": 0, "WRITE": 0, "errors": 0, "rate_limited": 0}
 
-                ts = entry.get("ts", "")
-                if ts < cutoff_ts:
-                    continue
+        bucket = by_service[svc]
+        if direction in ("READ", "WRITE"):
+            bucket[direction] += 1
+        if status == "error":
+            bucket["errors"] += 1
+        if status == "rate_limited":
+            bucket["rate_limited"] += 1
 
-                total += 1
-                svc = entry.get("service", "unknown")
-                direction = entry.get("direction", "READ")
-                status = entry.get("status", "ok")
-
-                if svc not in by_service:
-                    by_service[svc] = {"READ": 0, "WRITE": 0, "errors": 0, "rate_limited": 0}
-
-                bucket = by_service[svc]
-                if direction in ("READ", "WRITE"):
-                    bucket[direction] += 1
-                if status == "error":
-                    bucket["errors"] += 1
-                if status == "rate_limited":
-                    bucket["rate_limited"] += 1
-
-                if direction == "WRITE":
-                    recent_writes.append(entry)
-                if status in ("error", "rate_limited"):
-                    recent_errors.append(entry)
-
-    except OSError:
-        pass
+        if direction == "WRITE":
+            recent_writes.append(entry)
+        if status in ("error", "rate_limited"):
+            recent_errors.append(entry)
 
     return {
         "window_hours": hours,
@@ -357,43 +389,20 @@ def get_cost_summary(hours: int = 24) -> dict:
 
 
 
-    cutoff_epoch = time.time() - hours * 3600
-    cutoff_ts = datetime.fromtimestamp(cutoff_epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%S")
+
+
 
     svc_data: dict[str, dict] = {}
     total_calls = 0
 
-    if not LEDGER_FILE.exists():
-        return {
-            "hours": hours,
-            "total_cost_usd": 0,
-            "daily_projection_usd": 0,
-            "total_calls": 0,
-            "by_service": [],
-        }
-
-    try:
-        with open(LEDGER_FILE, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if entry.get("ts", "") < cutoff_ts:
-                    continue
-
-                total_calls += 1
-                svc = entry.get("service", "unknown")
-                if svc not in svc_data:
-                    svc_data[svc] = {"calls": 0, "tokens_in": 0, "tokens_out": 0}
-                svc_data[svc]["calls"] += 1
-                svc_data[svc]["tokens_in"] += entry.get("tokens_in", 0)
-                svc_data[svc]["tokens_out"] += entry.get("tokens_out", 0)
-    except OSError:
-        pass
+    for entry in _entries_since(time.time() - hours * 3600):
+        total_calls += 1
+        svc = entry.get("service", "unknown")
+        if svc not in svc_data:
+            svc_data[svc] = {"calls": 0, "tokens_in": 0, "tokens_out": 0}
+        svc_data[svc]["calls"] += 1
+        svc_data[svc]["tokens_in"] += entry.get("tokens_in", 0)
+        svc_data[svc]["tokens_out"] += entry.get("tokens_out", 0)
 
     by_service = []
     total_cost = 0.0

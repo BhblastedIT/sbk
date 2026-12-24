@@ -19,16 +19,17 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from pipeline_decorator import PermanentAPIError
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[2] / "tools")
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
 
-from sbk_config import OWN_NAMES_NORMALIZED, OWNER_LABEL, OWNER_NAME  # noqa: E402
+
+
+
+_TITOLARE = "the owner"
 
 log = logging.getLogger("rq.typing")
-
-
-
-SONNET_MODEL = "claude-sonnet-4-5-20250929"
-HAIKU_MODEL = "claude-haiku-4-5-20251001"
 
 
 
@@ -364,9 +365,7 @@ def load_personio_index(personio_dir: Path) -> dict[str, dict]:
 
 
 
-# Attio list-name substrings that mark fundraising/sourcing lists.
-# Populate from your user config for your own workspace; empty by default.
-LISTE_RACCOLTA: tuple[str, ...] = ()
+LISTE_RACCOLTA = ("sourcing", "deal-flow")
 
 
 DOMINI_GENERICI = frozenset(
@@ -500,10 +499,11 @@ def load_attio_investor_domains(attio_dir: Path) -> set[str]:
 
 
 
-# Your full names (sbk.config.json owner, own_names), also surname first.
+
+
+_PARTI_NOME_OWNER = (dati_propri.carica("sb_plaud", "OWNER", "") or "\x00 \x00").split()
 OWNER_NOMI_INTERI = frozenset(
-    OWN_NAMES_NORMALIZED
-    | ({" ".join(reversed(OWNER_NAME.lower().split()))} if len(OWNER_NAME.split()) > 1 else set())
+    {_PARTI_NOME_OWNER[0] + " " + _PARTI_NOME_OWNER[-1], _PARTI_NOME_OWNER[-1] + " " + _PARTI_NOME_OWNER[0]}
 )
 
 
@@ -605,7 +605,7 @@ def rules_based_typing(
                 return (
                     "manager",
                     "certain",
-                    f"Your supervisor matches: {emp.get('first_name')} {emp.get('last_name')}",
+                    f"{_TITOLARE}'s supervisor matches: {emp.get('first_name')} {emp.get('last_name')}",
                 )
 
 
@@ -658,169 +658,8 @@ def rules_based_typing(
 
 
 
-SYSTEM_PROMPT = (
-    "You are a relationship classifier for a professional network analysis tool. "
-    "Given interaction data between two professionals, classify their relationship type. "
-    "Respond ONLY in valid JSON format. No additional text."
-)
-
-CLASSIFICATION_PROMPT = """Analyze the relationship between {person_a} and {person_b}.
-
-Context:
-- {person_a}: the user, who owns this knowledge base
-- {person_b}: {role_b}{company_b}
-- Interaction period: {first_date} to {last_date}
-- Total weighted interactions: {total_interactions}
-- Channels used: {channels}
-- Reciprocity score: {reciprocity}
-
-Sample interactions (most recent):
-{interaction_samples}
-
-Classify this relationship into exactly ONE of these types:
-- colleague_team: Same team, daily interaction, multi-channel
-- colleague_project: Intense but temporary collaboration
-- direct_report: Person B reports to Person A (hierarchical)
-- manager: Person B is Person A's manager
-- vendor: Service provider, consultant, contractor
-- investor: Financial investor, VC, angel
-- business_partner: Business negotiation, contracts, joint ventures
-- professional_friend: Informal, multi-topic, low but consistent frequency
-- family_personal: Personal/family content, non-work
-- ex_employee: Former employee, left the company
-- acquaintance: Few interactions, no clear pattern
-- introduced: First interaction via introduction
-
-Also determine confidence:
-- "certain": clear evidence from multiple sources (>0.85)
-- "probable": reasonable inference (0.6-0.85)
-- "unverified": insufficient evidence (<0.6)
-
-Respond ONLY in JSON:
-{{"type": "...", "confidence": "...", "evidence": "brief 1-sentence explanation"}}"""
 
 
-def build_llm_prompt(
-    person_name: str,
-    person_role: str | None = None,
-    person_company: str | None = None,
-    first_date: str | None = None,
-    last_date: str | None = None,
-    total_interactions: float = 0.0,
-    channels: list[str] | None = None,
-    reciprocity: float = 0.0,
-    interaction_samples: list[dict] | None = None,
-) -> str:
-    ""
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    role_b = person_role or "unknown role"
-    company_b = f" at {person_company}" if person_company else ""
-
-    samples_text = ""
-    if interaction_samples:
-        for sample in interaction_samples[:10]:
-            date = sample.get("date", "?")
-            channel = sample.get("channel", "?")
-            summary = str(sample.get("summary", ""))[:200]
-            samples_text += f"- [{date}] ({channel}) {summary}\n"
-    else:
-        samples_text = "- No interaction samples available\n"
-
-    return CLASSIFICATION_PROMPT.format(
-        person_a=OWNER_LABEL,
-        person_b=person_name,
-        role_b=role_b,
-        company_b=company_b,
-        first_date=first_date or "unknown",
-        last_date=last_date or "unknown",
-        total_interactions=round(total_interactions, 1),
-        channels=", ".join(channels or []),
-        reciprocity=round(reciprocity, 2),
-        interaction_samples=samples_text.strip(),
-    )
-
-
-def parse_llm_response(response: str) -> tuple[str, str, str]:
-    ""
-
-
-
-
-    try:
-        text = response.strip()
-
-        if "```" in text:
-            match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
-            if match:
-                text = match.group(1)
-
-
-        start = text.find("{")
-        end = text.rfind("}")
-        if start >= 0 and end > start:
-            text = text[start : end + 1]
-
-        data = json.loads(text)
-
-        rel_type = str(data.get("type", "")).strip().lower()
-        confidence = str(data.get("confidence", "")).strip().lower()
-        evidence = str(data.get("evidence", "")).strip()
-
-
-        if rel_type not in VALID_TYPES:
-            log.warning("LLM returned invalid type: %s", rel_type)
-            rel_type = "acquaintance"
-            confidence = "unverified"
-
-
-        if confidence not in ("certain", "probable", "unverified"):
-            confidence = "unverified"
-
-        return rel_type, confidence, evidence
-
-    except (json.JSONDecodeError, KeyError, TypeError) as exc:
-        log.warning("Failed to parse LLM response: %s — %s", exc, response[:200])
-        return "acquaintance", "unverified", "Failed to parse LLM classification"
-
-
-
-
-
-def select_model(composite_score: float) -> str:
-    ""
-
-
-
-
-
-
-
-    if composite_score > 5.0:
-        return SONNET_MODEL
-    return HAIKU_MODEL
-
-
-def should_escalate(confidence: str, model_used: str) -> bool:
-    ""
-
-
-
-
-    return confidence == "unverified" and model_used == HAIKU_MODEL
 
 
 
@@ -865,21 +704,11 @@ def load_golden_overrides(golden_path: Path | None = None) -> dict[str, dict]:  
 def classify_relationship(
     person_email: str,
     person_name: str,
-    composite_score: float,
     personio_index: dict[str, dict],
     attio_investors: set[str],
-    interaction_samples: list[dict] | None = None,
-    person_role: str | None = None,
-    person_company: str | None = None,
-    first_date: str | None = None,
-    last_date: str | None = None,
-    total_interactions: float = 0.0,
     channels: list[str] | None = None,
-    reciprocity: float = 0.0,
     owner_team: str | None = None,
     owner_supervisor: str | None = None,
-    rules_only: bool = False,
-    call_llm_fn=None,
 
     docusign_types: dict[str, list[str]] | None = None,
     personio_enrichment: dict[str, dict] | None = None,
@@ -888,12 +717,6 @@ def classify_relationship(
     interaction_count: int | None = None,
 ) -> dict:
     ""
-
-
-
-
-
-
 
 
 
@@ -961,70 +784,13 @@ def classify_relationship(
             "model_used": None,
         }
 
-    if rules_only:
 
 
 
-        return {
-            "type": "unknown",
-            "confidence": "unverified",
-            "evidence": "No structural data, unknown type",
-            "method": "rules_fallback",
-            "model_used": None,
-        }
-
-
-    if call_llm_fn is None:
-        from xs_l3_common import call_claude
-
-        call_llm_fn = call_claude
-
-    model = select_model(composite_score)
-    prompt = build_llm_prompt(
-        person_name=person_name,
-        person_role=person_role,
-        person_company=person_company,
-        first_date=first_date,
-        last_date=last_date,
-        total_interactions=total_interactions,
-        channels=channels,
-        reciprocity=reciprocity,
-        interaction_samples=interaction_samples,
-    )
-
-    try:
-        response = call_llm_fn(prompt=prompt, system=SYSTEM_PROMPT, model=model)
-        rel_type, confidence, evidence = parse_llm_response(response)
-
-
-        if should_escalate(confidence, model):
-            log.info("Escalating %s from Haiku to Sonnet (unverified)", person_name)
-            response2 = call_llm_fn(prompt=prompt, system=SYSTEM_PROMPT, model=SONNET_MODEL)
-            rel_type, confidence, evidence = parse_llm_response(response2)
-            model = SONNET_MODEL
-
-        return {
-            "type": rel_type,
-            "confidence": confidence,
-            "evidence": evidence,
-            "method": "llm",
-            "model_used": model,
-        }
-
-    except PermanentAPIError:
-
-
-
-        raise
-
-    except Exception as exc:
-        log.error("LLM classification failed for %s: %s", person_name, exc)
-        return {
-
-
-            "type": None,
-            "confidence": "unverified",
-            "evidence": f"LLM error: {exc}",
-            "method": "llm_error",
-            "model_used": model,
-        }
+    return {
+        "type": "unknown",
+        "confidence": "unverified",
+        "evidence": "No structural data, unknown type",
+        "method": "rules_fallback",
+        "model_used": None,
+    }

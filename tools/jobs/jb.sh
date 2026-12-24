@@ -39,7 +39,8 @@
 _JB_HERE="${BASH_SOURCE[0]:-$0}"
 _JB_SBK="${SBK:-$(cd "$(dirname "$_JB_HERE")/../.." 2>/dev/null && pwd)}"
 _JB_REC="$_JB_SBK/tools/jobs/jb-record.py"
-_JB_DIR="${SBK_DATA_ROOT:-$HOME/.sbk-data}/jobs"
+# (03/12/2026) la stessa radice di jb_model.JOBS_ROOT: SBK_JOBS_ROOT la sposta per le prove
+_JB_DIR="${SBK_JOBS_ROOT:-${SBK_DATA_ROOT:-$HOME/.sbk-data}/jobs}"
 _JB_JOB=""
 _JB_DONE=0
 _JB_T0=0
@@ -77,7 +78,7 @@ _jb_raw() {
   printf '{"job":"%s","phase":"%s","at":"%s","outcome":%s,"detail":"%s","expected_at":null,"host":"%s","pid":%s,"via":"bash-fallback"}\n' \
     "$job" "$phase" "$at" \
     "$([[ -n "$outcome" ]] && printf '"%s"' "$outcome" || printf 'null')" \
-    "${esc:0:400}" "$(hostname -s 2>/dev/null || echo '?')" "$$" >> "$file" 2>/dev/null || true
+    "${esc:0:400}" "$(/usr/sbin/scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null || echo '?')" "$$" >> "$file" 2>/dev/null || true
 }
 
 _jb_call() {
@@ -97,6 +98,18 @@ _jb_call() {
 jb_start() {
   _JB_JOB="$1"; _JB_DONE=0
   _JB_T0="$(date +%s)"
+
+
+
+
+  if [[ -z "$_JB_MANO" && -f "$_JB_DIR/lancio-$_JB_JOB.txt" ]]; then
+    local _jb_m
+    _jb_m="$(stat -f %m "$_JB_DIR/lancio-$_JB_JOB.txt" 2>/dev/null || echo 0)"
+    if (( _JB_T0 - _jb_m <= 120 && _JB_T0 - _jb_m >= -5 )); then
+      _JB_MANO="[manuale]"
+      mv -f "$_JB_DIR/lancio-$_JB_JOB.txt" "$_JB_DIR/lancio-$_JB_JOB.txt.usato" 2>/dev/null || true
+    fi
+  fi
   _jb_call start "$_JB_JOB"
   trap '_jb_trap $?' EXIT
 }

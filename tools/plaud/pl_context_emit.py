@@ -54,18 +54,47 @@ except ImportError:  # pragma: no cover
 
 
 
-from sbk_config import OWNER_FIRST_NAME, OWNER_SPEAKER_LABELS, owner_name_regex  # noqa: E402
 
-# Your names and speaker labels, from sbk.config.json (owner, own_names).
-OWNER_NAMES: frozenset[str] = frozenset(OWNER_SPEAKER_LABELS)
-# The name used in the "e' <name>" claims about you (pl_resolver reads it too).
-OWNER_CLAIM_NAME: str = OWNER_FIRST_NAME or "owner"
+import dati_propri  # noqa: E402
 
 
+OWNER_NAMES: frozenset[str] = frozenset(dati_propri.carica("pl_context_emit", "OWNER_NAMES", []))
 
-# Phrases that identify the owner as the speaker (company references and
-# recurring turns of phrase). Load from user config; empty by default.
-_OWNER_IDENTITY_PHRASES: tuple[str, ...] = ()
+
+
+_NOME_OWNER_BATTESIMO = (dati_propri.carica("sb_plaud", "OWNER", "") or "\x00").split()[0]
+
+
+_ETICHETTA_TITOLARE = (dati_propri.carica("sb_plaud", "OWNER", "") or "owner").split()[0]
+
+
+_VOCATIVI_TITOLARE = dati_propri.carica("pl_context_emit", "VOCATIVI", [], facoltativa=True)
+_PRESENTAZIONI_TITOLARE = dati_propri.carica(
+    "pl_context_emit", "PRESENTAZIONI", [], facoltativa=True
+)
+_ALT_VOCATIVI = "|".join(re.escape(x) for x in (_NOME_OWNER_BATTESIMO, *_VOCATIVI_TITOLARE))
+_ALT_PRESENTAZIONI = "|".join(re.escape(x) for x in (_NOME_OWNER_BATTESIMO, *_PRESENTAZIONI_TITOLARE))
+
+
+
+_OWNER_IDENTITY_PHRASES: tuple[str, ...] = (
+    "la nostra azienda",
+    "il nostro team",
+    "i nostri clienti",
+    "il nostro fatturato",
+    "la nostra piattaforma",
+    "la mia azienda",
+    *dati_propri.carica(
+        "pl_context_emit", "FRASI_DI_CASA", []
+    ),
+
+
+    *(
+        f
+        for f in dati_propri.carica("pl_context_emit", "FRASI_DEL_TITOLARE", [], facoltativa=True)
+        if f
+    ),
+)
 
 
 
@@ -523,7 +552,7 @@ def extract_owner_clues(
             if any(t in OWNER_NAMES for t in name_tokens) or name in OWNER_NAMES:
                 ev = Evidence(
                     source=EvidenceSource.TRANSCRIPT_CONTEXT,
-                    claim=f"e' {OWNER_CLAIM_NAME}",
+                    claim=f"e' {_ETICHETTA_TITOLARE}",
                     weight=0.95,
                     direction=EvidenceDirection.SUPPORT,
                     quote=_trunc_quote(content),
@@ -540,7 +569,7 @@ def extract_owner_clues(
             if phrase in text_lower:
                 ev = Evidence(
                     source=EvidenceSource.TRANSCRIPT_CONTEXT,
-                    claim=f"e' {OWNER_CLAIM_NAME}",
+                    claim=f"e' {_ETICHETTA_TITOLARE}",
                     weight=0.70,
                     direction=EvidenceDirection.SUPPORT,
                     quote=_trunc_quote(content),
@@ -557,14 +586,17 @@ def extract_owner_clues(
 
 
         if re.search(
-            rf"\b{owner_name_regex()}\b",
+            rf"\b(?:{_ALT_VOCATIVI})\b",
             text_lower,
         ):
 
-            if not re.search(rf"\b(?:io|sono|mi chiamo|i'm|this is)\s+{owner_name_regex()}\b", text_lower):
+            if not re.search(rf"\b(?:io|sono|mi chiamo|i'm|this is)\s+(?:{_ALT_PRESENTAZIONI})\b", text_lower):
                 ev = Evidence(
                     source=EvidenceSource.TRANSCRIPT_CONTEXT,
-                    claim=f"NON e' {OWNER_CLAIM_NAME}",
+
+
+
+                    claim=f"NON e' {_ETICHETTA_TITOLARE}",
 
 
 
@@ -576,7 +608,7 @@ def extract_owner_clues(
                         "signal": "S2_addresses_owner",
                         "speaker_id": speaker_id,
                         "segment_index": i,
-                        "contradict_identity": OWNER_CLAIM_NAME,
+                        "contradict_identity": _ETICHETTA_TITOLARE,
                     },
                 )
                 evidences.append(ev)

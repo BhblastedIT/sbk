@@ -13,6 +13,21 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+
+
+def _non_si_aprono() -> tuple[str, ...]:
+    return ()
+
+
+
+
+def _e_chiuso(percorso, chiusi) -> bool:
+    ""
+
+    p = Path(percorso).as_posix()
+    return any(p == c or p.endswith("/" + c) for c in chiusi)
+
+
 __all__ = [
     "Finding",
     "build_baseline",
@@ -195,8 +210,11 @@ def scan_tree(
 
         "_deprecated",
     }
+    chiusi = _non_si_aprono()
     for path in sorted(root.rglob("*.py")):
         if any(part in _excluded for part in path.parts):
+            continue
+        if _e_chiuso(path.resolve(), chiusi):
             continue
         rel = _relpath(path, root)
         try:

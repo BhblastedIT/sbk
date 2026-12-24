@@ -1,0 +1,16 @@
+[
+ {
+  "start_time": 0,
+  "end_time": 4200,
+  "content": "testo finto uno",
+  "speaker": "Persona Finta",
+  "original_speaker": "Speaker 1"
+ },
+ {
+  "start_time": 4200,
+  "end_time": 9000,
+  "content": "testo finto due",
+  "speaker": "Speaker 2",
+  "original_speaker": "Speaker 2"
+ }
+]

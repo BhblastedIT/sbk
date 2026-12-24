@@ -1,0 +1,22 @@
+
+
+job_id: email-l1-receipts
+cmd: python3
+args:
+- tools/email/em-l1-receipts.py
+timeout_s: 900
+lock: pipeline-run
+paid: false
+cadence_minutes: 0
+night_ok: true
+cascade: false
+state: 'off'
+owner_area: L1-finance
+backend: subprocess
+fragile: false
+artifact_refs:
+- receipts-email
+forbidden_adapter_types:
+- reverse-eng
+perimeter: receipts-email
+description: 'Email ricevute/pagamenti L0 -> receipts (finance/receipts.parquet). Gated write-guard, nessun LLM.'

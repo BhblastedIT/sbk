@@ -58,8 +58,22 @@ def compute_cost_report(
     svc: dict[str, dict] = {}
     total_calls = 0
 
+
+
+
+    file_letti: list[Path] = []
+    if ledger_path is None:
+        for f in sorted(path.parent.glob("api-call-ledger-*.jsonl")):
+            try:
+                if f.stat().st_mtime >= cutoff_epoch:
+                    file_letti.append(f)
+            except OSError:
+                continue
     if path.exists():
-        with open(path, encoding="utf-8") as fh:
+        file_letti.append(path)
+
+    for letto in file_letti:
+        with open(letto, encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -148,7 +162,7 @@ def compute_cost_report(
                     "type": "paid_errors",
                     "service": s,
                     "paid_errors": d["paid_errors"],
-                    "detail": f"{d['paid_errors']} chiamate paid errate = spesa senza risultato",
+                    "detail": f"{d['paid_errors']} failed paid calls = spend with no result",
                 }
             )
 

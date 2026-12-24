@@ -24,6 +24,11 @@ if str(_TOOLS / "cross-source") not in sys.path:
 
 from conteggio import Conteggio  # noqa: E402
 
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[1] / "tools")
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
+
 
 
 
@@ -251,9 +256,10 @@ def attendees_produzione(grezzo: str) -> list[str]:
 
 
 
-# Addresses of yours missing from "own_emails"; with a complete
-# sbk.config.json there are none, so the set stays empty.
-ALIAS_DI_OWNER_NON_DICHIARATI: frozenset[str] = frozenset()
+
+ALIAS_DI_OWNER_NON_DICHIARATI = frozenset(
+    dati_propri.carica("cooccorrenza", "ALIAS_DI_OWNER_NON_DICHIARATI", [])
+)
 
 
 def attendees_json(grezzo: str, alias_completi: bool = False) -> list[str]:

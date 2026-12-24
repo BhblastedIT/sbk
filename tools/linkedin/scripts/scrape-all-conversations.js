@@ -48,8 +48,11 @@ const {
 
 const LINKEDIN_STORAGE = './linkedin-session.json';
 const ownUrn = require('./li-own-urn.js');
-// Your own member id: SBK_LINKEDIN_OWN_URN or sbk.config.json linkedin.own_urn, else read from the mailbox the messaging page asks for.
-let MY_URN = ownUrn.ownUrnFromConfig();
+const dati_propri = require('../dati_propri.js');
+// Your own member id: your own data (MY_URN), else SBK_LINKEDIN_OWN_URN or sbk.config.json linkedin.own_urn,
+// else read from the mailbox the messaging page asks for.
+let MY_URN =
+  ownUrn.idFromUrn(dati_propri.carica('scrape-all-conversations', 'MY_URN', '')) || ownUrn.ownUrnFromConfig();
 const OUTPUT_FILE = require('path').join(LI_RAW, 'linkedin-all-conversations-raw.json');
 
 

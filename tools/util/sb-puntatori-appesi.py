@@ -41,6 +41,8 @@
 
 
 
+
+
 from __future__ import annotations
 
 import argparse
@@ -56,6 +58,12 @@ sys.path.insert(0, str(REPO / "tools"))
 
 import knowledge_resolve as kr  # noqa: E402
 from conteggio import Conteggio  # noqa: E402
+
+
+
+if str(REPO / "tools" / "secondbrain") not in sys.path:
+    sys.path.append(str(REPO / "tools" / "secondbrain"))
+from sb_lingua import F  # noqa: E402
 
 BRIDGE = (
     Path(os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data").expanduser()
@@ -85,7 +93,7 @@ def esamina(bridge: dict, idx: kr.Indice) -> dict:
         r = idx.risolvi(valore, tollera_anomalie=True)
         esiti[r.esito] += 1
         if r.esito == "vivo":
-            per_voce["alive"] += 1
+            per_voce[F("vivo", "alive")] += 1
         elif r.esito == "vivo_e_archiviato":
             per_voce["alive, but with a tombstone"] += 1
             ids_vivi_archiviati.add(valore)
@@ -165,7 +173,20 @@ def stampa(rapporto: dict, idx: kr.Indice) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    ap = argparse.ArgumentParser(
+        description=F(
+            __doc__.split("\n")[0],
+            "Finds who holds an id that no longer exists in the knowledge store, and where it would point once resolved (read-only).",
+        )
+    )
     ap.add_argument("--bridge", default=str(BRIDGE), help="the file to examine (read-only)")
     ap.add_argument("--store", default=None, help="knowledge store root")
     ap.add_argument("--cache", default=None, help="index seed (optional)")

@@ -66,8 +66,19 @@ def _episode_index() -> dict[str, dict]:
                 "ingested_at": d.get("ingested_at"),
                 "source_type": d.get("source_type", ""),
                 "n_facts": d.get("n_facts", 0),
+
+                "temi": _titoli_dei_temi(d.get("temi")),
             }
     return idx
+
+
+def _titoli_dei_temi(v) -> list[str]:
+    ""
+    return [
+        str(x.get("titolo")).strip()
+        for x in (v if isinstance(v, list) else [])
+        if isinstance(x, dict) and str(x.get("titolo") or "").strip()
+    ]
 
 
 @lru_cache(maxsize=1)
@@ -384,9 +395,12 @@ def person_summary(person_id: str) -> dict:
 
 def build_subject_index() -> int:
     ""
+
+
+
     idx: dict[str, set[str]] = defaultdict(set)
     for eid, ep in _episode_index().items():
-        for s in ep.get("subjects", []):
+        for s in [*ep.get("subjects", []), *ep.get("temi", [])]:
             sl = str(s).strip().lower()
             if sl:
                 idx[sl].add(eid)

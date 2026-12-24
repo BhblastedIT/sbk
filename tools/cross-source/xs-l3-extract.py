@@ -18,6 +18,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
 
+
+_INIZIO = time.monotonic()
+
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
@@ -25,16 +28,24 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import dati_propri
 import pandas as pd
+import xs_pavimento as pav
 from xs_l3_chunking import chunk_document_semantic, merge_extraction_results
 from xs_l3_common import (
+    STATI_CHE_TOLGONO,
     call_claude,
+    chiave_con_taglio,
+    chiede_il_secco,
+    chiede_solo_aiuto,
     get_excluded_attio_meeting_ids,
     get_excluded_tactiq_meeting_ids,
+    scelte_della_zona,
     setup_logging,
+    taglia_in_parte,
+    togli_per_file,
 )
 from xs_l3_email_filter import filter_emails as email_prefilter
-from xs_l3_routing import SmartRouter
 
 from sbk_config import (
     ATTIO_DIR,
@@ -52,6 +63,7 @@ from sbk_config import (
     TACTIQ_DIR,
     VOICE_MEMOS_PROCESSED_DIR,
     WHATSAPP_DIR,
+    acquire_pid_lock,
     attio_transcript_files,
     safe_write_json,
     safe_write_parquet,
@@ -495,6 +507,13 @@ SHORT_ENTITY_ALLOWLIST: set[str] = {
     "hr",
     "pr",
     "it",
+} | {
+
+
+
+    s.lower()
+    for s in dati_propri.carica("xs-l3-extract", "SIGLE_DI_CASA", [], facoltativa=True)
+    if isinstance(s, str) and s
 }
 
 
@@ -597,7 +616,10 @@ def load_plaud_transcripts() -> list[dict]:
             log.warning(f"Failed to load {f.name}: {e}")
 
     log.info(f"Loaded {len(transcripts)} Plaud transcripts")
-    return transcripts
+
+    return togli_per_file(
+        transcripts, "estrazione", fonte="plaud", chiave=lambda t: t["meeting_id"]
+    )
 
 
 def load_tactiq_transcripts() -> list[dict]:
@@ -663,17 +685,83 @@ def load_tactiq_transcripts() -> list[dict]:
     log.info(f"Loaded {len(transcripts)} Tactiq transcripts")
 
 
-    excluded_ids = get_excluded_tactiq_meeting_ids()
+    excluded_ids, origine = riunioni_escluse("tactiq")
     if excluded_ids:
         before = len(transcripts)
-        transcripts = [t for t in transcripts if t["meeting_id"] not in excluded_ids]
+        transcripts = [t for t in transcripts if chiave_esclusione(t, origine) not in excluded_ids]
         filtered = before - len(transcripts)
-        if filtered:
+        if filtered and origine == "marzo":
             log.info(
                 f"Tactiq dedup: filtered {filtered} meetings (Attio won), {len(transcripts)} remaining"
             )
+        elif filtered:
+            log.info(
+                f"Tactiq, zone choice: removed {filtered} covered meetings, {len(transcripts)} remain"
+            )
 
+
+    transcripts = taglia_in_parte(
+        transcripts,
+        "estrazione",
+        chiave=lambda t: t["meeting_id"],
+        righe="utterances",
+        tempo=lambda u: (u.get("start_time") or 0) / 1000 or None,
+    )
     return transcripts
+
+
+def riunioni_escluse(fonte: str) -> tuple[set[str], str]:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+    if fonte not in ("tactiq", "attio"):
+        raise ValueError(f"unknown source: {fonte!r}, there are tactiq and attio")
+    zona = scelte_della_zona("estrazione")
+    if zona is None:
+        if fonte == "tactiq":
+            return get_excluded_tactiq_meeting_ids(), "marzo"
+        return get_excluded_attio_meeting_ids(), "marzo"
+    insieme = set(zona["attio_file"] if fonte == "attio" else zona["tactiq"])
+    if zona["stato"] not in STATI_CHE_TOLGONO:
+        log.warning(
+            f"Extraction, {fonte}: the zone choice is «{zona['stato']}», no meeting excluded "
+            "(the March selection is not used)"
+        )
+    elif zona["stato"] == "vecchio":
+
+        log.warning(
+            f"Estrazione, {fonte}: la scelta della zona è «vecchio», le coperte restano; escono {len(insieme)} "
+            "testi sbagliati o inutili"
+        )
+    else:
+
+
+        log.info(
+            f"Estrazione, {fonte}: scelta della zona su {zona['registrazioni']} registrazioni, "
+            f"{len(insieme)} fuori fra coperte e testi sbagliati o inutili; {len(zona['segnati'])} testi segnati restano, "
+            "le «in parte» senza i tratti segnati"
+        )
+    return insieme, "zona"
+
+
+def chiave_esclusione(doc: dict, origine: str):
+    ""
+
+
+    if origine == "zona" and doc.get("source") == "attio_call":
+        return Path(str(doc.get("file") or "")).stem
+    return doc["meeting_id"]
 
 
 def get_full_text(transcript: dict) -> str:
@@ -791,6 +879,8 @@ def load_slack_channel_texts() -> list[dict]:
                 "file": str(ch_id),
                 "title": f"#{name}" if name else "Slack Channel",
                 "date": "",
+
+                "date_pavimento": pav.data_iso(row.get("date_end")),
                 "meeting_id": str(ch_id),
                 "utterances": _text_to_utterances(text),
             }
@@ -839,6 +929,9 @@ def load_slack_dm_texts() -> list[dict]:
                     "file": f.name,
                     "title": f"DM with {user_name}",
                     "date": "",
+                    "date_pavimento": pav.data_iso(
+                        max((u["start_time"] for u in utterances), default=0)
+                    ),
                     "meeting_id": f"slack_dm_{f.stem}",
                     "utterances": utterances,
                 }
@@ -875,6 +968,7 @@ def load_whatsapp_texts() -> list[dict]:
                 "file": str(chat_id),
                 "title": chat_name or "WhatsApp Chat",
                 "date": "",
+                "date_pavimento": pav.data_iso(row.get("date_end")),
                 "meeting_id": str(chat_id),
                 "utterances": _text_to_utterances(text),
             }
@@ -914,6 +1008,9 @@ def load_chatgpt_texts() -> list[dict]:
                 "file": str(conv_id),
                 "title": title[:100] if title else "ChatGPT",
                 "date": date_str,
+
+                "date_pavimento": pav.data_iso(row.get("updated"))
+                or pav.data_iso(row.get("created")),
                 "meeting_id": str(conv_id),
                 "utterances": _text_to_utterances(text),
             }
@@ -1022,6 +1119,7 @@ def load_attio_notes_texts() -> list[dict]:
                 "file": str(note_id),
                 "title": title[:100] if title else "Attio Note",
                 "date": "",
+                "date_pavimento": pav.data_iso(row.get("created_at")),
                 "meeting_id": str(note_id),
                 "utterances": _text_to_utterances(text),
             }
@@ -1081,7 +1179,9 @@ def load_voice_memo_texts() -> list[dict]:
         )
 
     log.info(f"Loaded {len(docs)} voice memo transcripts")
-    return docs
+
+
+    return togli_per_file(docs, "estrazione", fonte="voicememos", chiave=lambda t: t["meeting_id"])
 
 
 def load_attio_call_texts() -> list[dict]:
@@ -1165,14 +1265,18 @@ def load_attio_call_texts() -> list[dict]:
     log.info(f"Loaded {len(docs)} Attio call transcripts")
 
 
-    excluded_ids = get_excluded_attio_meeting_ids()
+    excluded_ids, origine = riunioni_escluse("attio")
     if excluded_ids:
         before = len(docs)
-        docs = [d for d in docs if d["meeting_id"] not in excluded_ids]
+        docs = [d for d in docs if chiave_esclusione(d, origine) not in excluded_ids]
         filtered = before - len(docs)
-        if filtered:
+        if filtered and origine == "marzo":
             log.info(
                 f"Attio dedup: filtered {filtered} meetings (Tactiq won), {len(docs)} remaining"
+            )
+        elif filtered:
+            log.info(
+                f"Attio, zone choice: removed {filtered} covered meetings, {len(docs)} remain"
             )
 
     return docs
@@ -1455,7 +1559,7 @@ def _process_single_transcript(transcript: dict) -> dict:
 
 
 
-    response_file = BATCH_RESPONSES_DIR / f"{transcript['source']}_{transcript['meeting_id']}.json"
+    response_file = _file_risposta(transcript)
 
 
     if response_file.exists():
@@ -1475,10 +1579,7 @@ def _process_single_transcript(transcript: dict) -> dict:
     if len(chunks) > 1:
         chunk_results = []
         for chunk in chunks:
-            chunk_response_file = (
-                BATCH_RESPONSES_DIR
-                / f"{transcript['source']}_{transcript['meeting_id']}_chunk_{chunk.chunk_idx}.json"
-            )
+            chunk_response_file = _file_pezzo(transcript, chunk.chunk_idx)
             if chunk_response_file.exists():
                 try:
                     parsed = json.loads(chunk_response_file.read_text())
@@ -1500,7 +1601,7 @@ def _process_single_transcript(transcript: dict) -> dict:
                     model=HAIKU_MODEL,
                     max_tokens=4096,
                     temperature=0.1,
-                    provider=transcript.get("_provider", _PROVIDER),
+                    provider=_PROVIDER,
                 )
                 parsed = _parse_claude_response(response)
                 if parsed:
@@ -1533,7 +1634,7 @@ def _process_single_transcript(transcript: dict) -> dict:
             model=HAIKU_MODEL,
             max_tokens=4096,
             temperature=0.1,
-            provider=transcript.get("_provider", _PROVIDER),
+            provider=_PROVIDER,
         )
 
         parsed = _parse_claude_response(response)
@@ -2393,6 +2494,13 @@ def _save_ner_checkpoint(
 
 
 
+
+CHIAVI_DECISIONI = ["meeting_id", "decision_text"]
+CHIAVI_AZIONI = ["meeting_id", "action_text"]
+CHIAVI_CIFRE = ["meeting_id", "amount", "entity", "type"]
+CHIAVI_ENTITA = ["entity_text_normalized", "entity_type", "meeting_id"]
+
+
 def save_decisions(decisions: list[dict]):
     ""
     NLP_DIR.mkdir(parents=True, exist_ok=True)
@@ -2406,13 +2514,13 @@ def save_decisions(decisions: list[dict]):
         df_existing = pd.read_parquet(DECISIONS_FILE)
 
         df_combined = pd.concat([df_existing, df_new], ignore_index=True)
-        df_combined = df_combined.drop_duplicates(
-            subset=["meeting_id", "decision_text"], keep="last"
-        )
+        df_combined = df_combined.drop_duplicates(subset=CHIAVI_DECISIONI, keep="last")
     else:
         df_combined = df_new
 
-    safe_write_parquet(df_combined, DECISIONS_FILE, index=False)
+
+
+    safe_write_parquet(df_combined, DECISIONS_FILE, index=False, non_scende=CHIAVI_DECISIONI)
     log.info(f"Saved {len(df_combined)} decisions to {DECISIONS_FILE}")
 
 
@@ -2428,11 +2536,11 @@ def save_action_items(action_items: list[dict]):
     if ACTION_ITEMS_FILE.exists():
         df_existing = pd.read_parquet(ACTION_ITEMS_FILE)
         df_combined = pd.concat([df_existing, df_new], ignore_index=True)
-        df_combined = df_combined.drop_duplicates(subset=["meeting_id", "action_text"], keep="last")
+        df_combined = df_combined.drop_duplicates(subset=CHIAVI_AZIONI, keep="last")
     else:
         df_combined = df_new
 
-    safe_write_parquet(df_combined, ACTION_ITEMS_FILE, index=False)
+    safe_write_parquet(df_combined, ACTION_ITEMS_FILE, index=False, non_scende=CHIAVI_AZIONI)
     log.info(f"Saved {len(df_combined)} action items to {ACTION_ITEMS_FILE}")
 
 
@@ -2452,13 +2560,11 @@ def save_financial_mentions(financial_mentions: list[dict]):
     if FINANCIAL_MENTIONS_FILE.exists():
         df_existing = pd.read_parquet(FINANCIAL_MENTIONS_FILE)
         df_combined = pd.concat([df_existing, df_new], ignore_index=True)
-        df_combined = df_combined.drop_duplicates(
-            subset=["meeting_id", "amount", "entity", "type"], keep="last"
-        )
+        df_combined = df_combined.drop_duplicates(subset=CHIAVI_CIFRE, keep="last")
     else:
         df_combined = df_new
 
-    safe_write_parquet(df_combined, FINANCIAL_MENTIONS_FILE, index=False)
+    safe_write_parquet(df_combined, FINANCIAL_MENTIONS_FILE, index=False, non_scende=CHIAVI_CIFRE)
     log.info(f"Saved {len(df_combined)} financial mentions to {FINANCIAL_MENTIONS_FILE}")
 
 
@@ -2624,20 +2730,34 @@ def save_entities(entities: list[dict]):
                 .str.strip()
                 .str.replace(r"\s+", " ", regex=True)
             )
-        df_combined = pd.concat([df_existing, df], ignore_index=True)
-        df_combined = df_combined.drop_duplicates(
-            subset=["entity_text_normalized", "entity_type", "meeting_id"], keep="last"
+        df_combined = pd.concat(
+            [df_existing.assign(_di_prima=True), df.assign(_di_prima=False)], ignore_index=True
         )
+        df_combined = df_combined.drop_duplicates(subset=CHIAVI_ENTITA, keep="last")
     else:
-        df_combined = df.drop_duplicates(
-            subset=["entity_text_normalized", "entity_type", "meeting_id"], keep="last"
+        df_combined = df.drop_duplicates(subset=CHIAVI_ENTITA, keep="last").assign(_di_prima=False)
+
+
+
+
+
+
+    filtrate = filter_stop_entities(df_combined.copy())
+    filtrate = filter_short_entities(filtrate)
+    filtrate = disambiguate_entity_types(filtrate)
+    filtrate = filter_ambiguous_entities(filtrate)
+    di_prima = df_combined[df_combined["_di_prima"]]
+    tenute = len(di_prima) - int(filtrate["_di_prima"].sum())
+    if tenute:
+        log.info(
+            f"Quality filters only on the new rows: {tenute} rows from before that today's filters "
+            "would remove stay in the file"
         )
 
 
-    df_combined = filter_stop_entities(df_combined)
-    df_combined = filter_short_entities(df_combined)
-    df_combined = disambiguate_entity_types(df_combined)
-    df_combined = filter_ambiguous_entities(df_combined)
+    df_combined = pd.concat([di_prima, filtrate[~filtrate["_di_prima"]]], ignore_index=True).drop(
+        columns="_di_prima"
+    )
 
 
 
@@ -2647,7 +2767,8 @@ def save_entities(entities: list[dict]):
         if col in df_combined.columns:
             df_combined[col] = df_combined[col].astype("Int64")
 
-    safe_write_parquet(df_combined, ENTITIES_FILE, index=False)
+
+    safe_write_parquet(df_combined, ENTITIES_FILE, index=False, chiave=CHIAVI_ENTITA)
     log.info(f"Saved {len(df_combined)} entities to {ENTITIES_FILE}")
 
 
@@ -2875,7 +2996,9 @@ def normalize_ner(verbose: bool = False) -> None:
     df = df.drop_duplicates(subset=["canonical_text", "entity_type", "meeting_id"], keep="first")
     log.info(f"Dedup: {before} -> {len(df)} entities ({before - len(df)} removed)")
 
-    safe_write_parquet(df, ENTITIES_FILE, index=False)
+
+
+    safe_write_parquet(df, ENTITIES_FILE, index=False, chiave=CHIAVI_ENTITA)
     log.info(f"Saved normalized entities to {ENTITIES_FILE}")
 
 
@@ -2930,6 +3053,10 @@ def load_email_threads(max_threads: int = 0) -> list[dict]:
 
     log.info(f"Prepared {len(docs)} email threads for NLP")
     return docs
+
+
+
+
 
 
 
@@ -3125,18 +3252,21 @@ def _richieste_batch(uncached: list[dict], model: str):
         for chunk in chunks:
 
             if len(chunks) > 1:
-                chunk_file = (
-                    BATCH_RESPONSES_DIR
-                    / f"{t['source']}_{t['meeting_id']}_chunk_{chunk.chunk_idx}.json"
-                )
+                chunk_file = _file_pezzo(t, chunk.chunk_idx)
                 if chunk_file.exists():
                     continue
 
 
-            custom_id = id_stabile(t["source"], str(t["meeting_id"]), chunk.chunk_idx)
+            custom_id = id_stabile(
+                t["source"], chiave_con_taglio(str(t["meeting_id"]), t), chunk.chunk_idx
+            )
             doppio = 1
             while custom_id in seen_ids:
-                custom_id = id_stabile(t["source"], f"{t['meeting_id']}#{doppio}", chunk.chunk_idx)
+                custom_id = id_stabile(
+                    t["source"],
+                    f"{chiave_con_taglio(str(t['meeting_id']), t)}#{doppio}",
+                    chunk.chunk_idx,
+                )
                 doppio += 1
             seen_ids.add(custom_id)
             prompt = EXTRACTION_USER_PROMPT.format(
@@ -3160,6 +3290,32 @@ def _richieste_batch(uncached: list[dict], model: str):
             )
 
 
+
+
+
+
+
+
+
+
+STADIO = "l3_extract"
+
+
+def _file_risposta(t: dict) -> Path:
+    ""
+
+
+    return BATCH_RESPONSES_DIR / f"{t['source']}_{chiave_con_taglio(str(t['meeting_id']), t)}.json"
+
+
+def _file_pezzo(t: dict, pezzo: int) -> Path:
+    ""
+    return (
+        BATCH_RESPONSES_DIR
+        / f"{t['source']}_{chiave_con_taglio(str(t['meeting_id']), t)}_chunk_{pezzo}.json"
+    )
+
+
 def run_batch_api_extraction(
     transcripts: list[dict],
     model: str = "claude-sonnet-4-5-20250929",
@@ -3178,7 +3334,7 @@ def run_batch_api_extraction(
 
     uncached = []
     for t in transcripts:
-        response_file = BATCH_RESPONSES_DIR / f"{t['source']}_{t['meeting_id']}.json"
+        response_file = _file_risposta(t)
         if response_file.exists():
             try:
                 parsed = json.loads(response_file.read_text())
@@ -3249,10 +3405,7 @@ def run_batch_api_extraction(
             if parsed:
 
                 if len(chunk_results_map) > 1:
-                    chunk_file = (
-                        BATCH_RESPONSES_DIR
-                        / f"{t['source']}_{t['meeting_id']}_chunk_{chunk_idx}.json"
-                    )
+                    chunk_file = _file_pezzo(t, chunk_idx)
                     chunk_file.write_text(json.dumps(parsed, indent=2, ensure_ascii=False))
                 parsed_chunks.append(parsed)
 
@@ -3267,7 +3420,7 @@ def run_batch_api_extraction(
             merged = parsed_chunks[0]
 
 
-        response_file = BATCH_RESPONSES_DIR / f"{t['source']}_{t['meeting_id']}.json"
+        response_file = _file_risposta(t)
         response_file.write_text(json.dumps(merged, indent=2, ensure_ascii=False))
 
         _collect_claude_results(merged, t, decisions, action_items, financial_mentions)
@@ -3291,6 +3444,18 @@ def _chiave_checkpoint(args) -> str:
 
 
     return "l3-extract-ner" if getattr(args, "ner_only", False) else "l3-extract"
+
+
+def _fonti_del_giro(args) -> list[str]:
+    ""
+    if args.all_sources:
+        fonti = list(ALL_SOURCES)
+    elif args.source:
+        fonti = list(args.source)
+    else:
+        fonti = ["plaud", "tactiq"]
+    escluse = set(args.exclude_source or [])
+    return [f for f in fonti if f not in escluse]
 
 
 def main():
@@ -3325,7 +3490,9 @@ def main():
         help="Summarize meeting transcripts with Claude Haiku",
     )
     parser.add_argument(
-        "--dry-run", action="store_true", help="Count transcripts and estimate cost"
+        "--dry-run",
+        action="store_true",
+        help="Count the transcripts and the requests the run would send, without calling the models",
     )
     parser.add_argument(
         "--source",
@@ -3338,8 +3505,8 @@ def main():
         action="append",
         default=[],
         metavar="SRC",
-        help="Exclude a source from the run (repeatable): "
-        "e.g. --exclude-source gdrive --exclude-source plaud",
+        help="Exclude a source from the run (repeatable). The chain passes it for the sources the gate keeps out: "
+        "es. --exclude-source gdrive --exclude-source plaud",
     )
     parser.add_argument(
         "--all-sources",
@@ -3350,7 +3517,7 @@ def main():
         "--workers",
         type=int,
         default=1,
-        help="Parallel workers for batch mode (default: 1, max recommended: 8)",
+        help="Parallel workers for --batch and the NER step (default: 1, max recommended: 8)",
     )
     parser.add_argument("--verbose", action="store_true", help="Verbose logging")
     parser.add_argument("--incremental", action="store_true", help="Skip if inputs unchanged")
@@ -3359,34 +3526,16 @@ def main():
         action="store_true",
         help="Disable email pre-filter (send all emails to LLM)",
     )
-    parser.add_argument(
-        "--provider",
-        choices=["anthropic", "gemini", "deepseek", "openai"],
-        default="anthropic",
-        help="LLM provider (default: anthropic)",
-    )
-    parser.add_argument(
-        "--smart-route",
-        action="store_true",
-        help="Route docs to quality/economy providers based on sensitivity",
-    )
-    parser.add_argument(
-        "--quality-provider",
-        choices=["anthropic", "gemini", "deepseek", "openai"],
-        default="anthropic",
-        help="Quality provider for smart routing (default: anthropic)",
-    )
-    parser.add_argument(
-        "--economy-provider",
-        choices=["anthropic", "gemini", "deepseek", "openai"],
-        default="deepseek",
-        help="Economy provider for smart routing (default: deepseek)",
-    )
+    pav.aggiungi_opzioni(parser)
     args = parser.parse_args()
+    pav.controlla_json(args, parser)
+    if args.json and not args.batch_api:
+        parser.error("--json works with --batch-api --dry-run")
+    try:
 
-
-    global _PROVIDER
-    _PROVIDER = args.provider
+        pavimento = pav.pavimento_da_argomenti(args, ALL_SOURCES)
+    except ValueError as e:
+        parser.error(str(e))
 
 
     if not any(
@@ -3404,7 +3553,7 @@ def main():
     ):
         parser.print_help()
         print(
-            "\nSpecify at least one step: --regex-only, --batch, --topics, "
+            "\nSpecify at least one step: --regex-only, --batch, --batch-api, --topics, "
             "--topics-only, --ner-only, --normalize-ner, --summarize, or --dry-run"
         )
         sys.exit(1)
@@ -3436,8 +3585,26 @@ def main():
 
 
 
-        if not check_inputs_changed(_chiave_checkpoint(args), _extract_inputs):
+        invariati = not check_inputs_changed(_chiave_checkpoint(args), _extract_inputs)
+        if invariati and not pav.checkpoint_vale(
+            pav.pavimento_salvato(_chiave_checkpoint(args)), pavimento, ALL_SOURCES
+        ):
+
+
+            log.info(
+                "Incremental: inputs unchanged but today's floor is further back: reading"
+            )
+            invariati = False
+        if invariati:
             log.info("Incremental: inputs unchanged — skipping")
+            if args.json:
+                pav.scrivi_conto(
+                    args.json,
+                    stadio=STADIO,
+                    pavimento=pavimento,
+                    fonti=pav.conto_vuoto(_fonti_del_giro(args)),
+                    incrementale_invariato=True,
+                )
             if args.dry_run:
 
 
@@ -3456,6 +3623,7 @@ def main():
             [
                 args.regex_only,
                 args.batch,
+                args.batch_api,
                 args.topics,
                 args.topics_only,
                 args.ner_only,
@@ -3474,6 +3642,18 @@ def main():
     else:
 
         sources_to_load = ["plaud", "tactiq"]
+
+
+    dal_cancello = pav.escluse_dal_cancello()
+    if dal_cancello:
+        vincono = sorted(set(args.source or []) & set(dal_cancello))
+        if vincono:
+            log.info(f"--source {vincono} wins over the gate, which excludes them")
+        nuove = sorted((set(dal_cancello) & set(sources_to_load)) - set(args.source or []) - _excl)
+        if nuove:
+            log.info(f"Sources excluded by the gate (stage launched on its own): {nuove}")
+            args.exclude_source.extend(nuove)
+            _excl |= set(nuove)
     if _excl:
         sources_to_load = [x for x in sources_to_load if x not in _excl]
         log.info(f"Sources EXCLUDED from run: {sorted(_excl)} -> {len(sources_to_load)} remaining")
@@ -3497,21 +3677,12 @@ def main():
         transcripts = other_docs + kept_emails
 
 
-    if args.smart_route:
-        router = SmartRouter(
-            quality_provider=args.quality_provider,
-            economy_provider=args.economy_provider,
-        )
-        for t in transcripts:
 
-            doc_for_routing = {
-                "source": t.get("source", ""),
-                "title": t.get("title", ""),
-                "text": " ".join(u.get("content", "") for u in t.get("utterances", []))[:1000],
-                "participants": t.get("participants", ""),
-            }
-            t["_provider"] = router.route(doc_for_routing)
-        router.log_stats()
+
+    da_mandare, fuori = transcripts, []
+    if (args.batch_api or args.batch) and pav.con_pavimento(pavimento):
+        da_mandare, fuori = pav.dividi(transcripts, pavimento)
+        log.info(pav.riga_di_log(pavimento, len(fuori)))
 
 
     source_counts = {}
@@ -3541,21 +3712,28 @@ def main():
 
             from xs_batch_api import stima_costo_richieste, uscita_media
 
-            senza_risposta = [
-                t
-                for t in transcripts
-                if not (BATCH_RESPONSES_DIR / f"{t['source']}_{t['meeting_id']}.json").exists()
-            ]
+            senza_risposta = [t for t in da_mandare if not _file_risposta(t).exists()]
             da_leggere: set[tuple[str, str]] = set()
+            richieste_della_stima: list = []
 
-            def _richieste():
+            def _coppie():
                 for richiesta, t, _pezzo, _pezzi in _richieste_batch(senza_risposta, dry_model):
                     da_leggere.add((t["source"], str(t["meeting_id"])))
-                    yield richiesta
+                    richieste_della_stima.append(richiesta)
+                    yield richiesta, t
 
 
+            conto = pav.conta(
+                _fonti_del_giro(args),
+                da_mandare,
+                fuori,
+                lambda t: _file_risposta(t).exists(),
+                _coppie(),
+            )
+            if args.json:
+                pav.scrivi_conto(args.json, stadio=STADIO, pavimento=pavimento, fonti=conto)
             media = uscita_media(BATCH_RESPONSES_DIR)
-            stima = stima_costo_richieste(_richieste(), uscita_token=media)
+            stima = stima_costo_richieste(richieste_della_stima, uscita_token=media)
             print(f"\nBatch extraction estimate (model={dry_model}):")
             print(f"  Requests:      {stima['richieste']:,}")
             print(f"  Input tokens:  ~{stima['est_input_tokens']:,}")
@@ -3571,13 +3749,15 @@ def main():
             print(
                 f"  Est. batch cost: ${stima['est_cost_usd_batch']:.2f} (Batch API, 50% discount)"
             )
+            if fuori:
+                print(f"  Below floor:   {len(fuori):,} (no requests)")
             print(
-                f"\nBatch progress: {len(transcripts) - len(da_leggere)}/{len(transcripts)} processed, "
+                f"\nBatch progress: {len(da_mandare) - len(da_leggere)}/{len(da_mandare)} processed, "
                 f"{len(da_leggere)} remaining"
             )
         else:
-            estimate = estimate_batch_cost(transcripts, provider=args.provider)
-            print(f"\nBatch extraction estimate (provider={args.provider}):")
+            estimate = estimate_batch_cost(da_mandare, provider=_PROVIDER)
+            print(f"\nBatch extraction estimate (provider={_PROVIDER}):")
             print(f"  Input tokens:  ~{estimate['est_input_tokens']:,}")
             print(f"  Output tokens: ~{estimate['est_output_tokens']:,}")
             print(f"  Estimated cost: ${estimate['est_cost_usd']:.2f}")
@@ -3628,11 +3808,15 @@ def main():
             log.info("No meeting-like sources in selection, skipping regex extraction")
 
 
+
+    giro_completo = True
+
+
     if args.batch_api:
         model = args.model or "claude-sonnet-4-5-20250929"
         log.info(f"=== Step 2: Batch API extraction ({model}) ===")
         decisions, action_items, financial_mentions = run_batch_api_extraction(
-            transcripts, model=model
+            da_mandare, model=model
         )
         save_decisions(decisions)
         save_action_items(action_items)
@@ -3642,12 +3826,12 @@ def main():
         log.info(f"  Action items:        {len(action_items)}")
         log.info(f"  Financial mentions:  {len(financial_mentions)}")
     elif args.batch:
-        log.info(f"=== Step 2: Sync batch extraction (provider={args.provider}) ===")
-        estimate = estimate_batch_cost(transcripts, provider=args.provider)
+        log.info(f"=== Step 2: Sync batch extraction (provider={_PROVIDER}) ===")
+        estimate = estimate_batch_cost(da_mandare, provider=_PROVIDER)
         log.info(f"Estimated cost: ${estimate['est_cost_usd']:.2f}")
 
         decisions, action_items, financial_mentions = run_batch_extraction(
-            transcripts, verbose=args.verbose, workers=args.workers
+            da_mandare, verbose=args.verbose, workers=args.workers
         )
         save_decisions(decisions)
         save_action_items(action_items)
@@ -3677,7 +3861,12 @@ def main():
         save_summaries(summaries)
         log.info(f"Summarization complete: {len(summaries)} summaries")
 
-    if not args.dry_run:
+
+
+    giro_parziale = bool(args.source) or bool(args.exclude_source)
+    if giro_parziale and giro_completo and not args.dry_run:
+        log.info("Inputs checkpoint not saved: the run was on a part of the sources")
+    if not args.dry_run and giro_completo and not giro_parziale:
         from sbk_config import VOICE_MEMOS_PROCESSED_DIR as _VM_DIR
         from sbk_config import mark_last_run, save_input_checkpoint
 
@@ -3700,7 +3889,23 @@ def main():
             DATA_ROOT / "slack" / "dm",
         ]
         save_input_checkpoint(_chiave_checkpoint(args), _extract_inputs)
+
+        pav.salva_pavimento(_chiave_checkpoint(args), pavimento)
         mark_last_run(_chiave_checkpoint(args))
+
+
+
+
+
+LUCCHETTO = "extract-decisions"
+
+
+def _acquire_lock():
+    ""
+
+    if not acquire_pid_lock(LUCCHETTO, logger=log):
+        log.warning(f"{LUCCHETTO}: lock held by another instance, exit 75")
+        sys.exit(75)
 
 
 from pipeline_decorator import pipeline_step
@@ -3708,8 +3913,15 @@ from pipeline_decorator import pipeline_step
 
 @pipeline_step(name="l3-extract", source="l3-extract", stage="l3", mark_run=False)
 def _pipeline_run():
+
+    if not chiede_il_secco(sys.argv[1:]):
+        _acquire_lock()
     main()
 
 
 if __name__ == "__main__":
-    _pipeline_run()
+
+    if chiede_solo_aiuto(sys.argv[1:]):
+        main()
+    else:
+        _pipeline_run()

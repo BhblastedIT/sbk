@@ -18,6 +18,8 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 import slack_auth
+import dati_propri  # noqa: E402
+from secrets_adapter import SegretoNonLeggibile, get_secret
 
 from sbk_config import DATA_ROOT
 
@@ -36,9 +38,9 @@ def _ledger_log(service, method, direction, caller, status, detail=None, latency
         pass
 
 
-# Alerts go to you as a DM. Your Slack user id comes from slack.own_user_id in
-# sbk.config.json, otherwise from auth.test on your user token (tools/slack_auth.py).
-ALERT_USER_ID = ""
+# Alerts go to you as a DM. Your Slack user id comes from ALERT_USER_ID in your own data, otherwise from
+# auth.test on your user token (tools/slack_auth.py).
+ALERT_USER_ID = dati_propri.carica("slack_alerter", "ALERT_USER_ID", "")
 
 
 def _alert_target() -> str:
@@ -66,6 +68,19 @@ MAX_ALERTS_PER_DAY = 30
 def _get_token() -> str | None:
     """The optional bot token of your Slack app, otherwise your user token (chat:write)."""
     return slack_auth.notify_token()
+
+
+def _voce_slack(conto: str) -> str | None:
+    ""
+
+
+
+
+    try:
+        return get_secret("sbk-slack", conto)
+    except SegretoNonLeggibile as e:
+        log.warning(e.riga_ripiego())
+        return None
 
 
 def _load_alert_state() -> dict:
@@ -196,8 +211,6 @@ def flush_digest() -> bool:
         if len(items) > 3:
             lines.append(f"  _...and {len(items) - 3} more_")
         lines.append("")
-
-    lines.append("Open the dashboard for the full details.")
 
     text = "\n".join(lines)
 
@@ -348,41 +361,6 @@ def alert_source_critico(source_name: str, last_update: str, elapsed: str = "") 
     return success
 
 
-def alert_pipeline_failure(
-    script_name: str, error_message: str, retry_count: int, source: str = ""
-) -> bool:
-    ""
-
-
-
-
-
-
-
-
-
-
-    alert_key = f"pipeline_failure:{script_name}"
-
-    if _is_cooled_down(alert_key):
-        log.debug("Alert %s skipped (cooldown)", alert_key)
-        return True
-
-    text = (
-        f":red_circle: *SBK Pipeline Failure*\n"
-        f"Script: `{script_name}`\n"
-        f"Source: {source or 'N/A'}\n"
-        f"Retries: {retry_count} failed attempts\n"
-        f"Error: ```{error_message[:500]}```\n"
-        f"Needs a manual fix."
-    )
-
-    success = send_slack_dm(text)
-    if success:
-        _mark_sent(alert_key)
-    return success
-
-
 def alert_custom(title: str, body: str, alert_key: str | None = None) -> bool:
     ""
 
@@ -432,7 +410,6 @@ if __name__ == "__main__":
         metavar="SOURCE",
         help="Simulate a stale-source alert for SOURCE",
     )
-    parser.add_argument("--test-failure", metavar="SCRIPT", help="Simulate pipeline failure alert")
     parser.add_argument(
         "--flush-digest", action="store_true", help="Flush pending alerts as digest"
     )
@@ -446,11 +423,6 @@ if __name__ == "__main__":
     elif args.test_critico:
         ok = alert_source_critico(args.test_critico, "2026-02-20T10:00:00", "2 days ago")
         print(f"Stale-source alert for {args.test_critico}: {'sent' if ok else 'FAILED'}")
-    elif args.test_failure:
-        ok = alert_pipeline_failure(
-            args.test_failure, "ConnectionError: API unavailable", 3, "email"
-        )
-        print(f"Failure alert for {args.test_failure}: {'sent' if ok else 'FAILED'}")
     elif args.flush_digest:
         ok = flush_digest()
         print(f"Digest flush: {'OK' if ok else 'FAILED'}")

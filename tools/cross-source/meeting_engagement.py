@@ -14,14 +14,13 @@ from __future__ import annotations
 
 import re
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
-if str(_TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_DIR))
-from dataclasses import dataclass, field
-
-from sbk_config import is_owner_speaker  # noqa: E402
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[2] / "tools")
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
 
 
 _QUESTION_RE = re.compile(
@@ -29,6 +28,16 @@ _QUESTION_RE = re.compile(
     r"\bcome\b.*\?|\bquando\b|\bperch[eé]\b|\bdove\b|\bchi\b|\bquanto\b|"
     r"\bhow\b|\bwhen\b|\bwhy\b|\bwhere\b|\bwho\b|\bwhat\b|\bwhich\b",
     re.IGNORECASE,
+)
+
+
+_OWNER_NAMES = set(
+    dati_propri.carica("xs-l3-shadow-extract", "OWN_NAMES", [])
+)
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "meeting_engagement", "NOME_DI_BATTESIMO", "", facoltativa=True
 )
 
 
@@ -66,7 +75,9 @@ def _is_question(text: str) -> bool:
 
 def _is_owner(speaker: str) -> bool:
     ""
-    return is_owner_speaker(speaker)
+    return speaker.strip().lower() in _OWNER_NAMES or bool(
+        _NOME_DI_BATTESIMO and _NOME_DI_BATTESIMO in speaker.lower()
+    )
 
 
 def compute_engagement(
@@ -122,9 +133,9 @@ def compute_engagement(
         pct = data["words"] / total_words if total_words > 0 else 0.0
         q_ratio = data["questions"] / data["turns"] if data["turns"] > 0 else 0.0
         avg_len = data["words"] / data["turns"] if data["turns"] > 0 else 0.0
-        is_owner = _is_owner(speaker)
+        e_titolare = _is_owner(speaker)
 
-        if is_owner:
+        if e_titolare:
             owner_pct = pct
 
         speakers.append(
@@ -136,7 +147,7 @@ def compute_engagement(
                 question_count=data["questions"],
                 question_ratio=round(q_ratio, 4),
                 avg_turn_length=round(avg_len, 1),
-                is_owner=is_owner,
+                is_owner=e_titolare,
             )
         )
 
@@ -185,7 +196,7 @@ def format_recap_email(
         lines.append("")
 
     if decisions:
-        lines.append("**Decisioni:**")
+        lines.append("**Decisions:**")
         for d in decisions:
             lines.append(f"- {d}")
         lines.append("")
@@ -200,7 +211,7 @@ def format_recap_email(
             if owner:
                 line += f" (@{owner})"
             if deadline:
-                line += f" — entro {deadline}"
+                line += f" — by {deadline}"
             lines.append(line)
 
     return "\n".join(lines)

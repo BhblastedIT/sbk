@@ -1,0 +1,23 @@
+{
+  "SKIP_DB_IDS": [
+    "00000000-0000-0000-0000-000000000000"
+  ],
+  "PROPRIETA_PERSONA_DI_CASA": [
+    "Fake Referent",
+    "fake contact person"
+  ],
+  "PROPRIETA_NOME_DI_CASA": [
+    "Fake Referent"
+  ],
+  "TITOLI_CONTATTI": [
+    "Fake Address Book",
+    "test contacts"
+  ],
+  "TITOLI_AZIENDE": [
+    "Fake Companies List"
+  ],
+  "PROPRIETA_TESTO_PERSONA_DI_CASA": [
+    "Fake Notes Owner"
+  ],
+  "TITOLO_DATABASE_MARCHI": "Fake Brands Board"
+}

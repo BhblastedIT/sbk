@@ -1,0 +1,11 @@
+{
+ "meetings": 1,
+ "recordings_in_api": 1,
+ "inventario_totale": 1,
+ "per_stato": {
+  "complete": 1
+ },
+ "stub_marcati_recording_gone": 0,
+ "meeting_con_errore": [],
+ "at": "2026-11-29T13:00:00+00:00"
+}

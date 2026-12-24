@@ -64,7 +64,8 @@ def _carica_e_casella():
         from confrontabile import _sb_persone
 
         _E_CASELLA = _sb_persone().e_casella
-    except Exception as exc:  # pragma: no cover - depends on disk
+
+    except Exception as exc:  # pragma: no cover
         _E_CASELLA_ERRORE = f"{type(exc).__name__}: {exc}"
     return _E_CASELLA
 
@@ -341,6 +342,15 @@ def _iter_entity_files(store: Path) -> list[str]:
 
 
 
+
+_RIFERIMENTO_ATTIO = {
+    "persone": 1000,
+    "chiave_forte_pct": 70.0,
+    "email_o_linkedin_pct": 95.0,
+    "fonte": "",
+}
+
+
 def build_snapshot(store: Path, workers: int) -> dict:
     files = _iter_entity_files(store)
     n_files = len(files)
@@ -466,12 +476,7 @@ def build_snapshot(store: Path, workers: int) -> dict:
             "per_tipo": ident_report,
             "filtro_casella_di_servizio": agg["senza_filtro_casella"] == 0,
             "filtro_casella_errore": _E_CASELLA_ERRORE,
-            "riferimento_attio": {
-                "persone": 1000,
-                "chiave_forte_pct": 70.0,
-                "email_o_linkedin_pct": 95.0,
-                "fonte": "",
-            },
+            "riferimento_attio": dict(_RIFERIMENTO_ATTIO),
         },
     }
     return snapshot

@@ -47,6 +47,16 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -67,9 +77,16 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from secrets_adapter import get_secret  # noqa: E402
+from secrets_adapter import SegretoNonLeggibile, get_secret  # noqa: E402
 
-from sbk_config import DATA_ROOT, DOCUSIGN_RAW_DIR, mark_last_run, safe_write_json  # noqa: E402
+from sbk_config import (  # noqa: E402
+    DATA_ROOT,
+    DOCUSIGN_RAW_DIR,
+    get_auto_since,
+    get_last_run,
+    mark_last_run,
+    safe_write_json,
+)
 
 log = logging.getLogger("ds-l0-api")
 
@@ -86,6 +103,9 @@ REDIRECT_URI = (
     os.environ.get("DOCUSIGN_REDIRECT_URI") or "http://localhost:8765/docusign/callback"
 )
 DAL_PRINCIPIO = "2015-01-01T00:00:00Z"
+
+MARCA = "docusign"
+MARCA_DAL_PRINCIPIO = "docusign-dal-principio"
 PAGINA = 100
 PAUSA_S = 0.25
 
@@ -120,6 +140,22 @@ def _cred(nome: str, env: str) -> str:
             "Values come from the Apps and Keys page of the production account."
         )
     return v.strip()
+
+
+def account_voluto() -> str | None:
+    ""
+
+
+
+
+    env = os.environ.get("DOCUSIGN_ACCOUNT_ID")
+    if env:
+        return env
+    try:
+        return get_secret(SERVICE, "account-id")
+    except SegretoNonLeggibile as e:
+        log.warning("%s", e.riga_ripiego())
+        return None
 
 
 def _chiave_privata():
@@ -405,6 +441,98 @@ def scrivi(buste: list[dict]) -> dict:
     return {"buste": len(buste), "con_destinatari": con_dest, "email_uniche": len(email)}
 
 
+def partenza(since: str | None, incremental: bool) -> str:
+    ""
+
+
+    if since:
+        return f"{since}T00:00:00Z"
+    if not incremental:
+        return DAL_PRINCIPIO
+    ultimo = get_last_run(MARCA)
+    intero = get_last_run(MARCA_DAL_PRINCIPIO)
+    if ultimo is None or intero is None or not ENVELOPES_FILE.exists():
+        return DAL_PRINCIPIO
+    if intero.date() != datetime.now().date():
+        return DAL_PRINCIPIO
+    return f"{get_auto_since(MARCA)}T00:00:00Z"
+
+
+def gia_presenti_uguali(nuove: list[dict], da: str) -> int | None:
+    ""
+
+
+
+
+
+
+
+
+
+    uguali = _uguali_sul_disco(nuove)
+    return None if uguali is None else len(uguali)
+
+
+def _uguali_sul_disco(nuove: list[dict]) -> list[dict] | None:
+    ""
+    if not ENVELOPES_FILE.exists():
+        return []
+    try:
+        vecchie = json.loads(ENVELOPES_FILE.read_text(encoding="utf-8")).get("envelopes") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    per_id = {
+        e.get("envelopeId"): e for e in vecchie if isinstance(e, dict) and e.get("envelopeId")
+    }
+    return [e for e in nuove if per_id.get(e.get("envelopeId")) == e]
+
+
+def uguali_nel_margine(nuove: list[dict], da: str) -> int | None:
+    ""
+
+
+    if da == DAL_PRINCIPIO:
+        return 0
+    uguali = _uguali_sul_disco(nuove)
+    if uguali is None:
+        return None
+    soglia = da[:19]
+    return sum(1 for e in uguali if str(e.get("statusChangedDateTime") or "")[:19] >= soglia)
+
+
+def scrivi_il_conto(
+    buste: list[dict], richiesti: int | None, da: str, nel_margine: int | None = None
+) -> None:
+    ""
+
+
+
+    try:
+        import conto_lavoro
+
+        if richiesti is None or not nel_margine:
+            nel_margine = None
+        conto_lavoro.scrivi(
+            conto_lavoro.Conto(
+                unita="documento",
+                fatti=max(0, len(buste) - (richiesti or 0)),
+                davanti=len(buste),
+                richiesti_di_nuovo=richiesti,
+                giro_intero=da == DAL_PRINCIPIO,
+                nel_margine=nel_margine,
+            )
+        )
+    except (ImportError, ValueError) as err:
+        log.warning("work count not written: %s", err)
+
+
+def segna_giro(da: str) -> None:
+    ""
+    mark_last_run(MARCA)
+    if da == DAL_PRINCIPIO:
+        mark_last_run(MARCA_DAL_PRINCIPIO)
+
+
 
 
 
@@ -412,6 +540,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="L0 DocuSign via API (JWT Grant)")
     ap.add_argument("--dry-run", action="store_true", help="token + userinfo + count")
     ap.add_argument("--since", help="YYYY-MM-DD: only envelopes changed since this date")
+    ap.add_argument(
+        "--incremental",
+        action="store_true",
+        help="from the last run minus two days; from 2015 if the mark is missing and on the first run of the day",
+    )
     ap.add_argument("--consent-url", action="store_true", help="print the consent URL")
     a = ap.parse_args()
 
@@ -425,7 +558,7 @@ def main() -> int:
             print(consent_url(ik))
             return 0
         uid = _cred("user-id", "DOCUSIGN_USER_ID")
-        acct_voluto = os.environ.get("DOCUSIGN_ACCOUNT_ID") or get_secret(SERVICE, "account-id")
+        acct_voluto = account_voluto()
 
         tok = access_token(ik, uid)
         info = userinfo(tok)
@@ -434,7 +567,8 @@ def main() -> int:
             "authenticated: %s · account %s… · %s", info.get("email", "?"), account_id[:8], base_uri
         )
 
-        da = f"{a.since}T00:00:00Z" if a.since else DAL_PRINCIPIO
+        da = partenza(a.since, a.incremental)
+        log.info("envelopes changed since %s", da[:10])
         if a.dry_run:
             intest = {"Authorization": f"Bearer {tok}"}
             r = requests.get(
@@ -452,11 +586,14 @@ def main() -> int:
             return 0
 
         buste = elenca_buste(tok, base_uri, account_id, da)
+        richiesti = gia_presenti_uguali(buste, da)
+        margine = uguali_nel_margine(buste, da)
         esito = scrivi(buste)
         for k, v in esito.items():
             log.info("  %-18s %s", k, v)
         log.info("  written to %s and %s", OUT_DIR, METADATA_FILE)
-        mark_last_run("docusign")
+        segna_giro(da)
+        scrivi_il_conto(buste, richiesti, da, nel_margine=margine)
         return 0
     except RuntimeError as err:
         log.error("⛔ %s", err)

@@ -44,7 +44,24 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+
+
+try:
+    _QUI = str(Path(__file__).resolve().parent)
+except NameError:
+    _QUI = ""
+if _QUI and _QUI not in sys.path:
+    sys.path.append(_QUI)
+from titolare import T  # noqa: E402
+
+
+
+
+from sb_lingua import F  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -91,22 +108,83 @@ class Sorgente:
     l1: str = ""
 
 
+    da_sola: bool = False
+
+    controllo: Controllo | None = None
+
+    frequenza: Frequenza | None = None
+
+
+
+
+
+
+    riscarico: str = ""
+
+
+@dataclass(frozen=True)
+class Controllo:
+    ""
+
+
+
+
+
+
+    tipo: str
+    passi: tuple[str, ...]
+    leggi_dopo: bool = True
+
+
+@dataclass(frozen=True)
+class Frequenza:
+    ""
+
+
+
+
+    ogni_minuti: int
+    minimo_minuti: int
+    di_notte: bool = False
+
+
+
+_SCARICO_POSTA = "tools/email/em-l0-download.py --all"
+_NOTA_POSTA = (
+    "each mailbox is a Google login of whoever installs (tools/email/em-l0-auth.py <etichetta>), "
+    "listed in emails/accounts.json; the data is the messages.parquet of each mailbox"
+)
+_NOTA_DRIVE = (
+    "each account is a Google login of whoever installs (tools/gdrive/gd-l0-auth.py --account "
+    "<etichetta>). Full history with --days 0; then incremental, unchanged files are skipped"
+)
+
+
+
+
+_DI_QUESTA_INSTALLAZIONE: dict[tuple[str, str], str] = {}
+
+
+def _qui(sorgente: str, campo: str, prodotto: str) -> str:
+    ""
+    return _DI_QUESTA_INSTALLAZIONE.get((sorgente, campo), prodotto)
+
+
 
 _VIVE = [
     Sorgente(
         "email",
-        "your mailboxes",
+        F(f"la posta {T.it.di} e delle caselle di lavoro", "your mailboxes"),
         "continua",
         "comunicazione",
         3,
-        come_si_aggiorna="tools/email/em-l0-download.py --all",
+        come_si_aggiorna=_SCARICO_POSTA,
         l1="tools/email/em-l1-enrich.py",
 
         stadi_l1=(
             ("email_allegati", "tools/email/em-l1-allegati.py"),
         ),
-        note="each mailbox is your own Google login (tools/email/em-l0-auth.py <label>), "
-        "listed in emails/accounts.json; without --since it picks up from the last run",
+        note=_NOTA_POSTA,
     ),
     Sorgente(
         "calendar",
@@ -202,9 +280,11 @@ _VIVE = [
         3,
         come_si_aggiorna="tools/slack/sl-l0-channel-index.py && tools/slack/sl-l0-download.py",
         l1="tools/slack/sl-l1-enrich.py",
-        note="the workspace your personal Slack app is installed in, read with your user "
-        "token: the channels you are in, your DMs and group DMs. DMs run with "
-        "tools/slack/sl-l0-download-dm.py",
+        note=_qui(
+            "slack",
+            "note",
+            "the workspace your personal Slack app is installed in, read with your user token: the channels you are in, your DMs and group DMs. DMs run with tools/slack/sl-l0-download-dm.py",
+        ),
     ),
     Sorgente(
         "whatsapp",
@@ -216,12 +296,12 @@ _VIVE = [
         "from whatsapp/raw, other folders with --zip-dir; a bulk text export: "
         "tools/whatsapp/wa-l0-import-history.py --text-dir <folder>",
         l1="tools/whatsapp/wa-l1-enrich.py",
-        note="on request: you export the chats from your phone (iPhone or Android, Export chat) "
-        "and SBK imports the files. That bulk export then import is the path the author uses "
-        "and tested. Live reading of WhatsApp is not set up, so nothing arrives on its own: "
-        "the 30 days are only a reminder to export again. The extras that pull documents and "
-        "photos out of the chats are not set up or tested by the author and run only with "
-        "xs-pipeline-run.py --ingest --whatsapp-extras",
+        note=_qui(
+            "whatsapp",
+            "note",
+            "on request: you export the chats from your phone (iPhone or Android, Export chat) and SBK imports the files. That bulk export then import is the path the author uses and tested. Live reading of WhatsApp is not set up, so nothing arrives on its own: the 30 days are only a reminder to export again. The extras that pull documents and photos out of the chats are not set up or tested by the author and run only with xs-pipeline-run.py --ingest --whatsapp-extras",
+        ),
+        dato_in=("_ricevute-import.jsonl",),
     ),
     Sorgente(
         "telegram",
@@ -254,9 +334,11 @@ _VIVE = [
         7,
         come_si_aggiorna="tools/attio/at-l0-download.py",
         l1="tools/attio/at-l1-enrich.py",
-        note="supports multiple workspaces, each in its own folder (attio/ for the primary one, "
-        "attio-<label>/ for each one in attio.extra_workspaces). Recorded calls are stored one file per recording, with an inventory "
-        "in call-recordings.parquet and a receipt in _coverage.json; L1 and L3 read every configured workspace",
+        note=_qui(
+            "attio",
+            "note",
+            "supports multiple workspaces, each in its own folder (attio/ for the primary one, attio-<label>/ for each one in attio.extra_workspaces). Recorded calls are stored one file per recording, with an inventory in call-recordings.parquet and a receipt in _coverage.json; L1 and L3 read every configured workspace",
+        ),
     ),
     Sorgente(
         "hubspot",
@@ -303,8 +385,7 @@ _VIVE = [
         7,
         come_si_aggiorna="tools/gdrive/gd-l0-download.py --mode full-sync",
         l1="tools/gdrive/gd-l1-enrich.py",
-        note="each account is your own Google login (tools/gdrive/gd-l0-auth.py --account "
-        "<label>). Full history with --days 0; afterwards incremental, unchanged files are skipped",
+        note=_NOTA_DRIVE,
     ),
     Sorgente(
         "plaud",
@@ -323,8 +404,11 @@ _VIVE = [
         14,
         come_si_aggiorna="tools/tactiq/tq-l0-download.py",
         l1="tools/tactiq/tq-l1-enrich.py",
-        note="transcript fallback behind Attio, which takes precedence; also covers meetings "
-        "shared with the account",
+        note=F(
+            "fallback di Attio per le trascrizioni: Attio ha la precedenza. Anche i meeting "
+            f"condivisi con {T.it.nome} (default dal 27/09/2026)",
+            "transcript fallback behind Attio, which takes precedence; also covers meetings shared with the account",
+        ),
     ),
     Sorgente(
         "zoom",
@@ -407,8 +491,11 @@ _VIVE = [
         "the pages, read-only",
         "chiusa",
         "lavoro",
-        perche="decommissioned as a source: the downloader no longer runs and is not "
-        "maintained, but pages already fetched remain and are still read.",
+        perche=_qui(
+            "notion",
+            "perche",
+            "decommissioned as a source: the downloader no longer runs and is not maintained, but pages already fetched remain and are still read.",
+        ),
         l1="tools/notion/no-l1-enrich.py",
         note="deprecated source",
     ),
@@ -420,8 +507,11 @@ _VIVE = [
         7,
         come_si_aggiorna="tools/whoop/wp-l0-download.py",
         l1="tools/whoop/wp-l1-process.py",
-        note="sleep, recovery and strain metrics pulled via an API token; used to "
-        "correlate physiological state with what happened over time.",
+        note=_qui(
+            "whoop",
+            "note",
+            "sleep, recovery and strain metrics pulled via an API token; used to correlate physiological state with what happened over time.",
+        ),
     ),
     Sorgente(
         "voicememos",
@@ -431,8 +521,11 @@ _VIVE = [
         None,
         come_si_aggiorna="tools/voice-memos/vm-l0-transcribe.py",
         l1="tools/voice-memos/vm-l1-enrich.py",
-        note="treated as spot: freshness in days is not meaningful, because a memo is "
-        "recorded only when there is something to record.",
+        note=_qui(
+            "voicememos",
+            "note",
+            "treated as spot: freshness in days is not meaningful, because a memo is recorded only when there is something to record.",
+        ),
     ),
     Sorgente(
         "linkedin",
@@ -441,12 +534,16 @@ _VIVE = [
         "lavoro",
         30,
         come_si_aggiorna="tools/linkedin/li-l0-import-export.py",
-        dato_in=("processed/*.parquet", "raw/*.parquet", "enriched/*.parquet"),
+
+
+
+        dato_in=("raw/export-*.parquet",),
         l1="tools/linkedin/li-l1-enrich.py",
-        note="⚠️ respect provider rate limits. The "
-        "safe path goes through a CRM connector. It has a lane in the knowledge extract, but "
-        "with minting of new entities disabled by default (configurable): it enriches people "
-        "already known and leaves new ones out.",
+        note=_qui(
+            "linkedin",
+            "note",
+            "⚠️ respect provider rate limits. The safe path goes through a CRM connector. It has a lane in the knowledge extract, but with minting of new entities disabled by default (configurable): it enriches people already known and leaves new ones out.",
+        ),
     ),
     Sorgente(
         "databases",
@@ -489,8 +586,11 @@ _VIVE = [
         7,
         come_si_aggiorna="tools/clickup/cu-l0-backup.py",
         l1="tools/clickup/cu-l1-enrich.py",
-        note="the task system. The backup feeds an L1 stage and a lane in the knowledge "
-        "extract that produces `commitment` entities in the store. Supports multiple workspaces.",
+        note=_qui(
+            "clickup",
+            "note",
+            "the task system. The backup feeds an L1 stage and a lane in the knowledge extract that produces `commitment` entities in the store. Supports multiple workspaces.",
+        ),
     ),
     Sorgente(
         "atlassian",
@@ -561,9 +661,11 @@ _VIVE = [
         l1="tools/docusign/ds-l1-enrich.py",
 
         stadi_l1=(("docusign_pdf", "tools/docusign/ds-l1-pdf.py"),),
-        note="a contracts source: it changes when something is signed. Fetched via API for "
-        "the primary account; related accounts share the same integration key but require "
-        "their own user's consent. Freemium accounts have no API access",
+        note=_qui(
+            "docusign",
+            "note",
+            "a contracts source: it changes when something is signed. Fetched via API for the primary account; related accounts share the same integration key but require their own user's consent. Freemium accounts have no API access",
+        ),
     ),
 ]
 
@@ -576,7 +678,11 @@ _CHIUSE = [
         "ChatGPT conversations (older reader)",
         "chiusa",
         "lavoro",
-        perche="replaced by the ai-history source, which imports your ChatGPT export.",
+        perche=_qui(
+            "chatgpt",
+            "perche",
+            "replaced by the ai-history source, which imports your ChatGPT export.",
+        ),
         note="tools/chatgpt/cg-l1-enrich.py still classifies a conversations.json you put in "
         "<data root>/chatgpt/; to run it, move this entry into the active list",
     ),
@@ -608,13 +714,11 @@ _INVENTARIO = [
         l1="tools/cross-source/xs-l1-inventario.py",
         stadi_l1=(("github_intake", "tools/github/gh-l1-enrich.py"),),
         dato_in=("repos.json", "state.json"),
-        note="personal access only: your own fine-grained or classic personal access token, GET "
-        "calls only. Inventory: not every file, the list plus top-level folders and README "
-        "(github.trees or --trees), incremental on `pushed_at`. Work: issues and PRs where you "
-        "are author or assignee, open PRs where your review is requested by name, PRs you "
-        "reviewed, searched from the last run minus one day; collaborators only of repositories "
-        "where you can push. gh-l1-enrich.py writes the generic intake contract "
-        "(plugin-contacts / plugin-interactions). Tested with a mocked API only",
+        note=_qui(
+            "github",
+            "note",
+            "personal access only: your own fine-grained or classic personal access token, GET calls only. Inventory: not every file, the list plus top-level folders and README (github.trees or --trees), incremental on `pushed_at`. Work: issues and PRs where you are author or assignee, open PRs where your review is requested by name, PRs you reviewed, searched from the last run minus one day; collaborators only of repositories where you can push. gh-l1-enrich.py writes the generic intake contract (plugin-contacts / plugin-interactions). Tested with a mocked API only",
+        ),
     ),
     Sorgente(
         "gsc",
@@ -624,8 +728,11 @@ _INVENTARIO = [
         30,
         come_si_aggiorna="tools/gsc/gs-l0-inventory.py",
         l1="tools/cross-source/xs-l1-inventario.py",
-        note="the verified properties. ⚠️ the data lags by two to three days: the window "
-        "stops a few days back, otherwise the most recent days look like a drop.",
+        note=_qui(
+            "gsc",
+            "note",
+            "the verified properties. ⚠️ the data lags by two to three days: the window stops a few days back, otherwise the most recent days look like a drop.",
+        ),
     ),
     Sorgente(
         "analytics",
@@ -635,8 +742,11 @@ _INVENTARIO = [
         30,
         come_si_aggiorna="tools/analytics/ga-l0-inventory.py",
         l1="tools/cross-source/xs-l1-inventario.py",
-        note="⚠️ covers only the properties that carry a GA4 tag, fewer than Search Console. "
-        "The gap matters: coverage questions go to GSC, GA4 only counts where a tag was installed.",
+        note=_qui(
+            "analytics",
+            "note",
+            "⚠️ covers only the properties that carry a GA4 tag, fewer than Search Console. The gap matters: coverage questions go to GSC, GA4 only counts where a tag was installed.",
+        ),
     ),
 ]
 
@@ -646,6 +756,285 @@ _INVENTARIO = [
 _DA_COSTRUIRE: list[Sorgente] = []
 
 SORGENTI: dict[str, Sorgente] = {s.id: s for s in (*_VIVE, *_INVENTARIO, *_CHIUSE, *_DA_COSTRUIRE)}
+
+
+
+
+
+
+
+
+
+
+
+_DA_SOLE_P5: tuple[str, ...] = (
+    "calendar",
+    "email",
+    "personio",
+    "whoop",
+    "plaud",
+    "tactiq",
+    "docusign",
+    "github",
+    "gsc",
+    "analytics",
+)
+
+
+
+
+_CONTROLLI_P5: dict[str, tuple[Controllo, Frequenza]] = {
+    "calendar": (Controllo("calendario", ("calendar",)), Frequenza(15, 5)),
+    "slack": (Controllo("slack", ("slack-canali", "slack-dm")), Frequenza(15, 10)),
+}
+for _sid in {*_DA_SOLE_P5, *_CONTROLLI_P5}:
+    _c, _f = _CONTROLLI_P5.get(_sid, (None, None))
+    SORGENTI[_sid] = replace(
+        SORGENTI[_sid], da_sola=_sid in _DA_SOLE_P5, controllo=_c, frequenza=_f
+    )
+del _sid, _c, _f
+
+
+
+
+
+CARTELLA_L0_DIVERSA: dict[str, str] = {
+    "email": "emails",
+    "calendar": "calendars",
+    "voicememos": "voice-memos",
+}
+
+
+def cartella_l0(sorgente_id: str) -> str:
+    ""
+    base = sorgente_di(sorgente_id)
+    return CARTELLA_L0_DIVERSA.get(base, base)
+
+
+
+
+
+
+
+
+
+
+_DATO_E_RISCARICO: dict[str, tuple[tuple[str, ...] | None, str, str]] = {
+
+
+
+
+    "email": (
+        (
+            "*/messages.parquet",
+        ),
+        "cambiati",
+        "",
+    ),
+    "calendar": (
+        ("*/events.parquet", "*/cancellati.parquet"),
+        "cambiati",
+        "dato_in: the events and the deleted ones of each mailbox; calendari.json, sync-tokens.json and stato-giro.json are "
+        "run state and made it look fresh",
+    ),
+    "slack": (("conversations/**/*.json", "dm/**/*.json"), "finestra 30 giorni", ""),
+    "whatsapp": (None, "mai", ""),
+    "attio": (("*.parquet", "*-raw.json", "transcripts/*.json", "audio/*.m4a"), "inventario", ""),
+    "gdrive": (("*/**/*",), "cambiati", ""),
+    "plaud": (
+        ("raw/*.json", "raw/*.txt"),
+        "cambiati",
+        "dato_in: the recordings downloaded into raw/; quadro/ belongs to the Audio zone and processed/ to the reading",
+    ),
+    "tactiq": (("raw/*.json", "raw/*.txt"), "mai", ""),
+
+
+    "whoop": (("raw/*.json",), "finestra 30 giorni", ""),
+    "voicememos": (("*.m4a", "sistema/*.m4a", "sistema/*.qta", "transcripts/*.json"), "mai", ""),
+    "linkedin": (None, "mai", ""),
+    "clickup": (("backup*/spaces/**/*.json", "backup*/docs/*.json"), "cambiati", ""),
+    "personio": (("*.json",), "inventario", ""),
+
+
+    "docusign": (
+        ("contracts-metadata.json", "raw/*.json", "pdf/*.pdf"),
+        "cambiati e intero una volta al giorno",
+        "",
+    ),
+    "github": (("repos.json", "alberi/*.json"), "inventario", ""),
+    "gsc": (("property.json", "performance/*.json"), "finestra 28 giorni", ""),
+    "analytics": (("property.json", "performance/*.json"), "finestra 28 giorni", ""),
+}
+for _sid, (_dato, _ris, _perche) in _DATO_E_RISCARICO.items():
+    _s = SORGENTI[_sid]
+    SORGENTI[_sid] = replace(
+        _s,
+        dato_in=_s.dato_in if _dato is None else _dato,
+        riscarico=_ris,
+        note=_s.note or _perche,
+    )
+del _sid, _dato, _ris, _perche, _s
+
+
+
+
+RISCARICO_VALIDO = (
+    r"mai|cambiati|cambiati e intero una volta al giorno|inventario|finestra \d+ giorni"
+)
+
+
+def finestra_giorni(s: Sorgente) -> int | None:
+    ""
+    import re
+
+    m = re.fullmatch(r"finestra (\d+) giorni", s.riscarico)
+    return int(m.group(1)) if m else None
+
+
+
+
+
+
+
+
+TETTO_FINESTRA_ALLARGATA: dict[str, int] = {"whoop": 60}
+
+
+def tetto_finestra_allargata(sorgente_id: str) -> int | None:
+    ""
+    return TETTO_FINESTRA_ALLARGATA.get(sorgente_id)
+
+
+def controlla_dichiarazioni(registro: dict[str, Sorgente] | None = None) -> list[str]:
+    ""
+
+
+
+
+
+    import os
+    import re
+    import sys
+
+
+
+
+    if os.path.join(os.path.dirname(os.path.abspath(__file__)), "secondbrain") not in sys.path:
+        sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "secondbrain"))
+    from sb_lingua import F
+
+    reg = SORGENTI if registro is None else registro
+    problemi = []
+    for sid, s in reg.items():
+        if s.natura in ("chiusa", "da_costruire"):
+            continue
+        if not s.dato_in:
+            problemi.append(
+                F(
+                    f"{sid}: sorgente viva senza dato_in (dove sta il dato vero, dentro la cartella L0)",
+                    f"{sid}: live source without dato_in (where the real data is, inside the L0 folder)",
+                )
+            )
+        if not re.fullmatch(RISCARICO_VALIDO, s.riscarico or ""):
+            problemi.append(
+                F(
+                    f"{sid}: riscarico {s.riscarico!r} non valido (mai, cambiati, cambiati e intero una volta al giorno, "
+                    "inventario, finestra N giorni)",
+                    f"{sid}: riscarico {s.riscarico!r} not valid (mai, cambiati, cambiati e intero una volta al giorno, "
+                    "inventario, finestra N giorni)",
+                )
+            )
+
+
+    for sid, tetto in TETTO_FINESTRA_ALLARGATA.items():
+        s = reg.get(sid)
+        if s is None:
+            continue
+        giorni = finestra_giorni(s)
+        if giorni is None:
+            problemi.append(
+                F(
+                    f"{sid}: tetto della finestra allargata {tetto} ma la sorgente non dichiara una finestra",
+                    f"{sid}: widened window cap {tetto} but the source does not declare a window",
+                )
+            )
+        elif not isinstance(tetto, int) or tetto <= giorni:
+            problemi.append(
+                F(
+                    f"{sid}: tetto della finestra allargata {tetto!r} non piu' largo della finestra di {giorni} giorni",
+                    f"{sid}: widened window cap {tetto!r} not wider than the {giorni}-day window",
+                )
+            )
+    return problemi
+
+
+def file_del_dato(radice, modelli) -> list:
+    ""
+
+
+
+
+    from pathlib import Path
+
+    radice = Path(radice)
+    if not radice.exists():
+        return []
+    visti = {}
+    for m in modelli:
+        for f in radice.glob(m):
+            parti = f.relative_to(radice).parts
+            if any(x.startswith(".") or x == "processed" for x in parti[:-1]) or parti[
+                -1
+            ].startswith("."):
+                continue
+            if f.is_file():
+                visti[str(f)] = f
+    return list(visti.values())
+
+
+def data_dello_scarico(percorso, derivati=()) -> float:
+    ""
+
+
+
+
+
+
+
+
+    import os
+    from pathlib import Path
+
+    p = Path(percorso)
+    fuori = {str(Path(d)) for d in derivati}
+    try:
+        if not p.is_dir():
+            return p.stat().st_mtime
+    except OSError:
+        return 0.0
+    ultima = 0.0
+    try:
+        with os.scandir(p) as voci:
+            for e in voci:
+                if e.name.startswith(".") or e.path in fuori:
+                    continue
+                try:
+                    ultima = max(ultima, e.stat().st_mtime)
+                except OSError:
+                    continue
+    except OSError:
+        return 0.0
+    return ultima
+
+
+def da_sole() -> frozenset[str]:
+    ""
+    return frozenset(k for k, v in SORGENTI.items() if v.da_sola)
+
+
+def con_controllo() -> dict[str, Sorgente]:
+    ""
+    return {k: v for k, v in attive().items() if v.controllo and v.frequenza}
 
 
 def attive() -> dict[str, Sorgente]:
@@ -712,38 +1101,81 @@ def giudizio(sorgente_id: str, giorni: float | None) -> tuple[str, str]:
 
 
 
+    import os
+    import sys
+
+
+    if os.path.join(os.path.dirname(os.path.abspath(__file__)), "secondbrain") not in sys.path:
+        sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "secondbrain"))
+    from sb_lingua import F
+
     s = SORGENTI.get(sorgente_di(sorgente_id))
     if s is None:
         return "ignota", (
-            f"{sorgente_id}: not in the source registry. "
-            "Either it is new and must be declared in `tools/sorgenti.py`, or it should not be here."
+            F(
+                f"{sorgente_id}: non e' nel registro delle sorgenti. "
+                "O e' nuova e va dichiarata in `tools/sorgenti.py`, o non dovrebbe esserci.",
+                f"{sorgente_id}: not in the sources register. "
+                "Either it is new and must be declared in `tools/sorgenti.py`, or it should not be there.",
+            )
         )
     if s.natura == "chiusa":
-        return "chiusa", f"{sorgente_id}: closed — {s.perche.split('.')[0]}."
+        quando_it = f" il {s.chiusa_il}" if s.chiusa_il else ""
+        quando_en = f" on {s.chiusa_il}" if s.chiusa_il else ""
+        return "chiusa", F(
+            f"{sorgente_id}: chiusa{quando_it} — {s.perche.split('.')[0]}.",
+            f"{sorgente_id}: closed{quando_en} — {s.perche.split('.')[0]}.",
+        )
     if s.natura == "da_costruire":
-        return "da_costruire", f"{sorgente_id}: declared but never built — {s.cosa_e}."
+        return "da_costruire", F(
+            f"{sorgente_id}: dichiarata ma mai costruita — {s.cosa_e}.",
+            f"{sorgente_id}: declared but never built — {s.cosa_e}.",
+        )
     if s.natura == "spot":
 
-        eta = f"{giorni:.1f} days" if giorni is not None else "age not measurable"
-        return "ok", f"{sorgente_id}: spot, {eta} — days do not matter for this source."
+        eta = (
+            F(f"{giorni:.1f} giorni", f"{giorni:.1f} days")
+            if giorni is not None
+            else F("eta' non misurabile", "age not measurable")
+        )
+        return "ok", F(
+            f"{sorgente_id}: spot, {eta} — per questa sorgente i giorni non contano.",
+            f"{sorgente_id}: spot, {eta} — days do not matter for this source.",
+        )
     if giorni is None:
-        return "ignota", f"{sorgente_id}: age not measurable."
+        return "ignota", F(
+            f"{sorgente_id}: eta' non misurabile.", f"{sorgente_id}: age not measurable."
+        )
     soglia = s.ritmo_giorni or 7
     if giorni > soglia:
         return "attenzione", (
-            f"{sorgente_id}: {giorni:.0f} days without new data, and for a "
-            f"{s.natura} source the silence stops being normal after {soglia}."
+            F(
+                f"{sorgente_id}: {giorni:.0f} giorni senza dato nuovo, e per una sorgente "
+                f"{s.natura} il silenzio smette di essere normale dopo {soglia}.",
+                f"{sorgente_id}: {giorni:.0f} days without new data, and for a "
+                f"{s.natura} source the silence stops being normal after {soglia}.",
+            )
         )
-    return "ok", f"{sorgente_id}: {giorni:.1f} days."
+    return "ok", F(f"{sorgente_id}: {giorni:.1f} giorni.", f"{sorgente_id}: {giorni:.1f} days.")
 
 
 __all__ = [
+    "CARTELLA_L0_DIVERSA",
+    "RISCARICO_VALIDO",
     "SORGENTI",
     "STADI_L1",
+    "Controllo",
+    "Frequenza",
     "Sorgente",
     "attive",
+    "cartella_l0",
     "chiuse",
+    "con_controllo",
+    "controlla_dichiarazioni",
     "da_costruire",
+    "da_sole",
+    "file_del_dato",
+    "finestra_giorni",
     "giudizio",
     "sorgente_di",
 ]

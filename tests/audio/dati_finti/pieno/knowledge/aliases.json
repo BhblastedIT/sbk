@@ -1,0 +1,13 @@
+{
+ "_schema": 1,
+ "aliases": {
+  "persona uno": {
+   "canonical": "Persona Uno",
+   "entity_id": "person_0000a001",
+   "fonte": "prova",
+   "forma": "persona uno",
+   "tipo": "nome",
+   "verificato": "2026-11-01"
+  }
+ }
+}

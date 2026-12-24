@@ -35,7 +35,9 @@ import pandas as pd
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
-from sbk_config import DOCUSIGN_DIR, DOCUSIGN_RAW_DIR, OWN_EMAILS, OWNER_NAME, safe_write_parquet
+import dati_propri
+
+from sbk_config import DOCUSIGN_DIR, DOCUSIGN_RAW_DIR, safe_write_parquet
 
 
 
@@ -87,10 +89,7 @@ CONTRACT_TYPE_RULES = [
 
 
 
-# load from user config; maps a raw legal name to its display name
-KNOWN_COMPANIES = {
-    "example srl": "Example",
-}
+KNOWN_COMPANIES = dati_propri.carica("ds-l1-enrich", "KNOWN_COMPANIES", {})
 
 
 
@@ -98,11 +97,8 @@ KNOWN_COMPANIES = {
 
 
 
-# Sender name -> address when the envelope has no address; you are filled in
-# from sbk.config.json (owner, own_emails).
-KNOWN_SENDER_EMAILS: dict[str, str] = (
-    {OWNER_NAME: sorted(OWN_EMAILS)[0]} if OWNER_NAME and OWN_EMAILS else {}
-)
+
+KNOWN_SENDER_EMAILS: dict[str, str] = dati_propri.carica("ds-l1-enrich", "KNOWN_SENDER_EMAILS", {})
 
 
 

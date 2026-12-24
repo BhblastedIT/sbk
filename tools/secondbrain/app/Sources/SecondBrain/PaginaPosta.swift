@@ -4,29 +4,101 @@ import SwiftUI
 
 
 
+
+
+
+
+
+
 struct PaginaPosta: View {
     let stato: Stato
     @Environment(Store.self) private var store
 
     var body: some View {
-        PaginaScorrevole(stato: stato, titolo: store.posta?.t("titolo") ?? "Mail",
+        PaginaScorrevole(stato: stato, titolo: store.posta?.t("titolo") ?? L.l("Posta", "Mail"),
                          sottotitolo: store.posta?.t("sottotitolo") ?? "") {
             if let p = store.posta {
-                SchedaVerdettoPosta(posta: p)
-                SchedaContoPosta(posta: p)
-                if let c = store.contoPosta, !c.nuovi.isEmpty { ElencoNuovi(posta: p, conto: c) }
-                SchedaCaselle(posta: p)
-                ElencoMittenti(posta: p)
-                if !p.storia.isEmpty { SchedaStoriaPosta(posta: p) }
+                PillolePosta(posta: p)
+                switch store.vistaPosta {
+                case .dashboard: DashboardPosta(posta: p)
+                case .arrivo: VistaArrivoPosta(posta: p)
+                case .nuovi: VistaNuoviPosta(posta: p)
+                case .mittenti: VistaMittentiPosta(posta: p)
+                case .regole: VistaRegolePosta(posta: p)
+                }
             } else if let e = store.errorePosta {
-                Text(e).foregroundStyle(.secondary).scheda()
+
+                RigaNonSiLegge(testo: L.l("Le regole delle caselle adesso non si leggono.",
+                                          "The mailbox rules can't be read right now."))
+                Text(e).font(Testo.secondario).foregroundStyle(.secondary)
             } else {
                 ProgressView().frame(maxWidth: .infinity).scheda()
             }
         }
+
+        .onAppear { if !store.modoIstantanea { store.vistaPosta = .dashboard } }
+
         .task {
-            await store.caricaPosta()
-            await store.caricaContoPosta()
+            if !store.modoIstantanea {
+                await store.caricaPosta()
+                await store.caricaContoPosta()
+            }
+        }
+    }
+}
+
+
+
+
+enum VistaPosta: String, CaseIterable, Identifiable {
+    case dashboard, arrivo, nuovi, mittenti, regole
+    var id: String { rawValue }
+
+
+    init?(salto: String?) {
+        guard let s = salto, let v = VistaPosta(rawValue: s) else { return nil }
+        self = v
+    }
+
+    var simbolo: String {
+        switch self {
+        case .dashboard: "gauge.with.dots.needle.33percent"
+        case .arrivo: "tray.full"
+        case .nuovi: "person.badge.plus"
+        case .mittenti: "person.2"
+        case .regole: "checklist"
+        }
+    }
+}
+
+
+
+struct PillolePosta: View {
+    let posta: Posta
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        RigaPillole(voci: VistaPosta.allCases.map { VocePillola(id: $0.rawValue, nome: nome($0), simbolo: $0.simbolo,
+                                                                numero: numero($0)) },
+                    scelta: Binding(get: { store.vistaPosta.rawValue },
+                                    set: { store.vistaPosta = VistaPosta(rawValue: $0) ?? .dashboard }))
+    }
+
+    private func nome(_ v: VistaPosta) -> String {
+        switch v {
+        case .dashboard: posta.testi["pillola_dashboard"] ?? L.l("Dashboard", "Dashboard")
+        case .arrivo: posta.testi["pillola_arrivo"] ?? L.l("In arrivo", "Inbox")
+        case .nuovi: posta.testi["pillola_nuovi"] ?? L.l("Mittenti nuovi", "New senders")
+        case .mittenti: posta.testi["pillola_mittenti"] ?? L.l("Mittenti", "Senders")
+        case .regole: posta.testi["pillola_regole"] ?? L.l("Regole", "Rules")
+        }
+    }
+
+    private func numero(_ v: VistaPosta) -> Int? {
+        switch v {
+        case .nuovi: return store.contoPosta?.nuovi.count
+        case .regole: return posta.da_fare
+        default: return nil
         }
     }
 }
@@ -45,7 +117,25 @@ struct Posta: Codable, Hashable {
     let testi: [String: String]
 
 
-    func t(_ chiave: String) -> String { testi[chiave] ?? chiave }
+    let tono: String?
+    let tessere: [DatiTessera]?
+
+
+
+
+    func t(_ chiave: String) -> String { testi[chiave] ?? TestiMancanti.manca(chiave) }
+
+
+    var tonoVerdetto: String {
+        tono ?? (da_fare == 0 && da_guardare == 0 ? Tono.neutro.rawValue : Tono.attenzione.rawValue)
+    }
+
+
+    func mail(_ n: Int) -> String {
+        if n == 1, let uno = testi["mail_1"] { return uno }
+        if let molte = testi["mail_n"] { return molte.replacingOccurrences(of: "{n}", with: "\(n)") }
+        return "\(n) mail"
+    }
 }
 
 struct CasellaPosta: Codable, Hashable, Identifiable {
@@ -61,6 +151,9 @@ struct CasellaPosta: Codable, Hashable, Identifiable {
 struct ContoCategoria: Codable, Hashable {
     let categoria: String
     let mittenti: Int
+
+    let mail_90gg: Int?
+    let etichetta: String?
 }
 
 struct CategoriaPosta: Codable, Hashable, Identifiable {
@@ -80,6 +173,7 @@ struct CategoriaPosta: Codable, Hashable, Identifiable {
         case "red": .red
         case "indigo": .indigo
         case "purple": .purple
+        case "brown": .brown
         default: .gray
         }
     }
@@ -115,39 +209,214 @@ struct SpostamentoPosta: Identifiable {
 
 
 
-struct SchedaVerdettoPosta: View {
+
+
+
+struct VerdettoPosta: View {
     let posta: Posta
+    var righe: [RigaVerdetto] = []
+
+
+    var tonoMinimo: String? = nil
+
+
+
+
+    var arrivoNonLetto: Bool = false
     @Environment(Store.self) private var store
     @State private var conferma = false
 
+    private var tono: String {
+        if arrivoNonLetto { return Tono.attenzione.rawValue }
+        if tonoMinimo == Tono.attenzione.rawValue, posta.tonoVerdetto == Tono.neutro.rawValue { return Tono.attenzione.rawValue }
+        return posta.tonoVerdetto
+    }
+
     var body: some View {
-        let aPosto = posta.da_fare == 0 && posta.da_guardare == 0
-        HStack(spacing: 14) {
-            TesseraIcona(simbolo: aPosto ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath",
-                         colore: aPosto ? .green : .orange, lato: 36)
-                .help(posta.t(aPosto ? "aiuto_icona_ok" : "aiuto_icona_da_fare"))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(posta.verdetto).font(Testo.nome)
-                Text(posta.t("sotto_verdetto"))
-                    .font(Testo.secondario).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VerdettoPagina(frase: arrivoNonLetto ? posta.t("conto_non_letto") : posta.verdetto, tono: tono,
+                       righe: arrivoNonLetto ? [RigaVerdetto(testo: posta.verdetto)] + righe : righe) {
+            HStack(spacing: Spazio.fratelli) {
+                if store.postaInCorso || (arrivoNonLetto && store.contoInLettura) {
+                    ProgressView().controlSize(.small).help(posta.t("aiuto_rotella"))
+                }
+                if arrivoNonLetto {
+                    Button(posta.t("rileggi")) { Task { await store.caricaContoPosta(rileggi: true) } }
+                        .disabled(store.contoInLettura || store.gestiSpentiNelBanco)
+                        .help(posta.t("aiuto_rileggi"))
+                }
+                Button(posta.t("pulsante")) { conferma = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(posta.da_fare == 0 || store.postaInCorso || store.gestiSpentiNelBanco)
+                    .help(posta.t(posta.da_fare == 0 ? "aiuto_pulsante_fermo" : "aiuto_pulsante"))
             }
-            Spacer(minLength: Spazio.fratelli)
-            if store.postaInCorso {
-                ProgressView().controlSize(.small).help(posta.t("aiuto_rotella"))
-            }
-            Button(posta.t("pulsante")) { conferma = true }
-                .buttonStyle(.borderedProminent)
-                .disabled(posta.da_fare == 0 || store.postaInCorso || store.modoIstantanea)
-                .help(posta.t(posta.da_fare == 0 ? "aiuto_pulsante_fermo" : "aiuto_pulsante"))
+            .fixedSize()
         }
-        .scheda(tinta: aPosto ? .green : .orange)
+        .help(posta.t(arrivoNonLetto ? "aiuto_rileggi"
+                      : posta.tonoVerdetto == Tono.neutro.rawValue ? "aiuto_icona_ok" : "aiuto_icona_da_fare"))
         .alert(posta.t("conferma_titolo"), isPresented: $conferma) {
             Button(posta.t("foglio_annulla"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
             Button(posta.t("pulsante")) { Task { await store.applicaPosta() } }
         } message: {
             Text(posta.t("conferma"))
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+struct VistaArrivoPosta: View {
+    let posta: Posta
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        SchedaContoPosta(posta: posta) {
+            if let s = store.contoPosta?.serie {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(posta.t("figura_tempo")).font(Testo.titoloGruppo)
+                    FiguraTempoPosta(posta: posta, serie: s)
+                }
+                .scheda()
+            }
+        }
+    }
+}
+
+
+
+struct VistaNuoviPosta: View {
+    let posta: Posta
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        if let c = store.contoPosta {
+            if c.nuovi.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    TitoloGruppo(titolo: posta.t("nuovi"), conteggio: "0")
+                        .help(posta.t("aiuto_nuovi"))
+                    Text(posta.t("nessun_nuovo")).font(Testo.secondario).foregroundStyle(.secondary)
+                }
+            } else {
+                ElencoNuovi(posta: posta, conto: c)
+            }
+        } else if store.contoInLettura {
+            ProgressView().frame(maxWidth: .infinity).scheda()
+        } else {
+            RigaNonSiLegge(testo: posta.t("conto_non_letto"))
+        }
+    }
+}
+
+
+
+
+
+
+struct VistaMittentiPosta: View {
+    let posta: Posta
+    @Environment(Store.self) private var store
+    @State private var categoria = BancoPosta.categoria ?? "tutte"
+
+    var body: some View {
+        let casella = store.postaCasella ?? posta.caselle.first?.id ?? ""
+        VStack(alignment: .leading, spacing: Spazio.sezioni) {
+            if let c = posta.caselle.first(where: { $0.id == casella }) {
+                FiguraCategoriePosta(posta: posta, casella: c, categoria: $categoria)
+            }
+            ElencoMittenti(posta: posta, categoria: $categoria)
+        }
+    }
+}
+
+
+
+@MainActor
+enum BancoPosta {
+    static var categoria: String?
+}
+
+
+
+struct FiguraCategoriePosta: View {
+    let posta: Posta
+    let casella: CasellaPosta
+    @Binding var categoria: String
+
+    var body: some View {
+        let voci = casella.per_categoria.filter { $0.mittenti > 0 }
+        let massimo = max(1, voci.map(\.mittenti).max() ?? 1)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(posta.testi["figura_categorie"] ?? L.l("Mittenti per categoria", "Senders by category"))
+                .font(Testo.titoloGruppo)
+            ForEach(voci, id: \.categoria) { v in
+                barra(v, massimo: massimo)
+            }
+        }
+        .scheda()
+    }
+
+    private func barra(_ v: ContoCategoria, massimo: Int) -> some View {
+        let cat = posta.categorie.first(where: { $0.id == v.categoria })
+        let accesa = categoria == v.categoria
+        let spenta = categoria != "tutte" && !accesa
+        return Button {
+            categoria = accesa ? "tutte" : v.categoria
+        } label: {
+            HStack(spacing: 10) {
+                Label {
+                    Text(cat?.nome ?? v.categoria).lineLimit(1)
+                } icon: {
+                    Image(systemName: cat?.simbolo ?? "envelope.fill").foregroundStyle(cat?.tinta ?? .gray)
+                }
+                .frame(width: 150, alignment: .leading)
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Superficie.traccia)
+                        Capsule().fill(cat?.tinta ?? .gray)
+                            .frame(width: max(4, g.size.width * CGFloat(v.mittenti) / CGFloat(massimo)))
+                    }
+                }
+                .frame(height: 8)
+                Text(v.etichetta ?? "\(v.mittenti)")
+                    .font(Testo.secondario.monospacedDigit()).foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(width: 230, alignment: .trailing)
+            }
+            .padding(.vertical, 3)
+            .padding(.horizontal, 6)
+            .background(accesa ? Superficie.selezione : Color.clear, in: RoundedRectangle(cornerRadius: Raggio.piccolo))
+            .opacity(spenta ? 0.45 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(posta.testi["aiuto_barra_categoria"] ?? L.l("Clic per vedere solo questa categoria.",
+                                                           "Click to see only this category."))
+        .accessibilityAddTraits(accesa ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+
+
+
+
+struct VistaRegolePosta: View {
+    let posta: Posta
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spazio.sezioni) {
+            VerdettoPosta(posta: posta, righe: [RigaVerdetto(testo: posta.t("sotto_verdetto"))])
+            SchedaCaselle(posta: posta)
+            Text(posta.t("speciali"))
+                .font(Testo.secondario).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !posta.storia.isEmpty { SchedaStoriaPosta(posta: posta) }
         }
     }
 }
@@ -166,7 +435,9 @@ struct SchedaCaselle: View {
                       alignment: .leading, spacing: Spazio.griglia) {
                 ForEach(posta.caselle) { c in
                     Button {
+
                         store.postaCasella = c.id
+                        store.vistaPosta = .mittenti
                     } label: {
                         tessera(c)
                     }
@@ -181,7 +452,10 @@ struct SchedaCaselle: View {
         let scelta = (store.postaCasella ?? posta.caselle.first?.id) == c.id
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: Simbolo.ok).foregroundStyle(c.allineata ? .green : .orange).font(.caption)
+
+                Image(systemName: Simbolo.ok)
+                    .foregroundStyle(c.allineata ? Tono.colore(Tono.neutro.rawValue) : Tono.colore(Tono.attenzione.rawValue))
+                    .font(.caption)
                     .help(posta.t(c.allineata ? "aiuto_pallino_ok" : "aiuto_pallino_da_fare"))
                 Text(c.nome).font(Testo.nome)
             }
@@ -207,8 +481,9 @@ struct SchedaCaselle: View {
 
 struct ElencoMittenti: View {
     let posta: Posta
+
+    @Binding var categoria: String
     @Environment(Store.self) private var store
-    @State private var categoria = "tutte"
     @State private var spostamento: SpostamentoPosta?
     private let tetto = 150
 
@@ -223,6 +498,21 @@ struct ElencoMittenti: View {
         }.sorted { ($0.mail_90gg, $1.mittente) > ($1.mail_90gg, $0.mittente) }
         VStack(alignment: .leading, spacing: 10) {
             TitoloGruppo(titolo: "\(posta.t("mittenti_di")) \(nomeCasella)", conteggio: "\(tutti.count)") {
+
+                Menu {
+                    ForEach(posta.caselle) { c in
+                        Button {
+                            store.postaCasella = c.id
+                        } label: {
+                            if c.id == casella { Label(c.nome, systemImage: "checkmark") } else { Text(c.nome) }
+                        }
+                    }
+                } label: {
+                    Text(posta.testi["menu_casella"] ?? L.l("Casella", "Mailbox"))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(posta.t("aiuto_conto_caselle"))
                 TextField(posta.t("cerca"), text: $store.postaCerca)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 220)
@@ -268,7 +558,8 @@ struct ElencoMittenti: View {
             Text(m.mittente).font(Testo.corpo).lineLimit(1).truncationMode(.middle)
                 .help(m.aiuto)
             Spacer(minLength: Spazio.fratelli)
-            Text("\(m.mail_90gg) mail")
+
+            Text(posta.mail(m.mail_90gg))
                 .font(Testo.cifreInColonna).foregroundStyle(.secondary)
                 .help(posta.t("aiuto_mail"))
             Menu {
@@ -281,7 +572,7 @@ struct ElencoMittenti: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
 
-            .disabled(!m.spostabile || store.postaInCorso || store.modoIstantanea)
+            .disabled(!m.spostabile || store.postaInCorso || store.gestiSpentiNelBanco)
             .help(m.spostabile ? "\(cat?.aiuto ?? "") \(posta.t("aiuto_menu"))" : posta.t("aiuto_menu_fermo"))
         }
         .padding(.horizontal, 14)
@@ -364,6 +655,11 @@ struct ContoPosta: Codable, Hashable {
     let letto: String
     let caselle: [CasellaConto]
     let nuovi: [NuovoMittente]
+
+
+    let tessere: [DatiTessera]?
+    let riga_nuovi: String?
+    let serie: SeriePosta?
 }
 
 struct CasellaConto: Codable, Hashable, Identifiable {
@@ -375,6 +671,27 @@ struct CasellaConto: Codable, Hashable, Identifiable {
     let oltre_un_mese: Int
     let altre_schede: Int
     let frase: String
+
+
+    let recenti: Int?
+    let da_decidere: Int?
+}
+
+
+
+
+struct SeriePosta: Codable, Hashable {
+    struct Casella: Codable, Hashable, Identifiable {
+        let id: String
+        let nome: String
+        let punti: [Int?]
+    }
+
+    let giorni: [String]
+    let caselle: [Casella]
+    let giorni_letti: Int?
+    let frase_vuota: String?
+    let frase_buchi: String?
 }
 
 struct NuovoMittente: Codable, Hashable, Identifiable {
@@ -389,8 +706,11 @@ struct NuovoMittente: Codable, Hashable, Identifiable {
 }
 
 
-struct SchedaContoPosta: View {
+
+
+struct SchedaContoPosta<Figura: View>: View {
     let posta: Posta
+    @ViewBuilder var figura: () -> Figura
     @Environment(Store.self) private var store
 
     var body: some View {
@@ -400,18 +720,22 @@ struct SchedaContoPosta: View {
                     ProgressView().controlSize(.small).help(posta.t("aiuto_rileggi"))
                 }
                 Button(posta.t("rileggi")) { Task { await store.caricaContoPosta(rileggi: true) } }
-                    .disabled(store.contoInLettura || store.modoIstantanea)
+                    .disabled(store.contoInLettura || store.gestiSpentiNelBanco)
                     .help(posta.t("aiuto_rileggi"))
             }
             .help(posta.t("aiuto_posta_in_arrivo"))
             if let c = store.contoPosta {
                 Text("\(c.frase) \(c.letto)").font(Testo.secondario).foregroundStyle(.secondary)
+                figura()
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: Spazio.griglia, alignment: .top)],
                           alignment: .leading, spacing: Spazio.griglia) {
                     ForEach(c.caselle) { k in tessera(k) }
                 }
-            } else {
+            } else if store.contoInLettura {
                 ProgressView().frame(maxWidth: .infinity).scheda()
+            } else {
+
+                RigaNonSiLegge(testo: posta.t("conto_non_letto"))
             }
         }
     }
@@ -421,9 +745,11 @@ struct SchedaContoPosta: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(k.nome).font(Testo.nome)
                 Spacer(minLength: Spazio.fratelli)
-                Text("\(k.in_arrivo)").font(Testo.nome).monospacedDigit()
-                    .foregroundStyle(k.in_arrivo == 0 ? .green : .primary)
-                    .help(posta.t("aiuto_in_arrivo"))
+
+                if k.letta {
+                    Text("\(k.in_arrivo)").font(Testo.nome).monospacedDigit()
+                        .help(posta.t("aiuto_in_arrivo"))
+                }
             }
             Text(k.frase).font(Testo.secondario).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -484,12 +810,12 @@ struct ElencoNuovi: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: Spazio.fratelli)
-            Text("\(n.mail) mail").font(Testo.cifreInColonna).foregroundStyle(.secondary)
+            Text(posta.mail(n.mail)).font(Testo.cifreInColonna).foregroundStyle(.secondary)
                 .help(posta.t("aiuto_mail_in_arrivo"))
             Button(posta.t("conferma_proposta")) {
                 Task { await store.confermaNuovo(n, verso: n.proposta, perche: n.perche) }
             }
-            .disabled(store.postaInCorso || store.modoIstantanea)
+            .disabled(store.postaInCorso || store.gestiSpentiNelBanco)
             .help(posta.t("aiuto_conferma_proposta"))
             Menu {
                 ForEach(posta.categorie.filter { $0.id != n.proposta }) { c in
@@ -500,7 +826,7 @@ struct ElencoNuovi: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .disabled(store.postaInCorso || store.modoIstantanea)
+            .disabled(store.postaInCorso || store.gestiSpentiNelBanco)
             .help(posta.t("aiuto_altra_categoria"))
         }
         .padding(.horizontal, 14)

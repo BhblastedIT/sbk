@@ -404,6 +404,38 @@ def detect_conflicts(
     return conflicts
 
 
+def conta_conflitti(existing_facts: list[dict], new_facts: list[dict]) -> int:
+    ""
+
+
+
+
+
+
+    gruppi: dict[tuple[str, str], dict[str, int]] = {}
+    for ef in existing_facts:
+        if ef.get("expired_at") or ef.get("valid_to"):
+            continue
+        v = _normalize_value(ef.get("value"))
+        if not v:
+            continue
+        g = gruppi.setdefault((ef.get("entity_id", ""), ef.get("attribute", "")), {})
+        g[v] = g.get(v, 0) + 1
+    totali = {k: sum(g.values()) for k, g in gruppi.items()}
+    n = 0
+    for nf in new_facts:
+        if nf.get("expired_at") or nf.get("valid_to"):
+            continue
+        v = _normalize_value(nf.get("value"))
+        if not v:
+            continue
+        k = (nf.get("entity_id", ""), nf.get("attribute", ""))
+        g = gruppi.get(k)
+        if g:
+            n += totali[k] - g.get(v, 0)
+    return n
+
+
 def attributi_da_classificare(conflitti) -> list[tuple[str, int]]:
     ""
 
@@ -726,7 +758,8 @@ MARGINE_NETTO = 0.15
 
 from knowledge_taxonomy import (  # noqa: E402
     AGGREGATO,
-    FUNZIONALI,  # noqa: F401  — re-export: whoever imported it from here keeps working
+
+    FUNZIONALI,  # noqa: F401
     MULTI_VALORE,  # noqa: F401  — idem
     NON_CLASSIFICATO,
     ammette_chiusura,
@@ -1153,7 +1186,10 @@ def ritira_stale_dalla_coda(motivo: str) -> Conteggio:
 
 
     if not motivo or not motivo.strip():
-        raise ValueError("retired_reason is required")
+        raise ValueError(
+            "the reason for the withdrawal is written down: an entry that leaves the queue without "
+            "a reason attached is a deletion by another name"
+        )
 
     items = load_pending_review()
     ritirate = [it for it in items if it.get("conflict_type") == "stale"]

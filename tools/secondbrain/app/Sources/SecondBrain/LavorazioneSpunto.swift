@@ -81,6 +81,14 @@ struct Lavorazione: Codable, Hashable {
     let task_manca: Tollera<Bool>?
 
 
+    let step: Tollera<StepSpunto>?
+    let fila: Tollera<[VoceFila]>?
+    let fila_forma: Tollera<String>?
+    let lavoro_in_corso: Tollera<LavoroInCorso>?
+    let gesto: Tollera<GestoFondo>?
+    let agente: Tollera<AgenteSpunto>?
+
+
 
     var adessoFila: AdessoSpunto? {
         guard let a = adesso?.v, !a.frase.isEmpty || !a.titolo.isEmpty || a.pulsante != nil else { return nil }
@@ -405,7 +413,17 @@ struct PulsanteFila: Codable, Hashable {
     let riga_con_testo: String
     let aiuto_con_testo: String
 
-    enum CodingKeys: String, CodingKey { case verbo, riga, parola, parola_con_testo, aiuto, riga_con_testo, aiuto_con_testo }
+
+    let poi: String
+    let bordato: Bool
+    let apre: String
+
+
+    let poi_con_testo: String
+
+    enum CodingKeys: String, CodingKey {
+        case verbo, riga, parola, parola_con_testo, aiuto, riga_con_testo, aiuto_con_testo, poi, bordato, apre, poi_con_testo
+    }
 
     init(from decoder: Decoder) throws {
         let p = Pezzi(decoder, CodingKeys.self)
@@ -416,6 +434,10 @@ struct PulsanteFila: Codable, Hashable {
         aiuto = p.testo(.aiuto)
         riga_con_testo = p.testo(.riga_con_testo)
         aiuto_con_testo = p.testo(.aiuto_con_testo)
+        poi = p.testo(.poi)
+        bordato = p.si(.bordato)
+        apre = p.testo(.apre)
+        poi_con_testo = p.testo(.poi_con_testo)
     }
 }
 
@@ -834,12 +856,20 @@ struct EsitoAzione: Codable {
 
     let task: TaskDelGesto?
 
+
+    let audio_da_parte: String?
+
+
+    let audio_in_attesa: String?
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         ok = try c.decode(Bool.self, forKey: .ok)
         messaggio = try? c.decodeIfPresent(String.self, forKey: .messaggio)
         avviso = try? c.decodeIfPresent(Bool.self, forKey: .avviso)
         task = try? c.decodeIfPresent(TaskDelGesto.self, forKey: .task)
+        audio_da_parte = try? c.decodeIfPresent(String.self, forKey: .audio_da_parte)
+        audio_in_attesa = try? c.decodeIfPresent(String.self, forKey: .audio_in_attesa)
         if avviso == true, !ok, let messaggio { Self.avvisi.insert(messaggio) }
     }
 
@@ -980,6 +1010,20 @@ final class Registratore {
 
 
 
+
+    func perIstantanea(_ stato: Stato, voce: String, chiave: String, secondi: Int) {
+        self.stato = stato
+        self.voce = voce
+        self.chiave = chiave
+        self.secondi = secondi
+        cartella = nil
+        cartellaRegistro = nil
+        livello = 0.62
+        picco = -20
+    }
+
+
+
     func comincia(voce: String, chiave: String, cosa: String, esito: String, cartella: String, cartellaRegistro: String,
                   testi: (String) -> String) async {
         guard stato != .registra, stato != .chiedo, stato != .invio else { return }
@@ -998,12 +1042,15 @@ final class Registratore {
             consentito = true
         case .notDetermined:
             stato = .chiedo
-            registra("microphone permission requested from macOS")
+            registra(L.l("permesso del microfono chiesto a macOS", "microphone permission requested from macOS"))
             consentito = await AVCaptureDevice.requestAccess(for: .audio)
-            registra(consentito ? "permission granted by you" : "permission denied by you")
+
+            registra(consentito
+                     ? NomeApp.frase("microfono_concesso") ?? L.l("permesso concesso da te", "permission granted by you")
+                     : NomeApp.frase("microfono_negato") ?? L.l("permesso negato da te", "permission denied by you"))
         default:
             consentito = false
-            registra("microphone permission denied in System Settings")
+            registra(L.l("permesso del microfono negato in Impostazioni di Sistema", "microphone permission denied in System Settings"))
         }
 
 
@@ -1022,7 +1069,7 @@ final class Registratore {
             stato = .fermo
             problemaPer = chiave
             problema = testi("microfono_non_parte")
-            registra("did not start, the audio folder cannot be created: \(error.localizedDescription)")
+            registra(L.l("non partito, la cartella audio non si crea: \(error.localizedDescription)", "did not start, the audio folder cannot be created: \(error.localizedDescription)"))
             return
         }
         let f = DateFormatter()
@@ -1042,7 +1089,7 @@ final class Registratore {
             stato = .fermo
             problemaPer = chiave
             problema = testi("microfono_non_parte")
-            registra("did not start: \(error.localizedDescription)")
+            registra(L.l("non partito: \(error.localizedDescription)", "did not start: \(error.localizedDescription)"))
             return
         }
         r.isMeteringEnabled = true
@@ -1050,7 +1097,7 @@ final class Registratore {
             stato = .fermo
             problemaPer = chiave
             problema = testi("microfono_non_parte")
-            registra("did not start: the recorder did not start (no audio input?)")
+            registra(L.l("non partito: il registratore non è partito (nessun ingresso audio?)", "did not start: the recorder did not start (no audio input?)"))
             return
         }
 
@@ -1065,7 +1112,7 @@ final class Registratore {
         livello = 0
         picco = -160
         stato = .registra
-        registra("start, \(url.lastPathComponent)")
+        registra(L.l("inizio, \(url.lastPathComponent)", "start, \(url.lastPathComponent)"))
 
         let t = Timer(timeInterval: 0.5, repeats: true) { _ in
             Task { @MainActor in Registratore.condiviso.aggiornaSecondi() }
@@ -1116,11 +1163,11 @@ final class Registratore {
             let spostato = mettiDaParte(f)
             daParte = DaParte(registrazione: dati(spostato, durata), corta: true)
             stato = .corta
-            registra("stopped under a second, set aside, \(spostato.lastPathComponent)")
+            registra(L.l("fermata sotto il secondo, tenuta da parte, \(spostato.lastPathComponent)", "stopped under a second, set aside, \(spostato.lastPathComponent)"))
             return nil
         }
         stato = .invio
-        registra("stopped and sent, \(durata) s, peak \(Int(picco)) dB, \(f.lastPathComponent)")
+        registra(L.l("fermata e inviata, \(durata) s, picco \(Int(picco)) dB, \(f.lastPathComponent)", "stopped and sent, \(durata) s, peak \(Int(picco)) dB, \(f.lastPathComponent)"))
         return dati(f, durata)
     }
 
@@ -1135,7 +1182,7 @@ final class Registratore {
         let spostato = mettiDaParte(f)
         daParte = DaParte(registrazione: dati(spostato, durata), corta: false)
         stato = .annullata
-        registra("canceled after \(durata) s, set aside, \(spostato.lastPathComponent)")
+        registra(L.l("annullata dopo \(durata) s, tenuta da parte, \(spostato.lastPathComponent)", "canceled after \(durata) s, set aside, \(spostato.lastPathComponent)"))
     }
 
     private func mettiDaParte(_ f: URL) -> URL {
@@ -1147,7 +1194,7 @@ final class Registratore {
             try fm.moveItem(at: f, to: dest)
         } catch {
 
-            registra("not moved to annullati: \(error.localizedDescription)")
+            registra(L.l("non spostato in annullati: \(error.localizedDescription)", "not moved to annullati: \(error.localizedDescription)"))
             return f
         }
         let b = Self.biglietto(f)
@@ -1160,7 +1207,7 @@ final class Registratore {
         guard let d = daParte else { return nil }
         daParte = nil
         stato = .invio
-        registra("sent anyway, \(d.registrazione.secondi) s, \(d.registrazione.file.lastPathComponent)")
+        registra(L.l("mandata lo stesso, \(d.registrazione.secondi) s, \(d.registrazione.file.lastPathComponent)", "sent anyway, \(d.registrazione.secondi) s, \(d.registrazione.file.lastPathComponent)"))
         return d.registrazione
     }
 
@@ -1173,7 +1220,7 @@ final class Registratore {
 
     func inviata(_ errore: String?) {
         if stato == .invio { stato = .fermo }
-        registra(errore == nil ? "the engine took the audio" : "the engine said no: \(errore ?? ""). The file stays with its ticket")
+        registra(errore == nil ? L.l("il motore ha preso l'audio", "the engine took the audio") : L.l("il motore ha detto no: \(errore ?? ""). Il file resta col biglietto", "the engine said no: \(errore ?? ""). The file stays with its ticket"))
     }
 
     func chiudiProblema() {
@@ -1186,7 +1233,7 @@ final class Registratore {
         guard negato, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
         negato = false
         chiudiProblema()
-        registra("microphone permission recovered on returning to the app")
+        registra(L.l("permesso del microfono ritrovato al ritorno nell'app", "microphone permission recovered on returning to the app"))
     }
 
 
@@ -1245,7 +1292,13 @@ struct RiquadroLavorazione: View {
 
 
     var prossimo: (() -> Void)?
-    @Environment(Store.self) private var store
+
+
+
+    var colonnaIntera = false
+
+
+    @Environment(Store.self) var store
     @State private var correggendo = false
 
     @State private var correggendoInFondo = false
@@ -1255,21 +1308,21 @@ struct RiquadroLavorazione: View {
     @State private var risposta = ""
     @State private var dettaglio = ""
 
-    @State private var inCorso: String?
-    @State private var errore: String?
-    @State private var chiediAvvio = false
-    @State private var conTask = false
-    @State private var testoScheda: String?
-    @State private var testoRitorno: String?
+    @State var inCorso: String?
+    @State var errore: String?
+    @State var chiediAvvio = false
+    @State var conTask = false
+    @State var testoScheda: String?
+    @State var testoRitorno: String?
 
     @State private var risposteAperte: Bool?
     @State private var pianoAperto = false
     @State private var vecchieAperte = false
 
 
-    @State private var campo = ""
+    @State var campo = ""
 
-    @State private var raddrizzando = false
+    @State var raddrizzando = false
     @State private var sceltaStrada = ""
     @State private var sceltaTipo = ""
     @State private var sceltaProgetto = ""
@@ -1283,17 +1336,48 @@ struct RiquadroLavorazione: View {
 
     @State private var paroleTutte = false
 
+
+    @State var aperteFila: Set<String> = []
+
+    @State var testiFila: [String: String] = [:]
+
+    @State var campoFondoAperto = false
+
+    @State var fileFila: [String: String] = [:]
+    @State var dateFila: [String: Date] = [:]
+    @State var erroriFila: [String: String] = [:]
+
+    @State var campoDopoInvio = false
+
+
+    @State var campoConFuoco = false
+
+    @State var gestoInErrore: String?
+
+
+    @State var altezzeFila: [String: CGFloat] = [:]
+    @State var altaFila: CGFloat = 0
+
     var body: some View {
-        Group {
-            if let a = lavorazione.adessoFila {
-                colonna(a, lavorazione, ispirazione)
+
+
+        VStack(alignment: .leading, spacing: 0) {
+            if colonnaIntera, !lavorazione.aPassi {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spazio.griglia) {
+                        ColonnaTesto.intestazione(spunto, ispirazione, lavorazione)
+                        contenuto
+                    }
+                    .padding(Spazio.margine)
+                    .frame(maxWidth: lavorazione.adessoFila != nil ? 880 : 720, alignment: .leading)
+                }
             } else {
-                corpoDiPrima
+                contenuto
             }
         }
         .onChange(of: spunto.id) { _, _ in
 
-            store.fermaEMandaRegistrazione("idea change")
+            store.fermaEMandaRegistrazione(L.l("cambio di spunto", "idea change"))
             correggendo = false
             correggendoInFondo = false
             correzione = ""
@@ -1313,48 +1397,72 @@ struct RiquadroLavorazione: View {
             altreAperte = false
             domandaAperta = nil
             paroleTutte = false
+            aperteFila = []
+            testiFila = [:]
+            campoFondoAperto = false
+            fileFila = [:]
+            dateFila = [:]
+            erroriFila = [:]
+            campoDopoInvio = false
+            campoConFuoco = false
+
+
+            altezzeFila = [:]
+            gestoInErrore = nil
         }
         .onDisappear {
 
-            store.fermaEMandaRegistrazione("idea closed")
+            store.fermaEMandaRegistrazione(L.l("spunto chiuso", "idea closed"))
+        }
+    }
+
+
+    @ViewBuilder
+    private var contenuto: some View {
+        if lavorazione.aPassi {
+            colonnaAPassi(lavorazione, ispirazione)
+        } else if let a = lavorazione.adessoFila {
+            colonna(a, lavorazione, ispirazione)
+        } else {
+            corpoDiPrima
         }
     }
 
 
     @ViewBuilder
     private var corpoDiPrima: some View {
-        let L = lavorazione
+        let lav = lavorazione
         let i = ispirazione
         VStack(alignment: .leading, spacing: Spazio.griglia) {
 
 
-            if let passi = L.percorso, !passi.isEmpty {
-                percorso(passi, L, i)
+            if let passi = lav.percorso, !passi.isEmpty {
+                percorso(passi, lav, i)
             } else {
-                rigaStato(L, i)
+                rigaStato(lav, i)
             }
-            if L.lavoro.ritorno != nil { ritorno(L, i) }
+            if lav.lavoro.ritorno != nil { ritorno(lav, i) }
             if let e = errore ?? store.erroreGesto {
                 fasciaErrore(e, i)
             }
             ParoleDiOwner(spunto: spunto, ispirazione: i)
-            perche(L, i)
-            doveVa(L, i)
-            sessione(L, i)
-            manca(L, i)
+            perche(lav, i)
+            doveVa(lav, i)
+            sessione(lav, i)
+            manca(lav, i)
 
-            passoDopo(L, i)
-            if L.piano.c_e { piano(L.piano, i) }
-            if L.scheda != nil || L.azioni.avvia { scheda(L, i) }
-            if L.lavoro.avviato { lavoro(L, i) }
+            passoDopo(lav, i)
+            if lav.piano.c_e { piano(lav.piano, i) }
+            if lav.scheda != nil || lav.azioni.avvia { scheda(lav, i) }
+            if lav.lavoro.avviato { lavoro(lav, i) }
         }
     }
 
 
 
     @ViewBuilder
-    private func percorso(_ passi: [PassoPercorso], _ L: Lavorazione, _ i: Inspiration) -> some View {
-        let parole = L.percorso_parole ?? [:]
+    private func percorso(_ passi: [PassoPercorso], _ lav: Lavorazione, _ i: Inspiration) -> some View {
+        let parole = lav.percorso_parole ?? [:]
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(Array(passi.enumerated()), id: \.element.id) { k, p in
@@ -1378,9 +1486,9 @@ struct RiquadroLavorazione: View {
                     }
                 }
             }
-            .accessibilityLabel(parole["titolo"] ?? "The path")
-            rigaStato(L, i)
-            if let dopo = L.dopo_frase, !dopo.isEmpty {
+            .accessibilityLabel(parole["titolo"] ?? L.l("Il percorso", "The path"))
+            rigaStato(lav, i)
+            if let dopo = lav.dopo_frase, !dopo.isEmpty {
                 Text(dopo).font(Testo.secondario).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1404,25 +1512,25 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func rigaStato(_ L: Lavorazione, _ i: Inspiration) -> some View {
+    private func rigaStato(_ lav: Lavorazione, _ i: Inspiration) -> some View {
 
-        let frase = (L.stato_riquadro?.isEmpty == false) ? L.stato_riquadro! : L.tocca_frase
-        let aTe = L.tocca == "te"
+        let frase = (lav.stato_riquadro?.isEmpty == false) ? lav.stato_riquadro! : lav.tocca_frase
+        let aTe = lav.tocca == "te"
 
-        if !frase.isEmpty || L.azioni.avvia || L.azioni.capisci == true {
+        if !frase.isEmpty || lav.azioni.avvia || lav.azioni.capisci == true {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if !frase.isEmpty {
 
 
-                    let occhio = L.fase == "da_capire" && !spunto.visto
-                    let capitoVisto = L.fase == "da_capire" && spunto.visto
-                    Label(frase, systemImage: aTe ? "hand.raised.fill" : (occhio ? "eye.slash" : (capitoVisto ? "gearshape.2" : (L.rilettura?.aperta == true ? "doc.text.magnifyingglass" : (L.tocca.isEmpty ? "checkmark.circle" : "gearshape.2")))))
+                    let occhio = lav.fase == "da_capire" && !spunto.visto
+                    let capitoVisto = lav.fase == "da_capire" && spunto.visto
+                    Label(frase, systemImage: aTe ? "hand.raised.fill" : (occhio ? "eye.slash" : (capitoVisto ? "gearshape.2" : (lav.rilettura?.aperta == true ? "doc.text.magnifyingglass" : (lav.tocca.isEmpty ? "checkmark.circle" : "gearshape.2")))))
                         .font(Testo.secondario.weight(.semibold))
                         .foregroundStyle(aTe ? Color.accentColor : Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                if L.azioni.capisci == true {
+                if lav.azioni.capisci == true {
 
 
 
@@ -1434,21 +1542,21 @@ struct RiquadroLavorazione: View {
                              prominente: aspettaLui, minore: !aspettaLui, aiuto: i.t("aiuto_capisci")) {
                         Task { await fai(["capisci", spunto.id], "capisci") }
                     }
-                } else if L.azioni.vai_comprensione == true {
+                } else if lav.azioni.vai_comprensione == true {
                     pulsante("vai", i.t("vai_comprensione"), aiuto: i.t("aiuto_vai")) {
                         Task { await fai(["vai", spunto.id], "vai") }
                     }
-                } else if L.azioni.avvia {
+                } else if lav.azioni.avvia {
                     pulsante("avvia", i.t("avvia"), prominente: true, aiuto: i.t("aiuto_avvia")) {
                         conTask = false
                         chiediAvvio = true
                     }
-                } else if L.tocca == "sessione", L.azioni.vai_sessione {
+                } else if lav.tocca == "sessione", lav.azioni.vai_sessione {
                     pulsante("vai", i.t("vai_sessione"), aiuto: i.t("aiuto_vai")) { Task { await fai(["vai", spunto.id], "vai") } }
-                } else if L.tocca == "agente", L.azioni.vai_lavoro {
+                } else if lav.tocca == "agente", lav.azioni.vai_lavoro {
                     pulsante("vai", i.t("vai_lavoro"), aiuto: i.t("aiuto_vai")) { Task { await fai(["vai", spunto.id, "--lavoro"], "vai") } }
-                } else if L.azioni.ci_lavoriamo, L.percorso != nil || !L.azioni.conferma, !L.sessione.aperta {
-                    pulsante("ci-lavoriamo", i.t("ci_lavoriamo"), prominente: aTe && !L.azioni.conferma, aiuto: i.t("aiuto_ci_lavoriamo")) {
+                } else if lav.azioni.ci_lavoriamo, lav.percorso != nil || !lav.azioni.conferma, !lav.sessione.aperta {
+                    pulsante("ci-lavoriamo", i.t("ci_lavoriamo"), prominente: aTe && !lav.azioni.conferma, aiuto: i.t("aiuto_ci_lavoriamo")) {
                         Task { await fai(["ci-lavoriamo", spunto.id], "ci-lavoriamo") }
                     }
                 }
@@ -1458,7 +1566,7 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func pulsante(_ chiave: String, _ titolo: String, prominente: Bool = false, minore: Bool = false, aiuto: String,
+    func pulsante(_ chiave: String, _ titolo: String, prominente: Bool = false, minore: Bool = false, aiuto: String,
                           azione: @escaping () -> Void) -> some View {
         let i = ispirazione
         HStack(spacing: 6) {
@@ -1480,10 +1588,11 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func fasciaErrore(_ e: String, _ i: Inspiration) -> some View {
+    func fasciaErrore(_ e: String, _ i: Inspiration, tonoDa: String? = nil) -> some View {
         let (titolo, resto) = Self.spezza(e)
 
-        let avviso = EsitoAzione.eAvviso(e)
+
+        let avviso = EsitoAzione.eAvviso(tonoDa ?? e)
         HStack(alignment: .firstTextBaseline, spacing: Spazio.fratelli) {
             Image(systemName: avviso ? "info.circle" : Salute.attenzione.simbolo)
                 .foregroundStyle(avviso ? Color.secondary : Salute.attenzione.colore)
@@ -1514,9 +1623,9 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func perche(_ L: Lavorazione, _ i: Inspiration) -> some View {
-        let p = L.perche
-        let correggi = L.azioni.conferma || (L.azioni.correggi ?? false)
+    private func perche(_ lav: Lavorazione, _ i: Inspiration) -> some View {
+        let p = lav.perche
+        let correggi = lav.azioni.conferma || (lav.azioni.correggi ?? false)
         if p.c_e || p.confermato || p.eCorretto {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
@@ -1597,14 +1706,14 @@ struct RiquadroLavorazione: View {
 
                     if p.riletto == true, let prima = p.prima_dicevo, !prima.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(i.t("prima_dicevo", o: "I used to say")).font(Testo.minimo.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(i.t("prima_dicevo", o: L.l("Prima dicevo così", "I used to say"))).font(Testo.minimo.weight(.semibold)).foregroundStyle(.secondary)
                             Text(prima).font(Testo.minimo).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
                 if correggi && !correggendo {
                     HStack(spacing: 8) {
-                        if L.azioni.conferma {
+                        if lav.azioni.conferma {
                             pulsante("conferma", i.t("giusto"), prominente: true, aiuto: i.t("aiuto_giusto")) {
                                 Task { await fai(["conferma", spunto.id], "conferma") }
                             }
@@ -1615,7 +1724,7 @@ struct RiquadroLavorazione: View {
                         }
                         .help(i.t("aiuto_correggi"))
 
-                        if L.percorso == nil, L.azioni.conferma && L.azioni.ci_lavoriamo {
+                        if lav.percorso == nil, lav.azioni.conferma && lav.azioni.ci_lavoriamo {
                             pulsante("ci-lavoriamo", i.t("ci_lavoriamo"), aiuto: i.t("aiuto_ci_lavoriamo")) {
                                 Task { await fai(["ci-lavoriamo", spunto.id], "ci-lavoriamo") }
                             }
@@ -1630,8 +1739,8 @@ struct RiquadroLavorazione: View {
                         .pickerStyle(.menu)
                         .fixedSize()
                         CampoRisposta(testo: $correzione, segnaposto: i.t("correzione_segnaposto"), voce: spunto.id, chiave: "perche",
-                                      cosa: i.t("registrando_perche"), esito: esito, cartella: L.cartella,
-                                      cartellaRegistro: L.cartellaRegistro, ispirazione: i, inCorso: inCorso == "perche",
+                                      cosa: i.t("registrando_perche"), esito: esito, cartella: lav.cartella,
+                                      cartellaRegistro: lav.cartellaRegistro, ispirazione: i, inCorso: inCorso == "perche",
                                       invia: { testo in
                                           var a = ["conferma", spunto.id, "--correzione", testo]
                                           if !esito.isEmpty { a += ["--esito", esito] }
@@ -1655,11 +1764,11 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func doveVa(_ L: Lavorazione, _ i: Inspiration) -> some View {
-        if let sm = L.smistamento, sm.c_e {
+    private func doveVa(_ lav: Lavorazione, _ i: Inspiration) -> some View {
+        if let sm = lav.smistamento, sm.c_e {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(sm.t("titolo", "Where it goes")).font(Testo.titoloGruppo)
+                    Text(sm.t("titolo", L.l("Dove va", "Where it goes"))).font(Testo.titoloGruppo)
                     Spacer(minLength: 0)
                     if sm.confermato {
                         Label(sm.riga_esito ?? "", systemImage: "checkmark.circle.fill")
@@ -1682,12 +1791,12 @@ struct RiquadroLavorazione: View {
                 }
                 HStack(spacing: 8) {
                     if sm.azioni.si {
-                        pulsante("smista", sm.t("si", "Yes"), prominente: true, aiuto: sm.t("aiuto_si", "")) {
+                        pulsante("smista", sm.t("si", L.l("Sì", "Yes")), prominente: true, aiuto: sm.t("aiuto_si", "")) {
                             Task { await fai(["smista", spunto.id, "--si"], "smista") }
                         }
                     }
                     if sm.azioni.cambia, let esiti = sm.esiti, !esiti.isEmpty {
-                        Menu(sm.t("cambia", "Change")) {
+                        Menu(sm.t("cambia", L.l("Cambia", "Change"))) {
                             ForEach(esiti) { e in
                                 Button(e.parole) { Task { await fai(["smista", spunto.id, "--esito", e.id], "smista") } }
                             }
@@ -1698,10 +1807,10 @@ struct RiquadroLavorazione: View {
                         .disabled(inCorso == "smista")
                     }
                     if sm.confermato, let t = sm.task, !t.isEmpty, let u = URL(string: t) {
-                        Button(sm.t("apri_task", "Open the task")) { NSWorkspace.shared.open(u) }
+                        Button(sm.t("apri_task", L.l("Apri la task", "Open the task"))) { NSWorkspace.shared.open(u) }
                     }
                     if sm.azioni.rimetti {
-                        pulsante("rimetti", sm.t("rimetti", "Put back"), aiuto: sm.t("aiuto_rimetti", "")) {
+                        pulsante("rimetti", sm.t("rimetti", L.l("Rimetti", "Put back")), aiuto: sm.t("aiuto_rimetti", "")) {
                             Task { await fai(["smista", spunto.id, "--rimetti"], "rimetti") }
                         }
                     }
@@ -1723,32 +1832,32 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func sessione(_ L: Lavorazione, _ i: Inspiration) -> some View {
-        if L.sessione.aperta, L.tocca != "sessione" {
-            if L.lavoro.avviato {
+    private func sessione(_ lav: Lavorazione, _ i: Inspiration) -> some View {
+        if lav.sessione.aperta, lav.tocca != "sessione" {
+            if lav.lavoro.avviato {
 
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Label(i.t("sessione_ha_scritto"), systemImage: "terminal")
                         .font(Testo.minimo).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    if L.azioni.vai_sessione {
+                    if lav.azioni.vai_sessione {
                         Button(i.t("vai_sessione")) { Task { await fai(["vai", spunto.id], "vai-sessione") } }
                             .buttonStyle(.borderless).font(Testo.minimo).help(i.t("aiuto_vai"))
                     }
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Label(i.t("sessione_aperta", ["quando": L.sessione.quando]), systemImage: "terminal")
+                    Label(i.t("sessione_aperta", ["quando": lav.sessione.quando]), systemImage: "terminal")
                         .font(Testo.secondario).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    if L.azioni.vai_sessione {
+                    if lav.azioni.vai_sessione {
                         pulsante("vai-sessione", i.t("vai_sessione"), aiuto: i.t("aiuto_vai")) {
                             Task { await fai(["vai", spunto.id], "vai-sessione") }
                         }
                     }
                 }
             }
-        } else if !L.sessione.aperta, let q = L.sessione.chiusa_quando, !q.isEmpty, ["perche", "lavorazione"].contains(L.fase) {
+        } else if !lav.sessione.aperta, let q = lav.sessione.chiusa_quando, !q.isEmpty, ["perche", "lavorazione"].contains(lav.fase) {
             Label(i.t("sessione_chiusa", ["quando": q]), systemImage: "terminal")
                 .font(Testo.minimo).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -1757,12 +1866,12 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func manca(_ L: Lavorazione, _ i: Inspiration) -> some View {
+    private func manca(_ lav: Lavorazione, _ i: Inspiration) -> some View {
 
-        let visibili = L.domande.filter { !$0.dalSistema }
+        let visibili = lav.domande.filter { !$0.dalSistema }
 
-        let vecchie = L.lavoro.avviato ? visibili.filter { !$0.dallaSessioneDiLavoro } : []
-        let attuali = L.lavoro.avviato ? visibili.filter { $0.dallaSessioneDiLavoro } : visibili
+        let vecchie = lav.lavoro.avviato ? visibili.filter { !$0.dallaSessioneDiLavoro } : []
+        let attuali = lav.lavoro.avviato ? visibili.filter { $0.dallaSessioneDiLavoro } : visibili
         let aperte = attuali.filter { !$0.chiusa }
         let chiuse = attuali.filter { $0.chiusa }
         let oggi = chiuse.contains { ($0.quando_risposta ?? "").hasPrefix("oggi") }
@@ -1772,7 +1881,7 @@ struct RiquadroLavorazione: View {
         let gruppoVisibile = gruppi.values.contains { g in g.first.map { !$0.chiusa || mostraChiuse } ?? false }
 
         let daRispondere = aperte.filter { !$0.inViaggio && Self.chiaveInsieme($0) == nil }
-        if L.azioni.rispondi && (!visibili.isEmpty || L.perche.c_e) {
+        if lav.azioni.rispondi && (!visibili.isEmpty || lav.perche.c_e) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(i.t("cosa_mi_manca")).font(Testo.titoloGruppo)
                 if aperte.isEmpty {
@@ -1786,20 +1895,20 @@ struct RiquadroLavorazione: View {
                 ForEach(attuali) { d in
                     if let g = Self.chiaveInsieme(d), let membri = gruppi[g] {
                         if membri.first?.id == d.id, !d.chiusa || mostraChiuse {
-                            rispostaInsieme(membri, L, i)
+                            rispostaInsieme(membri, lav, i)
                         }
                     } else if !d.chiusa {
-                        domanda(d, L, i)
+                        domanda(d, lav, i)
                     } else if mostraChiuse {
-                        rispostaData(d, L, i)
+                        rispostaData(d, lav, i)
                     }
                 }
                 if daRispondere.count >= 2 || (rispondendo == "tutte" && !gruppoVisibile) {
                     if rispondendo == "tutte" && !gruppoVisibile {
                         VStack(alignment: .leading, spacing: 6) {
-                            Label(i.t("rispondi_a_tutte", o: "Answer all together"), systemImage: "mic.fill")
+                            Label(i.t("rispondi_a_tutte", o: L.l("Rispondi a tutte insieme", "Answer all together")), systemImage: "mic.fill")
                                 .font(Testo.secondario.weight(.semibold))
-                            campoTutte(L, i)
+                            campoTutte(lav, i)
                         }
                         .padding(10)
                         .background(Superficie.riquadro, in: RoundedRectangle(cornerRadius: Raggio.piccolo))
@@ -1808,11 +1917,11 @@ struct RiquadroLavorazione: View {
                             rispondendo = "tutte"
                             risposta = ""
                         } label: {
-                            Label(i.t("rispondi_a_tutte", o: "Answer all together"), systemImage: "mic.fill")
+                            Label(i.t("rispondi_a_tutte", o: L.l("Rispondi a tutte insieme", "Answer all together")), systemImage: "mic.fill")
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(Registratore.condiviso.occupato || inCorso != nil)
-                        .help(i.t("aiuto_rispondi_a_tutte", o: "A single answer, written or spoken, for all open questions"))
+                        .help(i.t("aiuto_rispondi_a_tutte", o: L.l("Una risposta sola, scritta o a voce, per tutte le domande aperte", "A single answer, written or spoken, for all open questions")))
                     }
                 }
                 if !chiuse.isEmpty {
@@ -1829,7 +1938,7 @@ struct RiquadroLavorazione: View {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(vecchie) { d in
                                 if d.chiusa {
-                                    rispostaData(d, L, i)
+                                    rispostaData(d, lav, i)
                                 } else {
                                     Text(d.testo).font(Testo.secondario).foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -1844,8 +1953,8 @@ struct RiquadroLavorazione: View {
 
                 if rispondendo == "dettaglio" {
                     CampoRisposta(testo: $dettaglio, segnaposto: i.t("dettaglio_segnaposto"), voce: spunto.id, chiave: "dettaglio",
-                                  cosa: i.t("registrando_dettaglio"), esito: "", cartella: L.cartella,
-                                  cartellaRegistro: L.cartellaRegistro, ispirazione: i, inCorso: inCorso == "dettaglio",
+                                  cosa: i.t("registrando_dettaglio"), esito: "", cartella: lav.cartella,
+                                  cartellaRegistro: lav.cartellaRegistro, ispirazione: i, inCorso: inCorso == "dettaglio",
                                   invia: { testo in
                                       await fai(["rispondi", spunto.id, "--testo", testo], "dettaglio")
                                       dettaglio = ""
@@ -1882,7 +1991,7 @@ struct RiquadroLavorazione: View {
     }
 
     @ViewBuilder
-    private func domanda(_ d: DomandaSpunto, _ L: Lavorazione, _ i: Inspiration) -> some View {
+    private func domanda(_ d: DomandaSpunto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "questionmark.bubble").foregroundStyle(Color.accentColor)
@@ -1917,7 +2026,7 @@ struct RiquadroLavorazione: View {
                 }
             }
             if rispondendo != d.id, !d.inViaggio { pulsantiVerifica(d, d.id, i) }
-            if rispondendo == d.id { campoDomanda(d, L, i) }
+            if rispondendo == d.id { campoDomanda(d, lav, i) }
         }
         .padding(10)
         .background(Superficie.riquadro, in: RoundedRectangle(cornerRadius: Raggio.piccolo))
@@ -1931,15 +2040,15 @@ struct RiquadroLavorazione: View {
         if st == "da_verificare" || st == "non_riuscita" || st == "senza_parlato" {
             HStack(spacing: 8) {
                 if st == "da_verificare" {
-                    pulsante("giusta-\(chiave)", i.t("e_giusto", o: "It's right"), prominente: true,
-                             aiuto: i.t("aiuto_e_giusto", o: "The words I heard become your answer")) {
+                    pulsante("giusta-\(chiave)", i.t("e_giusto", o: L.l("È giusto", "It's right")), prominente: true,
+                             aiuto: i.t("aiuto_e_giusto", o: L.l("Le parole che ho sentito diventano la tua risposta", "The words I heard become your answer"))) {
                         Task { await fai(["risposta-giusta", spunto.id, "--domanda", chiave], "giusta-\(chiave)") }
                     }
                     Button(i.t("correggi")) {
                         rispondendo = chiave
                         risposta = d.paroleSentite
                     }
-                    .help(i.t("aiuto_cambia", o: "Rewrite the answer, or record it again"))
+                    .help(i.t("aiuto_cambia", o: L.l("Riscrivi la risposta, oppure registrala di nuovo", "Rewrite the answer, or record it again")))
                 }
                 pulsanteTogli(chiave, i)
             }
@@ -1950,25 +2059,25 @@ struct RiquadroLavorazione: View {
     @ViewBuilder
     private func pulsanteTogli(_ chiave: String, _ i: Inspiration, piccolo: Bool = false) -> some View {
         let k = "togli-\(chiave)"
-        let aiuto = i.t("aiuto_togli", o: "I remove the answer and the question reopens. The audio stays on the Mac")
+        let aiuto = i.t("aiuto_togli", o: L.l("Tolgo la risposta e la domanda torna aperta. L'audio resta sul Mac", "I remove the answer and the question reopens. The audio stays on the Mac"))
         if piccolo {
             HStack(spacing: 6) {
-                Button(i.t("togli", o: "Remove")) { Task { await fai(["togli-risposta", spunto.id, "--domanda", chiave], k) } }
+                Button(i.t("togli", o: L.l("Togli", "Remove"))) { Task { await fai(["togli-risposta", spunto.id, "--domanda", chiave], k) } }
                     .buttonStyle(.borderless).font(Testo.minimo).help(aiuto)
                 if inCorso == k { ProgressView().controlSize(.small) }
             }
             .disabled(inCorso == k)
         } else {
-            pulsante(k, i.t("togli", o: "Remove"), aiuto: aiuto) {
+            pulsante(k, i.t("togli", o: L.l("Togli", "Remove")), aiuto: aiuto) {
                 Task { await fai(["togli-risposta", spunto.id, "--domanda", chiave], k) }
             }
         }
     }
 
 
-    private func campoDomanda(_ d: DomandaSpunto, _ L: Lavorazione, _ i: Inspiration) -> some View {
+    private func campoDomanda(_ d: DomandaSpunto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
         CampoRisposta(testo: $risposta, segnaposto: i.t("risposta_segnaposto"), voce: spunto.id, chiave: d.id,
-                      cosa: Self.taglia(d.testo), esito: "", cartella: L.cartella, cartellaRegistro: L.cartellaRegistro,
+                      cosa: Self.taglia(d.testo), esito: "", cartella: lav.cartella, cartellaRegistro: lav.cartellaRegistro,
                       ispirazione: i, inCorso: inCorso == d.id,
                       invia: { testo in
                           await fai(["rispondi", spunto.id, "--domanda", d.id, "--testo", testo], d.id)
@@ -1981,10 +2090,10 @@ struct RiquadroLavorazione: View {
 
 
 
-    private func campoTutte(_ L: Lavorazione, _ i: Inspiration) -> some View {
-        CampoRisposta(testo: $risposta, segnaposto: i.t("risposta_a_tutte_segnaposto", o: "Answer them all, one after another"),
-                      voce: spunto.id, chiave: "tutte", cosa: i.t("registrando_tutte", o: "all the questions"), esito: "",
-                      cartella: L.cartella, cartellaRegistro: L.cartellaRegistro, ispirazione: i, inCorso: inCorso == "tutte",
+    private func campoTutte(_ lav: Lavorazione, _ i: Inspiration) -> some View {
+        CampoRisposta(testo: $risposta, segnaposto: i.t("risposta_a_tutte_segnaposto", o: L.l("Rispondi a tutte, una dopo l'altra", "Answer them all, one after another")),
+                      voce: spunto.id, chiave: "tutte", cosa: i.t("registrando_tutte", o: L.l("tutte le domande", "all the questions")), esito: "",
+                      cartella: lav.cartella, cartellaRegistro: lav.cartellaRegistro, ispirazione: i, inCorso: inCorso == "tutte",
                       invia: { testo in
                           await fai(["rispondi", spunto.id, "--domanda", "tutte", "--testo", testo], "tutte")
                           rispondendo = nil
@@ -2004,7 +2113,7 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func rispostaData(_ d: DomandaSpunto, _ L: Lavorazione, _ i: Inspiration) -> some View {
+    private func rispostaData(_ d: DomandaSpunto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "checkmark.bubble").foregroundStyle(.secondary)
@@ -2023,17 +2132,17 @@ struct RiquadroLavorazione: View {
                     Text(meta).font(Testo.minimo).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                if L.azioni.rispondi, rispondendo != d.id {
-                    Button(i.t("cambia", o: "Change")) {
+                if lav.azioni.rispondi, rispondendo != d.id {
+                    Button(i.t("cambia", o: L.l("Cambia", "Change"))) {
                         rispondendo = d.id
                         risposta = d.risposta
                     }
                     .buttonStyle(.borderless).font(Testo.minimo)
-                    .help(i.t("aiuto_cambia", o: "Rewrite the answer, or record it again"))
+                    .help(i.t("aiuto_cambia", o: L.l("Riscrivi la risposta, oppure registrala di nuovo", "Rewrite the answer, or record it again")))
                     pulsanteTogli(d.id, i, piccolo: true)
                 }
             }
-            if rispondendo == d.id { campoDomanda(d, L, i) }
+            if rispondendo == d.id { campoDomanda(d, lav, i) }
         }
         .padding(10)
         .background(Superficie.riquadro.opacity(0.6), in: RoundedRectangle(cornerRadius: Raggio.piccolo))
@@ -2042,10 +2151,10 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func rispostaInsieme(_ ds: [DomandaSpunto], _ L: Lavorazione, _ i: Inspiration) -> some View {
+    private func rispostaInsieme(_ ds: [DomandaSpunto], _ lav: Lavorazione, _ i: Inspiration) -> some View {
         if let d = ds.first {
             VStack(alignment: .leading, spacing: 6) {
-                Label(i.t("risposta_a_tutte", ["n": "\(ds.count)"], o: "Your answer to all \(ds.count) together"),
+                Label(i.t("risposta_a_tutte", ["n": "\(ds.count)"], o: L.l("La tua risposta a tutte e \(ds.count) insieme", "Your answer to all \(ds.count) together")),
                       systemImage: d.chiusa ? "checkmark.bubble" : "questionmark.bubble")
                     .font(Testo.secondario.weight(.semibold))
                     .foregroundStyle(d.chiusa ? Color.secondary : Color.accentColor)
@@ -2066,13 +2175,13 @@ struct RiquadroLavorazione: View {
                             Text(meta).font(Testo.minimo).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
-                        if L.azioni.rispondi, rispondendo != "tutte" {
-                            Button(i.t("cambia", o: "Change")) {
+                        if lav.azioni.rispondi, rispondendo != "tutte" {
+                            Button(i.t("cambia", o: L.l("Cambia", "Change"))) {
                                 rispondendo = "tutte"
                                 risposta = d.risposta
                             }
                             .buttonStyle(.borderless).font(Testo.minimo)
-                            .help(i.t("aiuto_cambia", o: "Rewrite the answer, or record it again"))
+                            .help(i.t("aiuto_cambia", o: L.l("Riscrivi la risposta, oppure registrala di nuovo", "Rewrite the answer, or record it again")))
                             pulsanteTogli("tutte", i, piccolo: true)
                         }
                     }
@@ -2092,7 +2201,7 @@ struct RiquadroLavorazione: View {
                     }
                     if rispondendo != "tutte", !d.inViaggio { pulsantiVerifica(d, "tutte", i) }
                 }
-                if rispondendo == "tutte" { campoTutte(L, i) }
+                if rispondendo == "tutte" { campoTutte(lav, i) }
             }
             .padding(10)
             .background(Superficie.riquadro.opacity(d.chiusa ? 0.6 : 1), in: RoundedRectangle(cornerRadius: Raggio.piccolo))
@@ -2110,8 +2219,8 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func passoDopo(_ L: Lavorazione, _ i: Inspiration) -> some View {
-        if let pd = L.passo_dopo, pd.c_e, !pd.frase.isEmpty {
+    private func passoDopo(_ lav: Lavorazione, _ i: Inspiration) -> some View {
+        if let pd = lav.passo_dopo, pd.c_e, !pd.frase.isEmpty {
             let rileggo = pd.stato == "rileggo"
             let fermo = pd.stato == "fermo"
             VStack(alignment: .leading, spacing: 8) {
@@ -2155,7 +2264,7 @@ struct RiquadroLavorazione: View {
                         }
                         if az.correggi {
                             Button(i.t("correggi")) {
-                                esito = L.perche.esito
+                                esito = lav.perche.esito
                                 correggendoInFondo = true
                             }
                             .help(i.t("aiuto_correggi"))
@@ -2180,8 +2289,8 @@ struct RiquadroLavorazione: View {
                         .pickerStyle(.menu)
                         .fixedSize()
                         CampoRisposta(testo: $correzione, segnaposto: i.t("correzione_segnaposto"), voce: spunto.id, chiave: "perche",
-                                      cosa: i.t("registrando_perche"), esito: esito, cartella: L.cartella,
-                                      cartellaRegistro: L.cartellaRegistro, ispirazione: i, inCorso: inCorso == "perche",
+                                      cosa: i.t("registrando_perche"), esito: esito, cartella: lav.cartella,
+                                      cartellaRegistro: lav.cartellaRegistro, ispirazione: i, inCorso: inCorso == "perche",
                                       invia: { testo in
                                           var a = ["conferma", spunto.id, "--correzione", testo]
                                           if !esito.isEmpty { a += ["--esito", esito] }
@@ -2205,7 +2314,7 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func piano(_ p: PianoSpunto, _ i: Inspiration) -> some View {
+    func piano(_ p: PianoSpunto, _ i: Inspiration) -> some View {
         VStack(alignment: .leading, spacing: 8) {
 
             if !p.punto_di_arrivo.isEmpty {
@@ -2248,17 +2357,17 @@ struct RiquadroLavorazione: View {
     }
 
     @ViewBuilder
-    private func scheda(_ L: Lavorazione, _ i: Inspiration) -> some View {
+    private func scheda(_ lav: Lavorazione, _ i: Inspiration) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(i.t("la_scheda")).font(Testo.titoloGruppo)
             HStack(spacing: 8) {
-                if let f = L.scheda {
+                if let f = lav.scheda {
                     Button(testoScheda == nil ? i.t("leggi_scheda") : i.t("nascondi")) {
                         testoScheda = testoScheda == nil ? (try? String(contentsOfFile: f, encoding: .utf8)) ?? "" : nil
                     }
                 }
 
-                if L.percorso == nil, L.azioni.avvia {
+                if lav.percorso == nil, lav.azioni.avvia {
                     pulsante("avvia", i.t("avvia"), prominente: true, aiuto: i.t("aiuto_avvia")) {
                         conTask = false
                         chiediAvvio = true
@@ -2269,20 +2378,20 @@ struct RiquadroLavorazione: View {
                 Testolungo(testo: t)
             }
         }
-        .sheet(isPresented: $chiediAvvio) { foglioAvvio(L, i) }
+        .sheet(isPresented: $chiediAvvio) { foglioAvvio(lav, i) }
     }
 
 
 
     @ViewBuilder
-    private func foglioAvvio(_ L: Lavorazione, _ i: Inspiration) -> some View {
+    func foglioAvvio(_ lav: Lavorazione, _ i: Inspiration) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(i.t("avvia_conferma_titolo")).font(.title3.weight(.semibold))
             Text(spunto.titolo).font(Testo.nome)
-            Text(i.t("avvia_conferma_testo", ["permessi": L.piano.permessi]))
+            Text(i.t("avvia_conferma_testo", ["permessi": lav.piano.permessi]))
                 .fixedSize(horizontal: false, vertical: true)
 
-            if L.azioni.avvia_task?.v ?? true {
+            if lav.azioni.avvia_task?.v ?? true {
                 Toggle(i.t("avvia_task"), isOn: $conTask).help(i.t("aiuto_avvia_task"))
             }
             HStack {
@@ -2291,7 +2400,7 @@ struct RiquadroLavorazione: View {
                     .keyboardShortcut(.cancelAction)
                 Button(i.t("avvia")) {
                     chiediAvvio = false
-                    let conLaTask = conTask && (L.azioni.avvia_task?.v ?? true)
+                    let conLaTask = conTask && (lav.azioni.avvia_task?.v ?? true)
                     Task { await fai(["avvia", spunto.id] + (conLaTask ? ["--task"] : []), "avvia") }
                 }
                 .keyboardShortcut(.defaultAction)
@@ -2303,24 +2412,24 @@ struct RiquadroLavorazione: View {
     }
 
     @ViewBuilder
-    private func lavoro(_ L: Lavorazione, _ i: Inspiration) -> some View {
+    func lavoro(_ lav: Lavorazione, _ i: Inspiration) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                if let fine = L.lavoro.finito_quando, !fine.isEmpty {
+                if let fine = lav.lavoro.finito_quando, !fine.isEmpty {
                     Label(i.t("lavoro_finito", ["quando": fine]), systemImage: "hammer")
                         .font(Testo.secondario).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Label(i.t("lavoro_avviato", ["quando": L.lavoro.quando, "permessi": L.lavoro.permessi]), systemImage: "hammer")
+                    Label(i.t("lavoro_avviato", ["quando": lav.lavoro.quando, "permessi": lav.lavoro.permessi]), systemImage: "hammer")
                         .font(Testo.secondario).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                if L.azioni.vai_lavoro, L.tocca != "agente" {
+                if lav.azioni.vai_lavoro, lav.tocca != "agente" {
                     pulsante("vai", i.t("vai_lavoro"), aiuto: i.t("aiuto_vai")) { Task { await fai(["vai", spunto.id, "--lavoro"], "vai") } }
                 }
             }
-            taskDelLavoro(L.lavoro, i)
+            taskDelLavoro(lav.lavoro, i)
 
-            if L.lavoro.ritorno == nil, let f = L.lavoro.ritorno_parziale {
+            if lav.lavoro.ritorno == nil, let f = lav.lavoro.ritorno_parziale {
                 Text(i.t("ritorno_parziale")).font(Testo.titoloGruppo)
                 Button(testoRitorno == nil ? i.t("leggi_ritorno") : i.t("nascondi")) {
                     testoRitorno = testoRitorno == nil ? (try? String(contentsOfFile: f, encoding: .utf8)) ?? "" : nil
@@ -2332,15 +2441,15 @@ struct RiquadroLavorazione: View {
 
 
     @ViewBuilder
-    private func ritorno(_ L: Lavorazione, _ i: Inspiration) -> some View {
-        if let f = L.lavoro.ritorno {
+    func ritorno(_ lav: Lavorazione, _ i: Inspiration) -> some View {
+        if let f = lav.lavoro.ritorno {
             VStack(alignment: .leading, spacing: 8) {
                 Text(i.t("il_ritorno")).font(Testo.titoloGruppo)
                 HStack(spacing: 8) {
                     Button(testoRitorno == nil ? i.t("leggi_ritorno") : i.t("nascondi")) {
                         testoRitorno = testoRitorno == nil ? (try? String(contentsOfFile: f, encoding: .utf8)) ?? "" : nil
                     }
-                    if L.azioni.ritorno_letto, testoRitorno != nil {
+                    if lav.azioni.ritorno_letto, testoRitorno != nil {
                         pulsante("letto", i.t("ho_letto"), prominente: true, aiuto: "") {
                             Task { await fai(["ritorno-letto", spunto.id], "letto") }
                         }
@@ -2354,7 +2463,7 @@ struct RiquadroLavorazione: View {
 
 
 
-    private func fai(_ argomenti: [String], _ chiave: String) async {
+    func fai(_ argomenti: [String], _ chiave: String) async {
         inCorso = chiave
         errore = nil
         defer { inCorso = nil }
@@ -2380,39 +2489,39 @@ extension RiquadroLavorazione {
     }
 
     @ViewBuilder
-    func colonna(_ a: AdessoSpunto, _ L: Lavorazione, _ i: Inspiration) -> some View {
-        let passi = L.passiFila
+    func colonna(_ a: AdessoSpunto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
+        let passi = lav.passiFila
 
-        let capireDaRivedere = L.fattoFila.contains { $0.passo == "capire" && $0.rivedi }
+        let capireDaRivedere = lav.fattoFila.contains { $0.passo == "capire" && $0.rivedi }
         VStack(alignment: .leading, spacing: Spazio.griglia) {
             if !passi.isEmpty { striscia(passi) }
 
 
-            if let c = L.cambioFila, c.da_decidere { pannelloCambio(c, a, i) }
+            if let c = lav.cambioFila, c.da_decidere { pannelloCambio(c, a, i) }
 
-            if raddrizzando, !Self.scopeInAdesso(L), let s = L.scopeFila { raddrizzaDaFatto(s, a, L, i) }
+            if raddrizzando, !Self.scopeInAdesso(lav), let s = lav.scopeFila { raddrizzaDaFatto(s, a, lav, i) }
             if !capireDaRivedere { ParoleDiOwner(spunto: spunto, ispirazione: i) }
-            if let u = L.uscitaFila {
-                riquadroUscita(u, a, L, i)
+            if let u = lav.uscitaFila {
+                riquadroUscita(u, a, lav, i)
             } else {
-                riquadroAdesso(a, L, i)
+                riquadroAdesso(a, lav, i)
             }
-            fattoLista(L, i)
-            dopoLista(L, i)
+            fattoLista(lav, i)
+            dopoLista(lav, i)
         }
-        .sheet(isPresented: $chiediAvvio) { foglioAvvio(L, i) }
-        .onAppear { pronteIstantanea(L) }
+        .sheet(isPresented: $chiediAvvio) { foglioAvvio(lav, i) }
+        .onAppear { pronteIstantanea(lav) }
 
 
-        .onChange(of: L.scopeFila?.versione) { _, _ in
+        .onChange(of: lav.scopeFila?.versione) { _, _ in
             if raddrizzando { apriRaddrizza(lavorazione) }
         }
     }
 
 
 
-    static func scopeInAdesso(_ L: Lavorazione) -> Bool {
-        L.passoAcceso == "scope" && L.task_manca?.v != true && L.scopeFila?.aspetta_task != true
+    static func scopeInAdesso(_ lav: Lavorazione) -> Bool {
+        lav.passoAcceso == "scope" && lav.task_manca?.v != true && lav.scopeFila?.aspetta_task != true
     }
 
 
@@ -2425,24 +2534,29 @@ extension RiquadroLavorazione {
 
 
 
-    func pronteIstantanea(_ L: Lavorazione) {
+    func pronteIstantanea(_ lav: Lavorazione) {
         guard store.modoIstantanea else { return }
         let env = ProcessInfo.processInfo.environment
-        if env["SB_RADDRIZZA"] == "1" { apriRaddrizza(L) }
+        if env["SB_RADDRIZZA"] == "1" { apriRaddrizza(lav) }
         if let r = env["SB_RIVEDI"] { rivisti = Set(r.split(separator: ",").map(String.init)) }
         if env["SB_ALTRE"] == "1" { altreAperte = true }
         if let t = env["SB_CAMPO"] { campo = t }
         if let d = env["SB_DOMANDA"] { domandaAperta = d }
         if env["SB_PAROLE_TUTTE"] == "1" { paroleTutte = true }
 
+        if let a = env["SB_APERTE"] { aperteFila = Set(a.split(separator: ",").map(String.init)) }
+        if env["SB_CAMPO_APERTO"] == "1" { campoFondoAperto = true }
+
         if let e = env["SB_ESITO"] {
             if env["SB_ESITO_AVVISO"] == "1" { EsitoAzione.avvisi.insert(e) }
             errore = e
+
+            gestoInErrore = env["SB_ESITO_GESTO"]
         }
     }
 
-    func apriRaddrizza(_ L: Lavorazione) {
-        let s = L.scopeFila
+    func apriRaddrizza(_ lav: Lavorazione) {
+        let s = lav.scopeFila
         sceltaStrada = s?.strada ?? ""
         sceltaTipo = s?.tipo ?? ""
         sceltaProgetto = s?.progetto ?? ""
@@ -2542,11 +2656,11 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func riquadroAdesso(_ a: AdessoSpunto, _ L: Lavorazione, _ i: Inspiration) -> some View {
+    func riquadroAdesso(_ a: AdessoSpunto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
         let aTe = a.chi == "te"
-        let allo = a.passo.isEmpty ? L.passoAcceso : a.passo
+        let allo = a.passo.isEmpty ? lav.passoAcceso : a.passo
 
-        let scope = allo == "scope" && Self.scopeInAdesso(L) ? L.scopeFila.flatMap { $0.pieno ? $0 : nil } : nil
+        let scope = allo == "scope" && Self.scopeInAdesso(lav) ? lav.scopeFila.flatMap { $0.pieno ? $0 : nil } : nil
         VStack(alignment: .leading, spacing: 10) {
 
             let testata = [parola("adesso_titolo"), a.titolo.isEmpty ? nil : a.titolo].compactMap { $0 }
@@ -2569,7 +2683,7 @@ extension RiquadroLavorazione {
             }
 
 
-            if let pr = L.scopeFila?.proposta_in_attesa {
+            if let pr = lav.scopeFila?.proposta_in_attesa {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
                     Text(pr.frase).font(Testo.secondario).foregroundStyle(.secondary)
@@ -2577,27 +2691,27 @@ extension RiquadroLavorazione {
                 }
             }
             if let s = scope {
-                bloccoScope(s, L, i)
+                bloccoScope(s, lav, i)
                 if raddrizzando { bloccoRaddrizza(s, i) }
             } else if !a.domande.isEmpty || !a.altre_domande.isEmpty {
 
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(a.domande.enumerated()), id: \.offset) { k, d in
-                        domandaScope(k + 1, d, L, i)
+                        domandaScope(k + 1, d, lav, i)
                     }
-                    altreDomande(a.altre_domande, a.altre_domande_frase, dopo: a.domande.count, L, i)
+                    altreDomande(a.altre_domande, a.altre_domande_frase, dopo: a.domande.count, lav, i)
                 }
             }
-            letture(a, L, i)
+            letture(a, lav, i)
 
             if (a.campo != nil && !(raddrizzando && scope == nil)) || (raddrizzando && scope != nil) {
-                campoUnico(a.campo, a, L, i, chiave: chiaveCampo(a, scope != nil))
+                campoUnico(a.campo, a, lav, i, chiave: chiaveCampo(a, scope != nil))
             }
             if !a.poi.isEmpty {
                 Text(a.poi).font(Testo.secondario).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            rigaGesti(a, L, i)
+            rigaGesti(a, lav, i)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2638,8 +2752,8 @@ extension RiquadroLavorazione {
     }
 
 
-    func chiaveDomandeScope(_ L: Lavorazione) -> String? {
-        let aperte = (L.scopeFila?.domande ?? []).filter { d in !(L.domande.first { $0.id == d.id }?.chiusa ?? false) }
+    func chiaveDomandeScope(_ lav: Lavorazione) -> String? {
+        let aperte = (lav.scopeFila?.domande ?? []).filter { d in !(lav.domande.first { $0.id == d.id }?.chiusa ?? false) }
         if aperte.isEmpty { return nil }
         return aperte.count == 1 ? aperte[0].id : "tutte"
     }
@@ -2647,38 +2761,38 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func rigaGesti(_ a: AdessoSpunto, _ L: Lavorazione, _ i: Inspiration) -> some View {
-        let minori = a.secondari.filter { !Self.letturaGiaInVista($0.verbo, L) }
+    func rigaGesti(_ a: AdessoSpunto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
+        let minori = a.secondari.filter { !Self.letturaGiaInVista($0.verbo, lav) }
         let pienoRaddrizza = a.pulsante?.verbo == "raddrizza"
         if !minori.isEmpty || a.pulsante != nil {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
 
 
-                let raddrizzaQui = raddrizzando && Self.scopeInAdesso(L)
+                let raddrizzaQui = raddrizzando && Self.scopeInAdesso(lav)
                 ForEach(Array(minori.enumerated()), id: \.offset) { _, g in
                     if g.verbo == "raddrizza" && raddrizzando {
-                        if !raddrizzaQui { chiudiEMandaRaddrizza(L, i, aiuto: g.aiuto, pieno: false) }
+                        if !raddrizzaQui { chiudiEMandaRaddrizza(lav, i, aiuto: g.aiuto, pieno: false) }
                     } else {
-                        pulsante("minore-\(g.verbo)", parolaLettura(g, L), minore: true, aiuto: g.aiuto) {
-                            Task { await gesto(g, conCampo: false, a, L) }
+                        pulsante("minore-\(g.verbo)", parolaLettura(g, lav), minore: true, aiuto: g.aiuto) {
+                            Task { await gesto(g, conCampo: false, a, lav) }
                         }
                     }
                 }
                 Spacer(minLength: 0)
                 if raddrizzaQui, !pienoRaddrizza, let g = minori.first(where: { $0.verbo == "raddrizza" }) {
-                    chiudiEMandaRaddrizza(L, i, aiuto: g.aiuto, pieno: true)
+                    chiudiEMandaRaddrizza(lav, i, aiuto: g.aiuto, pieno: true)
                 }
                 if let p = a.pulsante, !(raddrizzaQui && !pienoRaddrizza) {
                     if pienoRaddrizza && raddrizzando {
-                        chiudiEMandaRaddrizza(L, i, aiuto: p.aiuto, pieno: true)
+                        chiudiEMandaRaddrizza(lav, i, aiuto: p.aiuto, pieno: true)
                     } else {
-                        let conTesto = !campo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sceltaCambiata(L)
+                        let conTesto = !campo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sceltaCambiata(lav)
 
-                        let raddrizzaSopra = raddrizzando && !Self.scopeInAdesso(L)
+                        let raddrizzaSopra = raddrizzando && !Self.scopeInAdesso(lav)
                         let col = conTesto && !raddrizzaSopra
                         pulsante("pieno", col && !p.parola_con_testo.isEmpty ? p.parola_con_testo : p.parola,
                                  prominente: true, aiuto: col && !p.aiuto_con_testo.isEmpty ? p.aiuto_con_testo : p.aiuto) {
-                            Task { await gesto(p, conCampo: true, a, L) }
+                            Task { await gesto(p, conCampo: true, a, lav) }
                         }
 
                         .disabled(raddrizzaSopra
@@ -2692,42 +2806,42 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func chiudiEMandaRaddrizza(_ L: Lavorazione, _ i: Inspiration, aiuto: String, pieno: Bool) -> some View {
+    func chiudiEMandaRaddrizza(_ lav: Lavorazione, _ i: Inspiration, aiuto: String, pieno: Bool) -> some View {
         Button(parola("raddrizza_chiudi") ?? i.t("chiudi")) { raddrizzando = false }
             .buttonStyle(.link).fixedSize()
         if let m = parola("invia_campo") ?? parola("manda") {
             pulsante("raddrizza", m, prominente: pieno, aiuto: aiuto) {
                 Task { await mandaRaddrizza() }
             }
-            .disabled(argomentiRaddrizza(L).isEmpty)
+            .disabled(argomentiRaddrizza(lav).isEmpty)
         }
     }
 
 
-    func parolaLettura(_ g: PulsanteFila, _ L: Lavorazione) -> String {
+    func parolaLettura(_ g: PulsanteFila, _ lav: Lavorazione) -> String {
         if g.verbo == "leggi_scheda", testoScheda != nil { return ispirazione.t("nascondi") }
         if g.verbo == "leggi_ritorno", testoRitorno != nil { return ispirazione.t("nascondi") }
         return g.parola
     }
 
 
-    static func letturaGiaInVista(_ verbo: String, _ L: Lavorazione) -> Bool {
-        if verbo == "leggi_scheda" { return (L.scheda ?? "").isEmpty }
-        if verbo == "leggi_ritorno" { return (L.lavoro.ritorno ?? L.lavoro.ritorno_parziale ?? "").isEmpty }
+    static func letturaGiaInVista(_ verbo: String, _ lav: Lavorazione) -> Bool {
+        if verbo == "leggi_scheda" { return (lav.scheda ?? "").isEmpty }
+        if verbo == "leggi_ritorno" { return (lav.lavoro.ritorno ?? lav.lavoro.ritorno_parziale ?? "").isEmpty }
         return false
     }
 
 
-    func sceltaCambiata(_ L: Lavorazione) -> Bool {
-        guard raddrizzando, let s = L.scopeFila else { return false }
+    func sceltaCambiata(_ lav: Lavorazione) -> Bool {
+        guard raddrizzando, let s = lav.scopeFila else { return false }
         return sceltaStrada != s.strada || sceltaTipo != s.tipo || sceltaProgetto != s.progetto || sceltaArea != s.area
             || sceltaChi != s.chi
     }
 
 
-    func argomentiRaddrizza(_ L: Lavorazione) -> [String] {
+    func argomentiRaddrizza(_ lav: Lavorazione) -> [String] {
         var a: [String] = []
-        if raddrizzando, let s = L.scopeFila {
+        if raddrizzando, let s = lav.scopeFila {
             if sceltaStrada != s.strada, !sceltaStrada.isEmpty { a += ["--strada", sceltaStrada] }
             if sceltaTipo != s.tipo, !sceltaTipo.isEmpty, ["studio", "sviluppo"].contains(sceltaStrada) { a += ["--tipo", sceltaTipo] }
             if sceltaProgetto != s.progetto, !sceltaProgetto.isEmpty { a += ["--progetto", sceltaProgetto] }
@@ -2742,11 +2856,11 @@ extension RiquadroLavorazione {
 
 
 
-    func argomentiGiusto(_ L: Lavorazione) -> [String] {
-        if raddrizzando { return argomentiRaddrizza(L) }
+    func argomentiGiusto(_ lav: Lavorazione) -> [String] {
+        if raddrizzando { return argomentiRaddrizza(lav) }
         let t = campo.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return [] }
-        if let d = chiaveDomandeScope(L) { return ["--domanda", d, "--testo", t] }
+        if let d = chiaveDomandeScope(lav) { return ["--domanda", d, "--testo", t] }
         return ["--testo", t]
     }
 
@@ -2763,17 +2877,17 @@ extension RiquadroLavorazione {
 
 
 
-    func gestoRaddrizza(_ L: Lavorazione) -> PulsanteFila? {
-        guard let a = L.adessoFila else { return nil }
+    func gestoRaddrizza(_ lav: Lavorazione) -> PulsanteFila? {
+        guard let a = lav.adessoFila else { return nil }
         return ([a.pulsante].compactMap { $0 } + a.secondari).first { $0.verbo == "raddrizza" && !$0.riga.isEmpty }
     }
 
 
 
 
-    func versioneDaMandare(_ L: Lavorazione) -> String? {
-        let righe = ([L.adessoFila?.pulsante].compactMap { $0 } + (L.adessoFila?.secondari ?? [])).map(\.riga)
-            + [L.rigaRaddrizzaFatto].compactMap { $0 }
+    func versioneDaMandare(_ lav: Lavorazione) -> String? {
+        let righe = ([lav.adessoFila?.pulsante].compactMap { $0 } + (lav.adessoFila?.secondari ?? [])).map(\.riga)
+            + [lav.rigaRaddrizzaFatto].compactMap { $0 }
         for r in righe {
             let parti = r.split(separator: " ").map(String.init)
             if let k = parti.firstIndex(of: "--versione"), k + 1 < parti.count { return parti[k + 1] }
@@ -2783,21 +2897,21 @@ extension RiquadroLavorazione {
 
 
 
-    func esitoCampo(_ chiave: String, _ L: Lavorazione) -> String {
-        if chiave == "scope" { return versioneDaMandare(L) ?? "" }
-        guard L.passoAcceso == "scope", chiave != "dettaglio" else { return "" }
-        return ([Registrazione.alloScope] + [versioneDaMandare(L)].compactMap { $0 }).joined(separator: " ")
+    func esitoCampo(_ chiave: String, _ lav: Lavorazione) -> String {
+        if chiave == "scope" { return versioneDaMandare(lav) ?? "" }
+        guard lav.passoAcceso == "scope", chiave != "dettaglio" else { return "" }
+        return ([Registrazione.alloScope] + [versioneDaMandare(lav)].compactMap { $0 }).joined(separator: " ")
     }
 
 
 
-    func comandoRaddrizza(_ L: Lavorazione) -> [String] {
-        if let g = gestoRaddrizza(L), let a = Self.argomenti(g, spunto.id) { return a }
-        if let r = L.rigaRaddrizzaFatto, !r.isEmpty {
+    func comandoRaddrizza(_ lav: Lavorazione) -> [String] {
+        if let g = gestoRaddrizza(lav), let a = Self.argomenti(g, spunto.id) { return a }
+        if let r = lav.rigaRaddrizzaFatto, !r.isEmpty {
             let parti = r.split(separator: " ").map(String.init)
             if let primo = parti.first { return [primo, spunto.id] + parti.dropFirst() }
         }
-        return ["scope", spunto.id] + (versioneDaMandare(L).map { ["--versione", $0] } ?? [])
+        return ["scope", spunto.id] + (versioneDaMandare(lav).map { ["--versione", $0] } ?? [])
     }
 
 
@@ -2829,21 +2943,21 @@ extension RiquadroLavorazione {
 
 
 
-    func gesto(_ g: PulsanteFila, conCampo: Bool, _ a: AdessoSpunto, _ L: Lavorazione) async {
+    func gesto(_ g: PulsanteFila, conCampo: Bool, _ a: AdessoSpunto, _ lav: Lavorazione) async {
         let testo = campo.trimmingCharacters(in: .whitespacesAndNewlines)
         switch g.verbo {
         case "raddrizza":
-            apriRaddrizza(L)
+            apriRaddrizza(lav)
             return
         case "avvia":
             conTask = false
             chiediAvvio = true
             return
         case "leggi_scheda":
-            if let f = L.scheda { testoScheda = testoScheda == nil ? (try? String(contentsOfFile: f, encoding: .utf8)) ?? "" : nil }
+            if let f = lav.scheda { testoScheda = testoScheda == nil ? (try? String(contentsOfFile: f, encoding: .utf8)) ?? "" : nil }
             return
         case "leggi_ritorno":
-            if let f = L.lavoro.ritorno ?? L.lavoro.ritorno_parziale {
+            if let f = lav.lavoro.ritorno ?? lav.lavoro.ritorno_parziale {
                 testoRitorno = testoRitorno == nil ? (try? String(contentsOfFile: f, encoding: .utf8)) ?? "" : nil
             }
             return
@@ -2851,9 +2965,9 @@ extension RiquadroLavorazione {
             break
         }
 
-        let conTesto = conCampo && (!testo.isEmpty || sceltaCambiata(L))
-        guard var args = Self.argomenti(g, spunto.id, conTesto: conTesto, strada: L.scopeFila?.strada ?? "") else { return }
-        if g.verbo == "giusto", conCampo { args += argomentiGiusto(L) }
+        let conTesto = conCampo && (!testo.isEmpty || sceltaCambiata(lav))
+        guard var args = Self.argomenti(g, spunto.id, conTesto: conTesto, strada: lav.scopeFila?.strada ?? "") else { return }
+        if g.verbo == "giusto", conCampo { args += argomentiGiusto(lav) }
 
 
         if g.verbo == "rispondi" || (conTesto && args.first == "rispondi") {
@@ -2930,7 +3044,7 @@ extension RiquadroLavorazione {
     }
 
     @ViewBuilder
-    func bloccoScope(_ s: ScopeSpunto, _ L: Lavorazione, _ i: Inspiration, soloLettura: Bool = false) -> some View {
+    func bloccoScope(_ s: ScopeSpunto, _ lav: Lavorazione, _ i: Inspiration, soloLettura: Bool = false) -> some View {
 
         let giaSopra = Set(soloLettura ? [] : [s.le_tue_parole?.prima ?? ""] + (s.le_tue_parole?.altre ?? []))
         let accanto = s.parole_di_owner_accanto.filter { !giaSopra.contains($0.testo) }
@@ -2974,21 +3088,21 @@ extension RiquadroLavorazione {
             }
             if soloLettura {
 
-                let date = L.domande.filter { $0.chiusa && !$0.dalSistema }
+                let date = lav.domande.filter { $0.chiusa && !$0.dalSistema }
                 let gruppi = Self.gruppiInsieme(date)
                 ForEach(date) { d in
                     if let g = Self.chiaveInsieme(d), let membri = gruppi[g] {
-                        if membri.first?.id == d.id { rispostaInsieme(membri, L, i) }
+                        if membri.first?.id == d.id { rispostaInsieme(membri, lav, i) }
                     } else {
-                        rispostaData(d, L, i)
+                        rispostaData(d, lav, i)
                     }
                 }
             } else if !s.domande.isEmpty || !s.altre_domande.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(s.domande.enumerated()), id: \.offset) { k, d in
-                        domandaScope(k + 1, d, L, i)
+                        domandaScope(k + 1, d, lav, i)
                     }
-                    altreDomande(s.altre_domande, s.altre_domande_frase, dopo: s.domande.count, L, i)
+                    altreDomande(s.altre_domande, s.altre_domande_frase, dopo: s.domande.count, lav, i)
                 }
                 .padding(.top, 2)
             }
@@ -2997,13 +3111,13 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func altreDomande(_ altre: [DomandaFila], _ frase: String, dopo: Int, _ L: Lavorazione, _ i: Inspiration) -> some View {
+    func altreDomande(_ altre: [DomandaFila], _ frase: String, dopo: Int, _ lav: Lavorazione, _ i: Inspiration) -> some View {
         if !altre.isEmpty {
             let n = altre.count
             DisclosureGroup(isExpanded: $altreAperte) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(altre.enumerated()), id: \.offset) { k, d in
-                        domandaScope(dopo + k + 1, d, L, i)
+                        domandaScope(dopo + k + 1, d, lav, i)
                     }
                 }
                 .padding(.top, 6)
@@ -3018,10 +3132,10 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func domandaScope(_ n: Int, _ d: DomandaFila, _ L: Lavorazione, _ i: Inspiration) -> some View {
-        let ds = L.domande.first { $0.id == d.id }
+    func domandaScope(_ n: Int, _ d: DomandaFila, _ lav: Lavorazione, _ i: Inspiration) -> some View {
+        let ds = lav.domande.first { $0.id == d.id }
         if let ds, ds.chiusa {
-            rispostaData(ds, L, i)
+            rispostaData(ds, lav, i)
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -3048,12 +3162,12 @@ extension RiquadroLavorazione {
                 if let ds, domandaAperta != d.id, !ds.inViaggio { pulsantiVerifica(ds, ds.id, i) }
                 if domandaAperta == d.id {
                     CampoRisposta(testo: $risposta, segnaposto: i.t("risposta_segnaposto"), voce: spunto.id, chiave: d.id,
-                                  cosa: Self.taglia(d.testo), esito: esitoCampo(d.id, L), cartella: L.cartella,
-                                  cartellaRegistro: L.cartellaRegistro, ispirazione: i, inCorso: inCorso == d.id,
+                                  cosa: Self.taglia(d.testo), esito: esitoCampo(d.id, lav), cartella: lav.cartella,
+                                  cartellaRegistro: lav.cartellaRegistro, ispirazione: i, inCorso: inCorso == d.id,
                                   invia: { testo in
 
-                                      let args = L.passoAcceso == "scope"
-                                          ? comandoRaddrizza(L) + ["--domanda", d.id, "--testo", testo]
+                                      let args = lav.passoAcceso == "scope"
+                                          ? comandoRaddrizza(lav) + ["--domanda", d.id, "--testo", testo]
                                           : ["rispondi", spunto.id, "--domanda", d.id, "--testo", testo]
                                       await fai(args, d.id)
                                       domandaAperta = nil
@@ -3128,17 +3242,17 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func campoUnico(_ c: CampoFila?, _ a: AdessoSpunto, _ L: Lavorazione, _ i: Inspiration, chiave: String) -> some View {
+    func campoUnico(_ c: CampoFila?, _ a: AdessoSpunto, _ lav: Lavorazione, _ i: Inspiration, chiave: String) -> some View {
         CampoRisposta(testo: $campo, segnaposto: c?.segnaposto ?? (parola("campo_scope") ?? ""), voce: spunto.id,
-                      chiave: chiave, cosa: cosaDelCampo(chiave, a, L, i),
-                      esito: esitoCampo(chiave, L), cartella: L.cartella,
-                      cartellaRegistro: L.cartellaRegistro, ispirazione: i,
+                      chiave: chiave, cosa: cosaDelCampo(chiave, a, lav, i),
+                      esito: esitoCampo(chiave, lav), cartella: lav.cartella,
+                      cartellaRegistro: lav.cartellaRegistro, ispirazione: i,
                       inCorso: inCorso == "campo",
                       invia: { testo in
-                          let allo = L.passoAcceso == "scope"
-                          let verbo = chiave == "scope" ? comandoRaddrizza(L) + argomentiRaddrizza(L)
+                          let allo = lav.passoAcceso == "scope"
+                          let verbo = chiave == "scope" ? comandoRaddrizza(lav) + argomentiRaddrizza(lav)
                               : (allo && chiave != "dettaglio"
-                                  ? comandoRaddrizza(L) + ["--domanda", chiave, "--testo", testo]
+                                  ? comandoRaddrizza(lav) + ["--domanda", chiave, "--testo", testo]
                                   : ["rispondi", spunto.id, "--domanda", chiave == "dettaglio" ? "tutte" : chiave, "--testo", testo])
                           await fai(verbo, "campo")
                           if errore == nil {
@@ -3153,13 +3267,13 @@ extension RiquadroLavorazione {
     }
 
 
-    func cosaDelCampo(_ chiave: String, _ a: AdessoSpunto, _ L: Lavorazione, _ i: Inspiration) -> String {
+    func cosaDelCampo(_ chiave: String, _ a: AdessoSpunto, _ lav: Lavorazione, _ i: Inspiration) -> String {
         switch chiave {
         case "scope": return parola("passo_scope") ?? ""
         case "tutte": return i.t("registrando_tutte")
         case "dettaglio": return i.t("registrando_dettaglio")
         default:
-            let d = (L.scopeFila?.domande ?? []) + a.domande
+            let d = (lav.scopeFila?.domande ?? []) + a.domande
             return d.first { $0.id == chiave }.map { Self.taglia($0.testo) } ?? i.t("registrando_dettaglio")
         }
     }
@@ -3167,9 +3281,9 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func letture(_ a: AdessoSpunto, _ L: Lavorazione, _ i: Inspiration) -> some View {
-        let scheda = L.scheda.flatMap { $0.isEmpty ? nil : $0 }
-        let ritorno = L.lavoro.ritorno ?? L.lavoro.ritorno_parziale
+    func letture(_ a: AdessoSpunto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
+        let scheda = lav.scheda.flatMap { $0.isEmpty ? nil : $0 }
+        let ritorno = lav.lavoro.ritorno ?? lav.lavoro.ritorno_parziale
         let passoTardo = ["implementazione", "test"].contains(a.passo)
         let linkScheda = passoTardo && scheda != nil && !a.ha("leggi_scheda")
         let linkRitorno = passoTardo && ritorno != nil && !a.ha("leggi_ritorno")
@@ -3196,7 +3310,7 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func riquadroUscita(_ u: UscitaSpunto, _ a: AdessoSpunto, _ L: Lavorazione, _ i: Inspiration) -> some View {
+    func riquadroUscita(_ u: UscitaSpunto, _ a: AdessoSpunto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !a.titolo.isEmpty {
                 Text(a.titolo).font(Testo.minimo.weight(.semibold)).foregroundStyle(.secondary)
@@ -3239,13 +3353,13 @@ extension RiquadroLavorazione {
                 Spacer(minLength: 0)
                 ForEach(Array(a.secondari.enumerated()), id: \.offset) { _, g in
                     pulsante("minore-\(g.verbo)", g.parola, minore: true, aiuto: g.aiuto) {
-                        Task { await gesto(g, conCampo: false, a, L) }
+                        Task { await gesto(g, conCampo: false, a, lav) }
                     }
                 }
 
                 if let c = u.crea_task, !a.ha(c.verbo) {
                     pulsante("minore-\(c.verbo)", c.parola, minore: true, aiuto: c.aiuto) {
-                        Task { await gesto(c, conCampo: false, a, L) }
+                        Task { await gesto(c, conCampo: false, a, lav) }
                     }
                 }
                 if !a.ha("riapri"), !u.riapri_parola.isEmpty {
@@ -3255,7 +3369,7 @@ extension RiquadroLavorazione {
                 }
                 if let p = a.pulsante {
                     pulsante("pieno", p.parola, prominente: true, aiuto: p.aiuto) {
-                        Task { await gesto(p, conCampo: false, a, L) }
+                        Task { await gesto(p, conCampo: false, a, lav) }
                     }
                 }
             }
@@ -3281,12 +3395,12 @@ extension RiquadroLavorazione {
     @ViewBuilder
     func taskDelLavoro(_ lavoro: LavoroSpunto, _ i: Inspiration) -> some View {
         let task = lavoro.task
-        let parola = i.t("uscita_task_attivita", o: "In your tasks")
+        let parola = i.t("uscita_task_attivita", o: L.l("Nelle tue attività", "In your tasks"))
         if lavoro.task_stato?.v == "eliminata" {
 
             HStack(spacing: 10) {
 
-                Label(i.t("uscita_task_attivita_eliminata", o: "Removed from Tasks"), systemImage: "arrow.turn.down.right")
+                Label(i.t("uscita_task_attivita_eliminata", o: L.l("Eliminata da Attività", "Removed from Tasks")), systemImage: "arrow.turn.down.right")
                     .font(Testo.secondario).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let g = lavoro.task_rifai, !g.parola.isEmpty, !g.verbo.isEmpty {
                     pulsante("lavoro-rifai", g.parola, minore: true, aiuto: g.aiuto) {
@@ -3378,16 +3492,16 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func raddrizzaDaFatto(_ s: ScopeSpunto, _ a: AdessoSpunto, _ L: Lavorazione, _ i: Inspiration) -> some View {
+    func raddrizzaDaFatto(_ s: ScopeSpunto, _ a: AdessoSpunto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let t = parola("cambio_titolo") { Text(t).font(Testo.titoloGruppo) }
-            if let c = L.cambioFila, !c.da_decidere { infoCambio(c) }
+            if let c = lav.cambioFila, !c.da_decidere { infoCambio(c) }
             esitoNelRiquadro(i)
             bloccoRaddrizza(s, i)
-            campoUnico(nil, a, L, i, chiave: "scope")
+            campoUnico(nil, a, lav, i, chiave: "scope")
             HStack(spacing: 14) {
                 Spacer(minLength: 0)
-                chiudiEMandaRaddrizza(L, i, aiuto: parola("aiuto_raddrizza") ?? "", pieno: false)
+                chiudiEMandaRaddrizza(lav, i, aiuto: parola("aiuto_raddrizza") ?? "", pieno: false)
             }
         }
         .padding(14)
@@ -3397,8 +3511,8 @@ extension RiquadroLavorazione {
     }
 
     @ViewBuilder
-    func fattoLista(_ L: Lavorazione, _ i: Inspiration) -> some View {
-        let righe = L.fattoFila
+    func fattoLista(_ lav: Lavorazione, _ i: Inspiration) -> some View {
+        let righe = lav.fattoFila
         if !righe.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 if let t = parola("fatto_titolo") {
@@ -3420,7 +3534,7 @@ extension RiquadroLavorazione {
                                 .buttonStyle(.link).fixedSize()
                             }
                             if f.raddrizza, !raddrizzando, let r = parola("raddrizza") {
-                                Button(r) { apriRaddrizza(L) }
+                                Button(r) { apriRaddrizza(lav) }
                                     .buttonStyle(.link).fixedSize()
                                     .help(parola("aiuto_raddrizza") ?? "")
                             }
@@ -3435,7 +3549,7 @@ extension RiquadroLavorazione {
                             }
                         }
                         if rivisti.contains(f.passo) {
-                            rivedi(f, L, i).padding(.leading, 22)
+                            rivedi(f, lav, i).padding(.leading, 22)
                         }
                     }
                 }
@@ -3446,16 +3560,16 @@ extension RiquadroLavorazione {
 
 
     @ViewBuilder
-    func rivedi(_ f: PassoFatto, _ L: Lavorazione, _ i: Inspiration) -> some View {
+    func rivedi(_ f: PassoFatto, _ lav: Lavorazione, _ i: Inspiration) -> some View {
         switch f.passo {
         case "capire":
             ParoleDiOwner(spunto: spunto, ispirazione: i)
         case "scope":
-            if let s = L.scopeFila { bloccoScope(s, L, i, soloLettura: true) }
+            if let s = lav.scopeFila { bloccoScope(s, lav, i, soloLettura: true) }
         case "contesto":
-            if L.piano.c_e { piano(L.piano, i) }
+            if lav.piano.c_e { piano(lav.piano, i) }
         case "ricerca":
-            if let f = L.scheda, !f.isEmpty {
+            if let f = lav.scheda, !f.isEmpty {
                 Button(testoScheda == nil ? i.t("leggi_scheda") : i.t("nascondi")) {
                     testoScheda = testoScheda == nil ? (try? String(contentsOfFile: f, encoding: .utf8)) ?? "" : nil
                 }
@@ -3463,16 +3577,16 @@ extension RiquadroLavorazione {
                 if let t = testoScheda { Testolungo(testo: t) }
             }
         case "implementazione", "test":
-            if L.lavoro.avviato { lavoro(L, i) }
-            if L.lavoro.ritorno != nil { ritorno(L, i) }
+            if lav.lavoro.avviato { lavoro(lav, i) }
+            if lav.lavoro.ritorno != nil { ritorno(lav, i) }
         default:
             EmptyView()
         }
     }
 
     @ViewBuilder
-    func dopoLista(_ L: Lavorazione, _ i: Inspiration) -> some View {
-        let righe = L.dopoFila
+    func dopoLista(_ lav: Lavorazione, _ i: Inspiration) -> some View {
+        let righe = lav.dopoFila
         if !righe.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 if let t = parola("dopo_titolo") {
@@ -3514,8 +3628,66 @@ struct CampoRisposta: View {
     var conInvia = true
 
     var conMicrofono = true
+
+
+    var inLinea = false
+    var acceso = false
+
+    var fuoco: Binding<Bool>?
     @Environment(Store.self) private var store
+    @FocusState private var conFuoco: Bool
     private var reg: Registratore { Registratore.condiviso }
+
+
+    @ViewBuilder
+    private func campoInLinea(_ i: Inspiration, _ mia: Bool) -> some View {
+        let forma = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 6) {
+            TextField(segnaposto, text: $testo, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...6)
+                .disabled(inCorso)
+                .focused($conFuoco)
+                .onChange(of: conFuoco) { _, si in fuoco?.wrappedValue = si }
+
+
+                .onDisappear { fuoco?.wrappedValue = false }
+            if inCorso {
+                ProgressView().controlSize(.small)
+                Text(i.t("un_attimo")).font(Testo.minimo).foregroundStyle(.secondary)
+            }
+            if conMicrofono {
+                Button {
+                    Task {
+                        await reg.comincia(voce: voce, chiave: chiave, cosa: cosa, esito: esito, cartella: cartella,
+                                           cartellaRegistro: cartellaRegistro, testi: { i.t($0) })
+                    }
+                } label: {
+                    Label(i.t("registra"), systemImage: "mic.fill")
+                }
+                .disabled(reg.occupato || store.modoIstantanea || inCorso)
+                .help(reg.occupato && !mia ? i.t("aiuto_registra_occupato") : i.t("aiuto_registra"))
+            }
+
+            if conInvia, !testo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button(i.t("invia")) {
+                    let t = testo.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !t.isEmpty else { return }
+                    Task { await invia(t) }
+                }
+                .disabled(inCorso)
+                .keyboardShortcut(.return, modifiers: .command)
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 5)
+        .padding(.vertical, 5)
+        .background(acceso ? Superficie.scheda : Superficie.incasso, in: forma)
+        .overlay(forma.strokeBorder(Color.primary.opacity(acceso ? 0.5 : 0.14), lineWidth: 1))
+        if reg.occupato && !mia && conMicrofono {
+            Text(i.t("aiuto_registra_occupato")).font(Testo.minimo).foregroundStyle(.secondary)
+        }
+    }
 
     var body: some View {
         let i = ispirazione
@@ -3546,6 +3718,8 @@ struct CampoRisposta: View {
                     ProgressView().controlSize(.small)
                     Text(i.t("invio_audio")).font(Testo.secondario).foregroundStyle(.secondary)
                 }
+            } else if inLinea {
+                campoInLinea(i, mia)
             } else {
                 TextField(segnaposto, text: $testo, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
@@ -3690,7 +3864,7 @@ struct BarraLivello: View {
             .progressViewStyle(.linear)
             .tint(bassa ? Salute.attenzione.colore : (livello > 0.55 ? Salute.ok.colore : Color.accentColor))
             .frame(width: 64)
-            .help(ispirazione.t("aiuto_livello", o: "How well I hear you"))
+            .help(ispirazione.t("aiuto_livello", o: L.l("Quanto ti sento", "How well I hear you")))
     }
 }
 
@@ -3699,7 +3873,7 @@ struct AvvisoLivello: View {
     let ispirazione: Inspiration
 
     var body: some View {
-        Label(ispirazione.t("livello_basso", o: "I don't hear you yet"),
+        Label(ispirazione.t("livello_basso", o: L.l("Non ti sento ancora", "I don't hear you yet")),
               systemImage: "mic.badge.xmark")
             .font(Testo.minimo).foregroundStyle(Salute.attenzione.colore)
             .fixedSize(horizontal: false, vertical: true)

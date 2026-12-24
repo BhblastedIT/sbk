@@ -53,6 +53,13 @@ _REPO = Path(__file__).resolve().parents[3]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+
+_MOTORE = str(_REPO / "tools" / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
+
+from tools import titolare as _titolare  # noqa: E402
 from tools.plaud.pl_types import (  # noqa: E402
     Candidate,
     Evidence,
@@ -62,7 +69,14 @@ from tools.plaud.pl_types import (  # noqa: E402
     Provenance,
     SpeakerResolution,
 )
-from tools.plaud.regole.nomi import OWNER_CANONICO, OWNER_TOKENS, genere_nome, nome_intero, norm  # noqa: E402
+from tools.plaud.regole.nomi import (  # noqa: E402
+    _NOME_OWNER_BATTESIMO,
+    PROV_PLAUD_O_TITOLARE,
+    OWNER_CANONICO,
+    genere_nome,
+    nome_intero,
+    norm,
+)
 
 DATA = Path(os.environ.get("SBK_DATA", Path.home() / ".sbk-data"))
 QUADRO = DATA / "plaud" / "quadro"
@@ -102,6 +116,13 @@ FAMIGLIE_NON_NUOVE = frozenset({"plaud", "owner", ""})
 
 
 
+
+PROV_INCERTA = "noi_incerta"
+
+RUMORE_R3 = ("R3-10", "R3-14", "R3-07", "R3-V")
+
+
+
 CLASSE_GRUPPO = {
     "R1:calendario": "calendario",
     "R1:calendario-titolo": "calendario",
@@ -137,7 +158,7 @@ def classe(colonna: str) -> str:
 
 
 def fronte_di(regola: str) -> str:
-    return regola.split("-")[0] if regola[:2] in ("R1", "R2", "R3") else "R?"
+    return regola.split("-")[0] if regola[:2] in ("R1", "R2", "R3", "R4") else "R?"
 
 
 
@@ -148,7 +169,7 @@ def carica_segnali(cartella: Path = SEGNALI) -> dict[str, dict]:
     out: dict[str, dict] = defaultdict(
         lambda: {"roster": [], "voce": defaultdict(list), "attr": defaultdict(list)}
     )
-    for nome in ("r1.jsonl", "r2.jsonl", "r3.jsonl"):
+    for nome in ("r1.jsonl", "r2.jsonl", "r3.jsonl", "stile.jsonl", "r4.jsonl"):
         p = cartella / nome
         if not p.exists():
             continue
@@ -173,30 +194,25 @@ def fronti_presenti(cartella: Path = SEGNALI) -> list[str]:
 
 
 def carica_conferme() -> dict[tuple[str, str], dict]:
-    p = QUADRO / "conferme-owner.jsonl"
-    out = {}
-    if p.exists():
-        for line in p.read_text().splitlines():
-            try:
-                c = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if c.get("nome_vero") and not c.get("nome"):
-                c["nome"] = c[
-                    "nome_vero"
-                ]
-            if c.get("non_so"):
-                continue
-            out[(c["file_id"], c["slot"])] = c
-    return out
+
+    from tools.plaud import pl_conferme
+
+    return pl_conferme.per_voce(p=QUADRO / "conferme-owner.jsonl")
+
+
+def non_e_di(c: dict | None) -> set[str]:
+    ""
+    c = c or {}
+    return {norm(x) for x in c.get("non_e_tutti") or ([c["non_e"]] if c.get("non_e") else [])}
 
 
 def assenti_da(conferme: dict | None, file_id: str) -> set[str]:
     ""
     return {
-        norm(c["non_c_era"])
+        norm(n)
         for (f, _), c in (conferme or {}).items()
-        if f == file_id and c.get("non_c_era")
+        if f == file_id
+        for n in c.get("non_c_era_tutti") or ([c["non_c_era"]] if c.get("non_c_era") else [])
     }
 
 
@@ -269,7 +285,7 @@ def risolvi_nome(nome: str, pool: set[str], cmap: dict[str, str]) -> list[str]:
         return []
     if len(n.split()) >= 2 or n == OWNER_CANONICO:
         return [n]
-    if n in OWNER_TOKENS and OWNER_CANONICO:
+    if n in (_NOME_OWNER_BATTESIMO, "owner"):
         return [OWNER_CANONICO]
     primo = nome_intero(n)
     m = sorted(p for p in pool if p.split()[0] in (n, primo))
@@ -302,7 +318,11 @@ def candidati(
     if freddo:
         righe = [s for s in righe if not s["regola"].startswith("R3-01")]
     pool_interi = {
-        norm(s["nome"]) for s in righe if s.get("nome") and len(norm(s["nome"]).split()) >= 2
+        norm(s["nome"])
+        for s in righe
+        if s.get("nome")
+        and len(norm(s["nome"]).split()) >= 2
+        and not s["regola"].startswith(RUMORE_R3)
     }
     out: dict[str, dict] = {}
 
@@ -312,7 +332,10 @@ def candidati(
     esclusi: set[str] = set()
     contro: list[tuple[str, dict, float]] = []
     for s in righe:
-        ns = risolvi_nome(s.get("nome") or "", pool_interi, cmap)
+
+        ns = risolvi_nome(
+            s.get("nome") or "", pool_interi, {} if s["regola"].startswith("R2") else cmap
+        )
         if s["direzione"] == "esclude":
             if esclusioni == "nessuna":
                 continue
@@ -366,7 +389,7 @@ def candidati(
             c = out[n]["col"]
             if k not in c or valore(s) * quota > c[k][1]:
                 c[k] = (quota, valore(s) * quota, s)
-    no = {norm(conferma["non_e"])} if conferma and conferma.get("non_e") else set()
+    no = non_e_di(conferma)
     no |= assenti_da(conferme, reg["id"])
     for x in no:
         esclusi.add(x)
@@ -704,6 +727,23 @@ def giudica_registrazione(
     freddo: bool = False,
 ) -> list[dict]:
     ""
+
+    if pesi.get("owner"):
+        return giudica_v2(reg, sig, cmap, pesi, conferme, nascondi=nascondi, freddo=freddo)
+    return giudica_v1(reg, sig, cmap, pesi, conferme, nascondi=nascondi, freddo=freddo)
+
+
+def giudica_v1(
+    reg: dict,
+    sig: dict,
+    cmap: dict[str, str],
+    pesi: dict,
+    conferme: dict,
+    *,
+    nascondi: set[str] = frozenset(),
+    freddo: bool = False,
+) -> list[dict]:
+    ""
     cols, w, b, fissi = (
         pesi["colonne"],
         np.array(pesi["w"]),
@@ -834,6 +874,588 @@ def finestra_cal(regs: list[dict]) -> tuple[str, str, str, str]:
     )
 
 
+
+
+
+
+
+
+TAU_OWNER = 0.3
+LAM_OWNER = math.log(3)
+COPIE_OWNER = 3
+OWNER_GRUPPO_MAX_LO = 1.0
+SOGLIA_FONDO_VOCE = 0.6
+
+
+
+FAMIGLIE_SOLO_INCROCI = frozenset({"incroci", ""})
+
+
+
+CORSIE_SOLO_INCROCI = frozenset({Lane.CONTEXT.value, Lane.CONFIRM.value})
+PROVE_OWNER = ("stile", "senza_stile", "lq", "corta")
+
+OWNER_PARTENZA = {
+    "beta": {"stile": 2.7817, "senza_stile": -0.0538, "lq": 0.995, "corta": -0.9138},
+    "theta0": -2.0965,
+}
+
+
+
+
+
+
+RUMORE, CAMERIERE = "Rumore", "Cameriere"
+ETICHETTE_NON_PERSONA = frozenset({"rumore", "cameriere"})
+
+SERVIZIO_TIPI, SERVIZIO_MAX_MIN = 3, 6.0
+
+
+RESIDUO_COEF = {"log_min": 0.7247, "log_quota": -0.2699, "log_seg": -0.7394, "parole_seg": -0.3493, "frac_corti": 0.1604,
+                "frac_panino": -1.1152, "frac_dom": 0.4197, "log_nvoci": -0.3526, "b": 3.8057}
+SOGLIA_RESIDUO = 0.7
+
+FIDUCIA_FONDO = 0.72
+
+FIDUCIA_CAMERIERE = 0.67
+
+
+
+LIB_C1, LIB_MARGINE = 0.70, 0.20
+FIDUCIA_LIBRERIA = 0.8
+
+
+def p_residuo(forma: dict | None, minuti: float, tot: float, nvoci: int) -> float | None:
+    ""
+    if not forma or not forma.get("seg"):
+        return None
+    seg = forma["seg"]
+    x = {"log_min": math.log(minuti + 0.05), "log_quota": math.log(minuti / (tot or 1.0) + 0.005), "log_seg": math.log(seg),
+         "parole_seg": forma.get("parole", 0) / seg, "frac_corti": forma.get("corti", 0) / seg,
+         "frac_panino": forma.get("panino", 0) / seg, "frac_dom": forma.get("q", 0) / seg, "log_nvoci": math.log(max(nvoci, 1))}
+    z = RESIDUO_COEF["b"] + sum(RESIDUO_COEF[k] * v for k, v in x.items())
+    return 1.0 / (1.0 + math.exp(-z))
+
+
+def a_vista(nome: str | None) -> str:
+    ""
+    return " ".join(
+        "'".join(x[:1].upper() + x[1:] for x in p.split("'")) for p in (nome or "").split()
+    )
+
+
+def frase_libreria(nome: str, registrazioni: int | None) -> str:
+    ""
+    n = registrazioni or 0
+    dove = f"altre {n} registrazioni" if n > 1 else "un'altra registrazione"
+    return f"la voce è quella di {a_vista(nome)} in {dove}"
+
+
+def frase_cameriere(tipi: list[str]) -> str:
+    ""
+    t = [x for x in tipi if x != "altro"]
+    elenco = " e ".join([", ".join(t[:-1]), t[-1]] if len(t) > 1 else t)
+    return "dice frasi di chi serve al tavolo" + (f", come {elenco}" if elenco else "")
+
+
+def percento(quota: int, prima: str = "al ", elisa: str = "all'") -> str:
+    ""
+    return f"{elisa if quota in (8, 11) or 80 <= quota <= 89 else prima}{quota}%"
+
+
+def non_persona(nome: str | None) -> bool:
+    return bool(nome) and norm(nome) in ETICHETTE_NON_PERSONA
+
+
+def attributi_voce(sig: dict, slot: str) -> dict:
+    ""
+    out: dict = {}
+    for a in sig.get("attr", {}).get(slot, []):
+        at = a.get("attributo") or {}
+        if a.get("regola") == "R2-40":
+            out["stile"], out["stile_p"], out["stile_pezzi"] = (
+                at.get("stile_owner"),
+                at.get("p"),
+                at.get("pezzi"),
+            )
+        elif a.get("regola") == "R4-voce":
+            out.update(at)
+        elif a.get("regola") == "R2-41":
+            out["servizio"], out["servizio_tipi"] = at.get("servizio"), at.get("tipi")
+        elif a.get("regola") == "R2-42":
+            out["forma"] = at.get("forma")
+    return out
+
+
+def prove_owner(reg: dict, sig: dict) -> list[dict]:
+    ""
+    tot = sum(v["min"] for v in reg["voci"]) or 1.0
+    out = []
+    for v in reg["voci"]:
+        av = attributi_voce(sig, v["slot"])
+        st = av.get("stile")
+        out.append({
+            "stile": float(st) if st is not None else 0.0,
+            "senza_stile": 0.0 if st is not None else 1.0,
+            "lq": math.log(v["min"] / tot + 0.02),
+            "corta": 1.0 if corta(v, tot) else 0.0,
+            "audio": av.get("owner_logodds"),
+            "fondo": float(av.get("fondo") or 0.0),
+            "av": av,
+        })
+    return out
+
+
+def _no_owner(reg: dict, r: int, prove: list[dict], conferme: dict) -> bool:
+    c = conferme.get((reg["id"], reg["voci"][r]["slot"])) or {}
+    if any(stesso(n, OWNER_CANONICO) for n in non_e_di(c)):
+        return True
+    if c.get("fondo"):
+        return True
+    return prove[r]["fondo"] >= SOGLIA_FONDO_VOCE
+
+
+def dove_owner(
+    prove: list[dict], no: list[bool], modello: dict, assente_detto: bool = False
+) -> tuple[list[float], float]:
+    ""
+
+    beta, th = modello["beta"], float(modello["theta0"])
+    if assente_detto:
+        return [0.0] * len(prove), 1.0
+    z = []
+    for f, x in zip(prove, no):
+        if x:
+            z.append(-1e9)
+        else:
+            z.append(
+                sum(float(beta.get(k, 0.0)) * f[k] for k in PROVE_OWNER) + float(f["audio"] or 0.0)
+            )
+    z.append(th)
+    z = np.array(z)
+    z -= z.max()
+    e = np.exp(z)
+    p = e / e.sum()
+    return [float(x) for x in p[:-1]], float(p[-1])
+
+
+def complete(regs: list[dict], mesi: tuple[str, str]) -> list[dict]:
+    ""
+    per = defaultdict(list)
+    for i, j in argento(regs):
+        per[i].append(j)
+    out = []
+    for i in per:
+        r = regs[i]
+        if not (mesi[0] <= r["data"][:7] <= mesi[1]):
+            continue
+        lunghe = [v for v in r["voci"] if v["min"] >= 1.0]
+        if len(lunghe) >= 2 and all(
+            v["nome"] and v["prov"] == PROV_PLAUD_O_TITOLARE for v in lunghe
+        ):
+            out.append(r)
+    return out
+
+
+def impara_owner(regs: list[dict], sigs: dict, mesi: tuple[str, str] = ("2026-07", "2026-10"), lam: float = 0.3,
+               passi: int = 1500, lr: float = 0.05) -> dict:
+    ""
+    dati = []
+    for r in complete(regs, mesi):
+        pr = prove_owner(r, sigs.get(r["id"], {}))
+        veri = [k for k, v in enumerate(r["voci"]) if v["nome"] == OWNER_CANONICO] or [-1]
+        X = np.array([[f[k] for k in PROVE_OWNER] for f in pr] + [[0.0] * len(PROVE_OWNER)])
+        off = np.array([float(f["audio"] or 0.0) for f in pr] + [0.0])
+        dati.append((X, off, veri, len(pr)))
+    ks = len(PROVE_OWNER)
+    beta, th = np.zeros(ks), 0.0
+    m, v = np.zeros(ks + 1), np.zeros(ks + 1)
+    for t in range(1, passi + 1):
+        g = np.zeros(ks + 1)
+        for X, off, veri, n in dati:
+            z = X @ beta + off
+            z[-1] = th
+            z -= z.max()
+            p = np.exp(z)
+            p /= p.sum()
+            idx = [n if i < 0 else i for i in veri]
+            q = np.zeros(len(p))
+            q[idx] = p[idx] / p[idx].sum()
+            d = p - q
+            g[:-1] += X.T @ d
+            g[-1] += d[-1]
+        g /= max(1, len(dati))
+        g[:-1] += 2 * lam * beta / max(1, len(dati))
+        m = 0.9 * m + 0.1 * g
+        v = 0.999 * v + 0.001 * g**2
+        step = lr * (m / (1 - 0.9**t)) / (np.sqrt(v / (1 - 0.999**t)) + 1e-8)
+        beta -= step[:-1]
+        th -= step[-1]
+    return {"beta": {k: round(float(x), 4) for k, x in zip(PROVE_OWNER, beta)}, "theta0": round(float(th), 4),
+            "addestramento": {"registrazioni_complete": len(dati), "mesi": list(mesi),
+                              "senza_owner": sum(1 for d in dati if d[2] == [-1])}}
+
+
+def gruppi_voci(reg: dict, sig: dict, fuori: set[int]) -> list[list[int]]:
+    ""
+    slot2i = {v["slot"]: r for r, v in enumerate(reg["voci"])}
+    visti: set[int] = set()
+    out = []
+    for r, v in enumerate(reg["voci"]):
+        if r in fuori or r in visti:
+            continue
+        altri = attributi_voce(sig, v["slot"]).get("stessa_persona") or []
+        g = sorted(
+            {r}
+            | {
+                slot2i[s]
+                for s in altri
+                if s in slot2i and slot2i[s] not in fuori and slot2i[s] not in visti
+            }
+        )
+        visti |= set(g)
+        out.append(g)
+    return out
+
+
+def assegna_v2(righe: list[dict], fissati_nomi: set[str]) -> list[str | None]:
+    ""
+
+    nomi = sorted({n for rg in righe for n in rg["pv"]} | fissati_nomi)
+    N, n = len(nomi), len(righe)
+    if not n:
+        return []
+    K = max(2, COPIE_OWNER)
+    C = np.full((n, K * N + n), INF)
+    for i, rg in enumerate(righe):
+        for j, nome in enumerate(nomi):
+            x = rg["pv"].get(nome, 0.0)
+            if x <= 0:
+                continue
+            c = -math.log(max(x, 1e-12))
+            if nome == OWNER_CANONICO:
+                if rg["q"] < TAU_OWNER:
+                    continue
+                for k in range(COPIE_OWNER):
+                    if k == 0 and nome in fissati_nomi:
+                        continue
+                    C[i, k * N + j] = c + LAM_OWNER * k
+            else:
+                if nome not in fissati_nomi:
+                    C[i, j] = c
+                if rg["corta"]:
+                    C[i, N + j] = c + PENALITA_SECONDA_VOCE
+        C[i, K * N + i] = COSTO_NESSUNO
+    scelta = ungherese(C)
+    out: list[str | None] = []
+    for i, j in enumerate(scelta):
+        out.append(nomi[j % N] if C[i, j] < INF and j < K * N else None)
+    return out
+
+
+def corsia_owner(q: float, av: dict, mista: bool) -> tuple[str, list[str]]:
+    ""
+    fam = []
+    if (av.get("stile_p") or 0) >= 0.9:
+        fam.append("testo")
+    if (av.get("owner_logodds") or -9) >= 2.0:
+        fam.append("voce")
+    if q >= SOGLIA_AUTO and len(fam) >= 2 and not mista:
+        return Lane.AUTO.value, fam
+    if q >= SOGLIA_CHIEDI:
+        return Lane.CONFIRM.value, fam
+    return Lane.CONTEXT.value, fam
+
+
+def solo_incroci(classi: list[str]) -> bool:
+    ""
+
+    return not (set(classi) - FAMIGLIE_SOLO_INCROCI)
+
+
+def spiega_owner(f: dict, modello: dict) -> tuple[list[dict], list[dict]]:
+    beta = modello["beta"]
+    righe = []
+    av = f["av"]
+    if not f["senza_stile"]:
+        righe.append({"regola": "R2-40", "gruppo": "R2:stile:a_favore", "contributo": round(beta["stile"] * f["stile"], 2),
+                      "prova": F(f"parla come {_titolare.T.it.nome} nel testo " + percento(round(100 * (av.get("stile_p") or 0))), f"talks like {_titolare.T.en.nome} in the text, {round(100 * (av.get('stile_p') or 0))}%")})
+    if f["audio"] is not None:
+        righe.append({"regola": "R4-voce", "gruppo": "R4:voce:a_favore", "contributo": round(float(f["audio"]), 2),
+                      "prova": F(f"somiglianza con la voce {_titolare.T.it.di} {av.get('owner_coseno')}", f"similarity to {_titolare.T.en.di} voice {av.get('owner_coseno')}")})
+    righe.append({"regola": "durata", "gruppo": "durata", "contributo": round(beta["lq"] * f["lq"] + beta["corta"] * f["corta"], 2),
+                  "prova": "how much this voice talks in the recording"})
+    spinte = sorted([x for x in righe if x["contributo"] >= 0.3], key=lambda x: -x["contributo"])
+    contro = sorted([x for x in righe if x["contributo"] <= -0.3], key=lambda x: x["contributo"])
+    return spinte, contro
+
+
+def giudica_v2(
+    reg: dict,
+    sig: dict,
+    cmap: dict[str, str],
+    pesi: dict,
+    conferme: dict,
+    *,
+    nascondi: set[str] = frozenset(),
+    freddo: bool = False,
+) -> list[dict]:
+    ""
+    cols, w, b, fissi = (
+        pesi["colonne"],
+        np.array(pesi["w"]),
+        float(pesi["b_nessuno"]),
+        pesi["fissi"],
+    )
+    esclusioni = pesi.get("esclusioni", "morbido")
+    taratura = pesi.get("taratura")
+    modello_owner = pesi.get("owner") or OWNER_PARTENZA
+    voci = reg["voci"]
+    prove = prove_owner(reg, sig)
+    css, altri, fissati = [], [], {}
+    for r, v in enumerate(voci):
+        conf = conferme.get((reg["id"], v["slot"]))
+        cs = candidati(reg, v["slot"], sig, cmap, con_etichetta=v["slot"] not in nascondi and not freddo, freddo=freddo,
+                       conferma=conf, conferme=conferme, esclusioni=esclusioni)
+        if conf and conf.get("nome") and v["slot"] not in nascondi:
+            n = norm(conf["nome"])
+            if len(n.split()) == 1:
+                m = risolvi_nome(n, set(cs), cmap)
+                n = m[0] if len(m) == 1 else n
+            fissati[r] = n
+            cs.setdefault(n, {"col": {}, "fissi": {}})
+        if fissati.get(r) != OWNER_CANONICO:
+            cs.pop(OWNER_CANONICO, None)
+        nomi, X, F = matrice(cs, cols)
+        p, pn = probabilita(X, F, w, b, fissi) if nomi else (np.zeros(0), 1.0)
+        css.append(cs)
+        pm = dict(zip(nomi, p.tolist()))
+
+        for n, c in (prove[r]["av"].get("voci_note") or {}).items():
+            if n in pm:
+                pm[n] = (
+                    pm[n] * math.exp(-3.11)
+                    if c < 0.30
+                    else min(0.99, pm[n] * math.exp(2.25))
+                    if c >= 0.60
+                    else pm[n]
+                )
+        altri.append(pm)
+    fondo_v = {
+        r for r in range(len(voci)) if r not in fissati and prove[r]["fondo"] >= SOGLIA_FONDO_VOCE
+    }
+    gruppi = gruppi_voci(reg, sig, set(fissati) | fondo_v)
+    tot = sum(v["min"] for v in voci) or 1.0
+
+    pg, nog = [], []
+    for g in gruppi:
+        con_st = [prove[r] for r in g if not prove[r]["senza_stile"]]
+        minuti = sum(voci[r]["min"] for r in g)
+        au = [prove[r]["audio"] for r in g if prove[r]["audio"] is not None]
+        pg.append({"stile": max((f["stile"] for f in con_st), default=0.0), "senza_stile": 0.0 if con_st else 1.0,
+                   "lq": math.log(minuti / tot + 0.02), "corta": 1.0 if (minuti < 1.0 or minuti < 0.08 * tot) else 0.0,
+                   "audio": max(au) if au else None})
+        nog.append(any(_no_owner(reg, r, prove, conferme) for r in g))
+    qg_l, assente = dove_owner(pg, nog, modello_owner, OWNER_CANONICO in assenti_da(conferme, reg["id"]))
+    q = [0.0] * len(voci)
+    for g, x in zip(gruppi, qg_l):
+        for r in g:
+            q[r] = x
+    righe = []
+    for g in gruppi:
+        qg = max(q[r] for r in g)
+        pv: dict[str, float] = {}
+        for r in g:
+            for n, x in altri[r].items():
+                pv[n] = max(pv.get(n, 0.0), (1 - q[r]) * x)
+        if qg > 0:
+            pv[OWNER_CANONICO] = qg
+        minuti = sum(voci[r]["min"] for r in g)
+        righe.append({"membri": g, "pv": pv, "q": qg, "corta": minuti < 1.0 or minuti < 0.08 * tot})
+    scelte_g = assegna_v2(righe, set(fissati.values()))
+    scelta: dict[int, str | None] = dict(fissati)
+    riga_di: dict[int, dict] = {}
+    for rg, nome in zip(righe, scelte_g):
+        for r in rg["membri"]:
+            scelta[r] = nome
+            riga_di[r] = rg
+
+
+
+            if (nome == OWNER_CANONICO and len(rg["membri"]) > 1 and r not in fissati
+                    and prove[r]["audio"] is not None and prove[r]["audio"] <= OWNER_GRUPPO_MAX_LO):
+                scelta[r] = None
+
+    slot2i = {v["slot"]: k for k, v in enumerate(voci)}
+    dal_gemello: dict[int, str] = {}
+    for r in range(len(voci)):
+        if r in fissati or r in fondo_v:
+            continue
+        for s2 in prove[r]["av"].get("stessa_persona") or []:
+            k = slot2i.get(s2)
+            if k in fissati:
+                scelta[r] = dal_gemello[r] = fissati[k]
+                break
+
+    spiegato: dict[int, tuple[list[dict], list[dict], list[str]]] = {}
+    for r in range(len(voci)):
+        n = scelta.get(r)
+        if n and r not in fissati and r not in dal_gemello and n != OWNER_CANONICO:
+            membri = riga_di[r]["membri"] if r in riga_di else [r]
+            k = next((k for k in membri if n in css[k]), r)
+            spiegato[r] = spiega(css[k], n, w, cols, fissi) if n in css[k] else ([], [], [])
+    out = []
+
+
+
+    presi = {
+        n for r, n in scelta.items() if n and not (r in spiegato and solo_incroci(spiegato[r][2]))
+    }
+    for r, v in enumerate(voci):
+        f = prove[r]
+        av = f["av"]
+        conf = conferme.get((reg["id"], v["slot"]))
+        confermato = r in fissati
+        tipo = (
+            "fondo"
+            if r in fondo_v
+            else ("mista" if av.get("voce_mista") or (conf or {}).get("voce_mista") else None)
+        )
+        rg = riga_di.get(r)
+        membri = rg["membri"] if rg else [r]
+        mista = tipo == "mista" or any(
+            attributi_voce(sig, voci[k]["slot"]).get("voce_mista") for k in membri
+        )
+        nome = scelta.get(r)
+        pm = (
+            rg["pv"]
+            if rg
+            else {**{k: (1 - q[r]) * x for k, x in altri[r].items()}, OWNER_CANONICO: q[r]}
+        )
+        ordine = sorted(pm, key=lambda n: -pm[n])
+        if confermato:
+            fid, grezza = 1.0, 1.0
+        elif r in dal_gemello:
+            fid = grezza = 0.8
+        elif nome == OWNER_CANONICO:
+            fid = grezza = pm.get(OWNER_CANONICO, q[r])
+        elif nome:
+            grezza = pm.get(nome, 0.0)
+            fid = tara(grezza, "altri", taratura)
+        else:
+            fid = grezza = 0.0
+        secondo = next((n for n in ordine if n != nome), None)
+        fid2 = (
+            (pm[secondo] if secondo == OWNER_CANONICO else tara(pm[secondo], "altri", taratura))
+            if secondo
+            else 0.0
+        )
+        nome_nuovo = not v["nome"] or v["slot"] in nascondi or freddo
+        ipotesi_tolta = None
+        if confermato:
+            spinte, frena, classi = (
+                spiega(css[r], nome, w, cols, fissi) if nome in css[r] else ([], [], [])
+            )
+            classi = sorted(set(classi) | {"owner"})
+            lane = _corsia_voce(fid, classi, True, nome_nuovo, nome, conf)
+        elif r in dal_gemello:
+            gem = ", ".join(av.get("stessa_persona") or [])
+            spinte = [{"regola": "R4-voce", "gruppo": "R4:stessa-persona:a_favore", "contributo": 2.0,
+                       "prova": f"same voice as {gem}, which you confirmed"}]
+            frena, classi, lane = [], ["voce"], Lane.CONFIRM.value
+        elif nome == OWNER_CANONICO:
+            spinte, frena = spiega_owner(f, modello_owner)
+            lane, classi = corsia_owner(fid, av, mista)
+        elif nome:
+            spinte, frena, classi = spiegato[r]
+            lane = _corsia_voce(fid, classi, False, nome_nuovo, nome, conf)
+            if mista and lane == Lane.AUTO.value:
+                lane = Lane.CONFIRM.value
+            if lane in CORSIE_SOLO_INCROCI and solo_incroci(classi):
+
+
+                ipotesi_tolta, nome, fid, spinte, frena = nome, None, 0.0, [], []
+                lane = Lane.CONTEXT.value
+        else:
+            spinte, frena, classi, lane = [], [], [], Lane.CONTEXT.value
+        lb = av.get("libreria") or {}
+        da_libreria = None
+        if (not confermato and not nome and nome_nuovo and r not in fondo_v and q[r] < TAU_OWNER
+                and (lb.get("c1") or 0) >= LIB_C1 and lb["c1"] - (lb.get("c2") or 0) >= LIB_MARGINE
+                and lb.get("primo") not in presi
+                and lb.get("primo") not in non_e_di(conf)
+                and lb.get("primo") not in assenti_da(conferme, reg["id"])):
+            nome = da_libreria = lb["primo"]
+            fid = grezza = FIDUCIA_LIBRERIA
+            lane, classi, frena = Lane.CONFIRM.value, ["voce"], []
+            spinte = [{"regola": "R4-libreria", "gruppo": "R4:libreria", "contributo": 2.0,
+                       "prova": frase_libreria(nome, lb.get("registrazioni"))}]
+        if nome:
+            presi.add(nome)
+        etichetta_np = None
+
+
+        libera = v["classe"] in ("generico", "non-nome") or v["slot"] in nascondi or freddo
+        if not confermato and not nome and nome_nuovo and libera and q[r] < TAU_OWNER:
+            serv = av.get("servizio") or 0
+            pr_res = p_residuo(av.get("forma"), v["min"], tot, len(voci))
+            if (conf or {}).get("fondo"):
+                etichetta_np, fid, prova = RUMORE, 1.0, "l'hai detto tu, voce di fondo"
+            elif serv >= SERVIZIO_TIPI and v["min"] <= SERVIZIO_MAX_MIN:
+                etichetta_np, fid = CAMERIERE, FIDUCIA_CAMERIERE
+                prova = frase_cameriere(av.get("servizio_tipi") or [])
+            elif r in fondo_v:
+                etichetta_np, fid = RUMORE, FIDUCIA_FONDO
+                quota = round(100 * prove[r]["fondo"])
+                dove = (
+                    "tutto il tempo"
+                    if quota >= 100
+                    else percento(quota, "il ", "l'") + " del tempo"
+                )
+                prova = f"voce lontana per {dove}"
+            elif pr_res is not None and pr_res >= SOGLIA_RESIDUO:
+                etichetta_np, fid = RUMORE, round(pr_res, 3)
+                prova = "pezzi corti di altre voci, come quelli che chiudevi con «R»"
+            if etichetta_np:
+                nome, grezza, lane, classi, frena = (
+                    etichetta_np,
+                    fid,
+                    Lane.CONFIRM.value,
+                    ["non_persona"],
+                    [],
+                )
+                spinte = [{"regola": "R2-41" if etichetta_np == CAMERIERE else "R4-voce" if r in fondo_v else "R2-42",
+                           "gruppo": "non_persona", "contributo": 1.0, "prova": prova}]
+        attuale = v["nome"] or None
+        out.append({
+            "file_id": reg["id"], "slot": v["slot"], "etichetta": v["etichetta"], "classe": v["classe"],
+            "provenienza": v["prov"], "minuti": v["min"],
+            "proposta": {
+                "nome": nome, "fiducia": round(fid, 3), "fiducia_grezza": round(grezza, 3),
+                "nessuno": round(1.0 - sum(pm.values()), 3) if pm else 1.0,
+                "spinte": spinte[:6], "contro": frena[:4],
+                "secondo": {"nome": secondo, "fiducia": round(fid2, 3)} if secondo else None,
+                "distacco": round(fid - fid2, 3), "famiglie_forti": classi, "candidati": len(pm),
+                "primi": [{"nome": x, "grezza": round(pm[x], 3)} for x in ordine[:4]],
+                "cambiata_dall_assegnazione": bool(nome and ordine and nome != ordine[0]),
+            },
+            "lane": lane, "nome_nuovo": nome_nuovo, "confermato_da_owner": confermato,
+            "concorda_con_etichetta": (attuale == nome) if attuale else None,
+            "tipo": tipo,
+            "non_persona": norm(etichetta_np) if etichetta_np else None,
+            "da_libreria": da_libreria, "libreria": lb or None,
+            "ipotesi_tolta": ipotesi_tolta,
+            "owner": {"q": round(q[r], 3), "assente": round(assente, 3)},
+            "gruppo": [voci[k]["slot"] for k in membri] if len(membri) > 1 else None,
+            "suono": {k: av[k] for k in ("owner_coseno", "fondo", "telefono", "coerenza", "righe_fondo") if k in av} or None,
+            "stile_p": av.get("stile_p"),
+        })
+    return out
+
+
+
+
+
 def argento(regs: list[dict]) -> list[tuple[int, int]]:
     ""
     start, _, _, end = finestra_cal(regs)
@@ -841,7 +1463,7 @@ def argento(regs: list[dict]) -> list[tuple[int, int]]:
         (i, j)
         for i, r in enumerate(regs)
         for j, v in enumerate(r["voci"])
-        if v["prov"] == "Plaud o il proprietario"
+        if v["prov"] == PROV_PLAUD_O_TITOLARE
         and v["nome"]
         and v["classe"] in ("nome", "owner")
         and start <= r["data"][:7] <= end
@@ -849,12 +1471,23 @@ def argento(regs: list[dict]) -> list[tuple[int, int]]:
 
 
 def stesso(a: str | None, b: str | None) -> bool:
+    ""
+
     if not a or not b:
         return False
     if a == b:
         return True
     ta, tb = a.split(), b.split()
-    return ta[0] == tb[0] and (len(ta) == 1 or len(tb) == 1)
+    if not ta or not tb or ta[0] != tb[0]:
+        return False
+    return len(ta) == 1 or len(tb) == 1 or ta[-1] == tb[-1]
+
+
+def riga_del_vero(nomi: list[str], vero: str | None) -> int:
+    ""
+    if vero in nomi:
+        return nomi.index(vero)
+    return next((k for k, n in enumerate(nomi) if stesso(n, vero)), -1)
 
 
 def esempi_da(
@@ -891,7 +1524,7 @@ def esempi_da(
     es = []
     for cs, vero, pw in grezzi:
         nomi, X, F = matrice(cs, cols)
-        t = next((k for k, n in enumerate(nomi) if stesso(n, vero)), -1)
+        t = riga_del_vero(nomi, vero)
         es.append((X, F, t, pw))
     return es, [g[0] for g in grezzi], cols
 
@@ -968,11 +1601,11 @@ def impara_pesi(
 
 
 FASCE = [
-    (0.95, 1.01, "0.95-1"),
-    (0.9, 0.95, "0.90-0.95"),
-    (0.7, 0.9, "0.70-0.90"),
-    (0.5, 0.7, "0.50-0.70"),
-    (0.0, 0.5, "below 0.50"),
+    (0.95, 1.01, "0,95-1"),
+    (0.9, 0.95, "0,90-0,95"),
+    (0.7, 0.9, "0,70-0,90"),
+    (0.5, 0.7, "0,50-0,70"),
+    (0.0, 0.5, "sotto 0,50"),
 ]
 
 
@@ -1001,15 +1634,21 @@ def raccogli(regs, sigs, cmap, pesi, per_reg) -> list[dict]:
             )[j]
             for caso, p in (("caldo", calda), ("freddo", fredde[j])):
                 vero = r["voci"][j]["nome"]
+
+
+                n = p["proposta"]["nome"]
+                n = (None if non_persona(n) or p.get("da_libreria") else n) or p.get(
+                    "ipotesi_tolta"
+                )
                 out.append(
                     {
                         "caso": caso,
                         "i": i,
-                        "nome": p["proposta"]["nome"],
-                        "tipo": tipo_nome(p["proposta"]["nome"]),
+                        "nome": n,
+                        "tipo": tipo_nome(n),
                         "tipo_vero": tipo_nome(vero),
                         "grezza": p["proposta"]["fiducia_grezza"],
-                        "ok": int(stesso(p["proposta"]["nome"], vero)),
+                        "ok": int(stesso(n, vero)),
                         "classi": p["proposta"]["famiglie_forti"],
                     }
                 )
@@ -1238,9 +1877,10 @@ def proposte_tutte(regs, sigs, cmap, pesi, conferme) -> list[dict]:
     for r in regs:
         for p in giudica_registrazione(r, sigs.get(r["id"], {}), cmap, pesi, conferme):
             if p["classe"] in ("generico", "non-nome") or p["provenienza"] in (
-                "Plaud o il proprietario",
+                PROV_PLAUD_O_TITOLARE,
                 "noi",
-                "il proprietario",
+                PROV_INCERTA,
+                "Owner",
                 "-",
             ):
                 out.append(p)
@@ -1285,6 +1925,44 @@ def scrivi_proposte(voci: list[dict], pesi: dict) -> Path:
     return PROPOSTE
 
 
+VISTA = QUADRO / "modello-vista.json"
+VISTA_REGISTRAZIONI = 30
+
+
+def scrivi_vista(voci: list[dict], regs: list[dict]) -> Path:
+    ""
+
+    per: dict[str, list[dict]] = defaultdict(list)
+    for v in voci:
+        per[v["file_id"]].append(v)
+    id2r = {r["id"]: r for r in regs}
+    scelte = sorted((r for r in regs if r["id"] in per and sum(v["min"] for v in r["voci"]) >= 3),
+                    key=lambda r: r["data"], reverse=True)[:VISTA_REGISTRAZIONI]
+    out = []
+    for r in scelte:
+        vv = sorted(
+            per[r["id"]],
+            key=lambda v: int(v["slot"].split()[-1]) if v["slot"].split()[-1].isdigit() else 99,
+        )
+        out.append({"id": r["id"], "data": id2r[r["id"]]["data"], "titolo": id2r[r["id"]]["titolo"],
+                    "voci": [{"slot": v["slot"], "minuti": round(v["minuti"], 1), "nome": v["proposta"]["nome"],
+                              "lane": v["lane"], "fiducia": v["proposta"]["fiducia"], "tipo": v.get("tipo"),
+                              "gruppo": v.get("gruppo"), "owner": v.get("owner"), "suono": v.get("suono"),
+                              "stile_p": v.get("stile_p"), "confermato": v["confermato_da_owner"],
+                              "perche": [x.get("prova", "") for x in v["proposta"]["spinte"][:2]]}
+                             for v in vv]})
+    doc = {
+        "generato": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+
+        "con_audio": len({v["file_id"] for v in voci if v.get("suono")}),
+        "registrazioni": out,
+    }
+    tmp = VISTA.with_suffix(".tmp")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False))
+    tmp.replace(VISTA)
+    return VISTA
+
+
 
 
 _SORGENTE = {
@@ -1294,8 +1972,9 @@ _SORGENTE = {
 }
 _PROV = {
     "noi": Provenance.MACHINE_WRITTEN,
-    "il proprietario": Provenance.OWNER_REVIEWED,
-    "Plaud o il proprietario": Provenance.PLAUD_NATIVE,
+    PROV_INCERTA: Provenance.MACHINE_WRITTEN,
+    "Owner": Provenance.OWNER_REVIEWED,
+    PROV_PLAUD_O_TITOLARE: Provenance.PLAUD_NATIVE,
 }
 
 
@@ -1391,20 +2070,33 @@ def main() -> int:
         print(json.dumps(misura(regs, sigs, cmap, conf), ensure_ascii=False, indent=1))
         return 0
     pesi = leggi_pesi()
-    if args.impara or not pesi or pesi.get("addestramento", {}).get("fronti") != fronti_presenti():
+    if (
+        args.impara
+        or not pesi
+        or not pesi.get("owner")
+        or pesi.get("addestramento", {}).get("fronti") != fronti_presenti()
+    ):
         nuovi = impara_pesi(regs, sigs, cmap, conf)
+        nuovi["owner"] = impara_owner(regs, sigs)
         nuovi["taratura"] = taratura_da(raccogli(regs, sigs, cmap, nuovi, _test(regs))) | {
             "come": "Platt on the logit of the raw confidence, separated for proposals of you and of other people, on the held-out silver items "
             "of the test window, warm and cold case together"
         }
         pesi = salva_pesi(
-            nuovi, "training-window silver + your confirmations; soft exclusions; calibrated confidence"
+            nuovi,
+            F(
+                f"argento della finestra di addestramento + conferme {_titolare.T.it.di}; esclusioni morbide; fiducia tarata; "
+                f"{_titolare.T.it.nome} per registrazione (stile, durata, voce) imparato sulle registrazioni complete lug-ott",
+                f"training-window silver + confirmations by {_titolare.T.en.nome}; soft exclusions; calibrated confidence; "
+                f"{_titolare.T.en.nome} per recording (style, length, voice) learned on the complete Jul-Oct recordings",
+            ),
         )
         print(
             f"weights version {pesi['versione']} ({len(pesi['colonne'])} groups, fronts {pesi['addestramento']['fronti']})"
         )
     voci = proposte_tutte(regs, sigs, cmap, pesi, conf)
     p = scrivi_proposte(voci, pesi)
+    scrivi_vista(voci, regs)
     doc = json.loads(p.read_text())
     print(json.dumps(doc["riepilogo"], ensure_ascii=False))
     print(f"written {p}")

@@ -113,10 +113,11 @@ def test_runner_english_words_are_the_expected_ones(moduli):
     """If the runner's wording changes, this fails first and points at the readers to update."""
     en = _righe_en(moduli)
     assert "sources not closed: calendar, slack" in en["skipped"][0]
-    assert "skipped: l3_x (not chosen)" in en["skipped"][0]
+    # a skip keeps its reason code in brackets, the key the outcome readers (esito_rilettura) read back
+    assert "skipped: l3_x (non_scelto)" in en["skipped"][0]
     assert "warnings: 1" in en["skipped"][0]
     assert en["dead"][0].startswith("Pipeline FAILED — dead: L2 merge")
-    assert "(precondition) — model API key" in en["precondition"][0]
+    assert "(precondizione) — model API key" in en["precondition"][0]
 
 
 @pytest.mark.parametrize("lingua", ["en", "it"])
@@ -169,8 +170,11 @@ def test_app_live_log_reader(moduli, lingua):
     out = app._leggi_orchestratore(righe, "ingest", None)
     passi = {p["id"]: p for p in out["passi"]}
     assert passi[c.id]["stato"] == "saltato"
-    assert passi[a.id]["nota"] == "over the time cap"
-    assert passi[b.id]["nota"] == "lock held by another instance"
+    # the notes are the app's own words, in the language the app speaks
+    assert passi[a.id]["nota"] == app.L("oltre il tetto di tempo", "over the time cap")
+    assert passi[b.id]["nota"] == app.L(
+        "lock tenuto da un'altra istanza", "lock held by another instance"
+    )
 
 
 @pytest.mark.parametrize("lingua", ["en", "it"])
@@ -187,7 +191,10 @@ def test_l0_refresh_readers(moduli, lingua):
 
     assert l0r.fonti_non_chiuse(log("skipped"), 0) == "calendar, slack"
     assert l0r._precondizione_falsa(log("precondition"), 0) == "l3_extract"
-    assert l0r._ingest_chiuso(log("skipped"), 0) is False
+    # exit 2 with only skips that let the chain go on (not chosen) closes the ingest, even with sources not closed;
+    # a false precondition does not
+    assert l0r._ingest_chiuso(log("skipped"), 0) is True
+    assert l0r._ingest_chiuso(log("precondition"), 0) is False
     frase, rc = righe["only_not_chosen"]
     solo = _log(
         tmp, f"refresh-{lingua}-plain.log", [f"{parola}: {frase.split(',')[0]} (exit {rc})"]

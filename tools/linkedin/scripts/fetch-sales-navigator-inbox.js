@@ -30,6 +30,16 @@ const CHECKPOINT_FILE = path.join(OUTPUT_DIR, '.sn-threads-checkpoint.json');
 const SESSION_FILE = process.env.LINKEDIN_SESSION || path.join(OUTPUT_DIR, 'linkedin-session.json');
 
 
+
+
+const dati_propri = require('../dati_propri.js');
+
+const MY_URN = dati_propri.carica('fetch-sales-navigator-inbox', 'MY_URN', '\u0000');
+
+const OWNER_NOME = dati_propri.carica('sb_plaud', 'NOME_OWNER', 'Owner');
+const OWNER_NOME_MINUSCOLO = dati_propri.carica('sb_plaud', 'OWNER', '\u0000');
+const OWNER_PRIMO_MINUSCOLO = OWNER_NOME_MINUSCOLO.split(' ')[0];
+
 const delay = (ms) => new Promise(r => setTimeout(r, ms));
 const ts = () => new Date().toISOString().substring(11, 19);
 
@@ -494,35 +504,10 @@ function saveCheckpoint(checkpoint) {
 
 
 
-  // Your name, from sbk.config.json "owner" (the same file and search order as tools/sbk_config.py).
-  function readOwnerName() {
-    const home = require('os').homedir();
-    const dataRoot = process.env.SBK_DATA_ROOT || path.join(home, '.sbk-data');
-    const candidates = [
-      process.env.SBK_CONFIG,
-      path.join(dataRoot, 'sbk.config.json'),
-      path.join(__dirname, '..', '..', '..', 'sbk.config.json'),
-    ];
-    for (const c of candidates) {
-      if (!c || !fs.existsSync(c)) continue;
-      try {
-        return String(JSON.parse(fs.readFileSync(c, 'utf8')).owner || '').trim();
-      } catch (e) {
-        console.warn(`  sbk.config unreadable (${c}): ${e.message}`);
-      }
-    }
-    return '';
-  }
-  const OWNER_NAME = readOwnerName();
-  if (!OWNER_NAME) {
-    console.warn('  sbk.config.json has no "owner": your own profile cannot be recognised in the threads');
-  }
-  const OWNER_FIRST_NAME = OWNER_NAME ? OWNER_NAME.split(' ')[0].toLowerCase() : '';
-
   let mySNUrns = new Set();
   for (const [urn, profile] of Object.entries(profileMap)) {
-    if (OWNER_NAME && (profile.fullName?.toLowerCase().includes(OWNER_NAME.toLowerCase()) ||
-        profile.firstName?.toLowerCase() === OWNER_FIRST_NAME)) {
+    if (profile.fullName?.toLowerCase().includes(OWNER_NOME_MINUSCOLO) ||
+        profile.firstName?.toLowerCase() === OWNER_PRIMO_MINUSCOLO) {
       mySNUrns.add(urn);
       console.log(`  Found my SN URN: ${urn} (${profile.fullName})`);
     }
@@ -530,7 +515,7 @@ function saveCheckpoint(checkpoint) {
 
 
 
-  const MY_MEMBER_PATTERN = process.env.LI_MY_MEMBER_PATTERN || 'EXAMPLE';
+  const MY_MEMBER_PATTERN = dati_propri.carica('fetch-sales-navigator-inbox', 'MY_MEMBER_PATTERN', '\u0000');
 
   function isMyUrn(urn) {
     if (!urn) return false;
@@ -560,7 +545,7 @@ function saveCheckpoint(checkpoint) {
       return {
         senderIsMe,
         senderName: senderIsMe
-          ? OWNER_NAME
+          ? OWNER_NOME
           : (senderProfile?.fullName || otherParticipants[0]?.name || 'Unknown'),
         body: msg.body,
         subject: msg.subject,

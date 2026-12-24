@@ -1,7 +1,18 @@
 #!/usr/bin/env python3
-"""Writes today's snapshot of the relationship scores from the event store, so the scores can be compared day by
-day (--dry to only show the stats).
-"""
+""
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 from __future__ import annotations
 
@@ -18,7 +29,12 @@ if str(_TOOLS_DIR) not in sys.path:
 from rq_event_store import EventStore
 from rq_scoring_v4 import score_all_v4, score_person_v4
 
-from sbk_config import DATA_ROOT
+
+
+_MOTORE = str(_TOOLS_DIR / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F
 
 log = logging.getLogger("rq.daily_snapshot")
 
@@ -31,10 +47,22 @@ def main() -> None:
     parser.add_argument("--dry", action="store_true", help="Dry run: show stats but don't write")
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(name)s %(levelname)s %(message)s",
-    )
+
+
+
+    formato = logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s")
+    normali = logging.StreamHandler(sys.stdout)
+    normali.setLevel(logging.DEBUG)
+    normali.addFilter(lambda r: r.levelno < logging.WARNING)
+    normali.setFormatter(formato)
+    problemi = logging.StreamHandler(sys.stderr)
+    problemi.setLevel(logging.WARNING)
+    problemi.setFormatter(formato)
+    logging.basicConfig(level=logging.INFO, handlers=[normali, problemi])
+
+
+
+    esito = _aggancia() if not args.dry and not os.environ.get("SBK_CODA_RUN") else None
 
 
 
@@ -47,6 +75,9 @@ def main() -> None:
             log.warning(
                 "Snapshot skipped tonight: %s is already running (lock held). The rqv4_snapshot stage of the re-read does it.",
                 ", ".join(chi),
+            )
+            _dichiara(
+                esito, "skipped", f"already running {', '.join(chi)}: the re-read takes the snapshot"
             )
             return
 
@@ -62,29 +93,7 @@ def main() -> None:
     log.info("Found %d stale scores to recompute", len(stale))
 
     if stale and not args.dry:
-        from rq_scoring_blocklist import is_blocked, load_blocklist
-
-        blocklist = load_blocklist()
-        for pid in stale:
-            if is_blocked(pid, blocklist):
-                continue
-            result = score_person_v4(pid, store=store)
-            store.update_cache(
-                pid,
-                {
-                    "score": result.score,
-                    "confidence": result.confidence,
-                    "rel_type": result.rel_type,
-                    "dunbar_circle": result.dunbar_circle,
-                    "dims": result.dims,
-                    "momentum": result.momentum,
-                    "event_count": result.event_count,
-                    "last_event_at": result.last_event_at,
-                    "events_7d": result.events_7d,
-                    "events_30d": result.events_30d,
-                    "events_90d": result.events_90d,
-                },
-            )
+        _ricalcola(store, stale)
         log.info("Recomputed %d stale scores", len(stale))
 
 
@@ -101,7 +110,19 @@ def main() -> None:
         if not args.dry:
             score_all_v4(store=store, use_cache=False)
     else:
-        log.info("Cache healthy: %d cached / %d total persons", len(cached), len(all_pids))
+
+
+
+        mancanti = persone_mancanti(all_pids, cached)
+        log.info(
+            "Cache: %d cached / %d total persons, %d missing",
+            len(cached),
+            len(all_pids),
+            len(mancanti),
+        )
+        if mancanti and not args.dry:
+            fatti = _ricalcola(store, mancanti)
+            log.info("Computed %d missing scores", fatti)
 
 
     if not args.dry:
@@ -111,34 +132,9 @@ def main() -> None:
         log.info("[DRY RUN] Would snapshot %d cached scores", len(cached))
 
 
-    if not args.dry:
-        try:
-            from rq_score_history import compute_score_diff
 
-            current_df = store.get_all_cached_scores_df()
-            if current_df is not None and not current_df.empty:
-                history_path = DATA_ROOT / "rq" / "rq-score-history.parquet"
-                diff = compute_score_diff(current_df, history_path)
-                big_movers = (
-                    diff[diff["rank_delta"].abs() > 20]
-                    if "rank_delta" in diff.columns
-                    else diff.head(0)
-                )
-                if len(big_movers) > 0:
-                    log.warning(
-                        "Score drift detected: %d people with rank change > 20",
-                        len(big_movers),
-                    )
-                    for _, row in big_movers.head(5).iterrows():
-                        log.warning(
-                            "  %s: score %.1f→%.1f (rank %+d)",
-                            row.get("person_id", "?"),
-                            row.get("prev_score", 0),
-                            row.get("curr_score", 0),
-                            int(row.get("rank_delta", 0)),
-                        )
-        except Exception as e:
-            log.debug("Score drift check skipped: %s", e)
+
+
 
 
     stats = store.stats()
@@ -149,6 +145,74 @@ def main() -> None:
         stats.get("stale_scores", 0),
         stats.get("history_days", 0),
     )
+    _dichiara(
+        esito,
+        "ok",
+
+        F(
+            f"eventi {stats.get('total_events', 0)}, voti {stats.get('cached_scores', 0)}, "
+            f"giorni di storia {stats.get('history_days', 0)}",
+            f"events {stats.get('total_events', 0)}, scores {stats.get('cached_scores', 0)}, "
+            f"days of history {stats.get('history_days', 0)}",
+        ),
+    )
+
+
+def persone_mancanti(all_pids: list[str], cached: list[dict]) -> list[str]:
+    ""
+    in_cache = {str(c.get("person_id")) for c in cached}
+    return [pid for pid in all_pids if pid not in in_cache]
+
+
+def _ricalcola(store: EventStore, pids: list[str]) -> int:
+    ""
+    from rq_scoring_blocklist import is_blocked, load_blocklist
+
+    blocklist = load_blocklist()
+    fatti = 0
+    for pid in pids:
+        if is_blocked(pid, blocklist):
+            continue
+        result = score_person_v4(pid, store=store)
+        store.update_cache(
+            pid,
+            {
+                "score": result.score,
+                "confidence": result.confidence,
+                "rel_type": result.rel_type,
+                "dunbar_circle": result.dunbar_circle,
+                "dims": result.dims,
+                "momentum": result.momentum,
+                "event_count": result.event_count,
+                "last_event_at": result.last_event_at,
+                "events_7d": result.events_7d,
+                "events_30d": result.events_30d,
+                "events_90d": result.events_90d,
+            },
+        )
+        fatti += 1
+    return fatti
+
+
+def _aggancia():
+    ""
+    try:
+        sys.path.insert(0, str(_TOOLS_DIR / "jobs"))
+        import jb_auto
+
+        jb_auto.aggancia("com.sbk.score-snapshot")
+        return jb_auto.esito
+
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _dichiara(esito, com_e: str, dettaglio: str) -> None:
+    if esito:
+        try:
+            esito(com_e, dettaglio)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 if __name__ == "__main__":

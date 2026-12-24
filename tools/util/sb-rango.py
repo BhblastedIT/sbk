@@ -24,6 +24,8 @@
 
 
 
+
+
 from __future__ import annotations
 
 import argparse
@@ -91,10 +93,12 @@ def _giudizio_nome(nome, tipo):
     try:
         sys.path.insert(0, str(REPO / "tools" / "cross-source"))
         from confrontabile import confrontabile  # noqa: PLC0415
+
     except ImportError:  # pragma: no cover - outside the repo
         return True
     try:
         return bool(confrontabile(nome or "", tipo or "person")[0])
+
     except Exception:  # pragma: no cover - the judgment must not stop the measurement
         return True
 
@@ -132,6 +136,7 @@ def _cambia_col_peso_fonte(gruppo, attributo, vincitore) -> bool:
     try:
         sys.path.insert(0, str(REPO / "tools" / "cross-source"))
         from xs_knowledge_conflict import get_source_weight  # noqa: PLC0415
+
     except ImportError:  # pragma: no cover - outside the repo
         return False
     gara = [f for f in gruppo if kr.in_gara(f)]
@@ -352,21 +357,6 @@ def markdown(c) -> str:
                 " + ".join(flag),
             )
         )
-    r.append("\n## What is NOT in this list, and why\n")
-    r.append(
-        "- **The «nested values» groups** — e.g. «acme» / «acme team», «Globex» / «Globex Inc».\n"
-        "  **All re-read by hand, one by one: they are the same thing written twice.**\n"
-        "  Promoting one spelling would cement a normalization defect inside a decision.\n"
-        "  **They go to the collapse**, not to the rank.\n"
-        "- **The groups in a true tie** — same source, same confidence, no date. The typical\n"
-        "  case is `crm.company` with two companies of the group (Acme / Globex Partner):\n"
-        "  nothing in the data says which is the current one, and the module says so instead of guessing.\n"
-        "- **The groups the report heuristic included** but the declared cardinality did not —\n"
-        "  some on multi-value attributes (mostly `contact.email`), others on attributes that\n"
-        "  no one has classified yet. There is no competition to arbitrate there.\n"
-        "- **The facts that stay `normal`** are the vast majority. The default is\n"
-        "  abstention: a mature knowledge base like Wikidata keeps almost everything at `normal`.\n"
-    )
     r.append("## What it takes to apply them\n")
     r.append(
         "1. **the user's approval of this list**: it is not destructive and it undoes, but it is a judgment on\n"
@@ -379,7 +369,20 @@ def markdown(c) -> str:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    ap = argparse.ArgumentParser(
+        description=F(
+            __doc__,
+            "Read-only census: for attributes with competing facts, which fact would be promoted and why (nothing is applied).",
+        )
+    )
     ap.add_argument("--elenco", action="store_true", help="print the promotions, one per row")
     ap.add_argument("--confronta", action="store_true", help="heuristic vs declared")
     ap.add_argument("--scrivi", metavar="PERCORSO", help="write the list in JSON")

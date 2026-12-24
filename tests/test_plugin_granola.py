@@ -8,7 +8,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
@@ -311,7 +311,10 @@ def test_second_run_is_incremental_and_skips_unchanged():
     fake = FakeGranola()
     L0.run_download(_client(fake), _args(), now=NOW)
     fake.calls.clear()
-    fake.notes[N2] = dict(fake.notes[N2], updated_at="2026-12-01T00:00:00Z")
+    # the saved point is the real start of the first run (minus the overlap days), not the test's NOW: the changed
+    # note must carry a stamp after the real clock, or the test breaks once the calendar passes a fixed date
+    changed = (datetime.now(UTC) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
+    fake.notes[N2] = dict(fake.notes[N2], updated_at=changed)
     s = L0.run_download(_client(fake), _args(), now=NOW)
     lst = next(c for c in fake.calls if "/notes?" in c)
     assert "updated_after=" in lst and "created_after" not in lst

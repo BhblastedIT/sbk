@@ -1,0 +1,14 @@
+{
+ "filename": "New Recording 30.m4a",
+ "slug": "new-recording-30",
+ "duration_seconds": 40.0,
+ "duration_minutes": 0.67,
+ "segments": [
+  {
+   "start": "00:00:00.000",
+   "end": "00:00:20.000",
+   "text": "Idee per la presentazione di domani, tre punti principali."
+  }
+ ],
+ "raw_transcript": "Idee per la presentazione di domani, tre punti principali."
+}

@@ -1,0 +1,17 @@
+[
+ {
+  "content": "Ciao, ti chiamo per l'appuntamento di lunedì.",
+  "speaker": "Speaker 1",
+  "start_time": 2000
+ },
+ {
+  "content": "Va bene, spostiamolo al pomeriggio se possibile.",
+  "speaker": "Speaker 2",
+  "start_time": 22000
+ },
+ {
+  "content": "Benissimo, ci vediamo lunedì alle quindici.",
+  "speaker": "Speaker 1",
+  "start_time": 42000
+ }
+]

@@ -22,6 +22,29 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[2] / "tools")
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
+
+
+
+_MOTORE = str(Path(__file__).resolve().parents[1] / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or F(
+    "il proprietario", "the owner"
+)
+
+
+_NOME_OWNER_BATTESIMO = (dati_propri.carica("sb_plaud", "OWNER", "") or "\x00").split()[0]
+
+
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
+
 try:
     from tools.plaud import pl_voice_encoder as enc
 except ImportError:  # pragma: no cover
@@ -42,12 +65,7 @@ CLEAN_REGISTRY_PATH = (
 _ATTACH_RE = re.compile(r"\]\s+([^:]{2,40}?):\s*‎?<attached:\s*([^>]+\.opus)>")
 
 _SENDER_RE = re.compile(r"\]\s+([^:]{2,40}?):\s")
-# You as a sender in your WhatsApp exports (sbk.config.json owner / own_names).
-try:
-    from sbk_config import OWNER_LABEL, owner_name_regex
-except ImportError:  # pragma: no cover
-    from tools.sbk_config import OWNER_LABEL, owner_name_regex  # type: ignore[no-redef]
-_SELF_RE = re.compile(rf"\b{owner_name_regex()}\b", re.IGNORECASE)
+_SELF_RE = re.compile(_NOME_OWNER_BATTESIMO, re.IGNORECASE)
 
 _NUM_RE = re.compile(r"^~?\+?[\d\s]+$")
 
@@ -183,7 +201,7 @@ def build_clean_registry(
     for entry in people.values():
         _add(entry["name"], entry["clips"], entry["chats"])
     if self_clips:
-        _add(OWNER_LABEL, self_clips, ["<self>"])
+        _add(_NOME_PROPRIETARIO, self_clips, ["<self>"])
 
     return {
         "version": 1,
@@ -250,7 +268,7 @@ def seed_incremental(
     for entry in people.values():
         _add(entry["name"], entry["clips"], entry["chats"])
     if self_clips:
-        _add(OWNER_LABEL, self_clips, ["<self>"])
+        _add(_NOME_PROPRIETARIO, self_clips, ["<self>"])
 
     return {"version": 1, "n_people": len(entries), "max_clips": max_clips, "entries": entries}
 

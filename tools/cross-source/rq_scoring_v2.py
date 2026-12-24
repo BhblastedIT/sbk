@@ -22,9 +22,16 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 import pandas as pd
 
 log = logging.getLogger("rq.scoring_v2")
+
+
+
+_ID_DEL_TITOLARE = dati_propri.carica(
+    "rq_scoring_v2", "ID_DEL_TITOLARE", "p_owner", facoltativa=True
+)
 
 
 
@@ -409,13 +416,7 @@ def score_all_v2(
 
 
 
-    from sbk_config import (
-        OWN_PERSON_ID,
-        OWNER_GRAPH_ID,
-        RQ_SCORES_V2_FILE,
-        RQ_SCORING_CONFIG_V2,
-        RQ_SIGNALS_FILE,
-    )
+    from sbk_config import RQ_SCORES_V2_FILE, RQ_SCORING_CONFIG_V2, RQ_SIGNALS_FILE
 
     if signals_path is None:
         signals_path = RQ_SIGNALS_FILE
@@ -428,7 +429,7 @@ def score_all_v2(
     weights = load_weights_config(config_path)
 
 
-    non_ego = signals_df[~signals_df["person_id"].isin([OWN_PERSON_ID, OWNER_GRAPH_ID])]
+    non_ego = signals_df[signals_df["person_id"] != _ID_DEL_TITOLARE]
     max_pr = float(non_ego["pagerank"].max()) if "pagerank" in non_ego.columns else 0.05
     max_bt = float(non_ego["betweenness"].max()) if "betweenness" in non_ego.columns else 0.05
     max_pr = max(max_pr, 0.001)

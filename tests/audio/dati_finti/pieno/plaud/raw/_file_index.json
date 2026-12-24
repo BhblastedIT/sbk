@@ -1,0 +1,93 @@
+[
+ {
+  "id": "a1000000000000000000000000000001",
+  "filename": "11-20 Riunione di avanzamento",
+  "date": "2026-11-20",
+  "st": 1795165200000,
+  "duration_sec": 2700.0,
+  "has_transcript": true,
+  "scene": 1,
+  "version_ms": 1795165260000,
+  "edit_time": 1795165260,
+  "version": 1,
+  "is_trash": false
+ },
+ {
+  "id": "a1000000000000000000000000000002",
+  "filename": "11-21 Telefonata",
+  "date": "2026-11-21",
+  "st": 1795282200000,
+  "duration_sec": 720.0,
+  "has_transcript": true,
+  "scene": 1,
+  "version_ms": 1795282260000,
+  "edit_time": 1795282260,
+  "version": 1,
+  "is_trash": false
+ },
+ {
+  "id": "a1000000000000000000000000000003",
+  "filename": "11-10 Giornata in cantiere",
+  "date": "2026-11-10",
+  "st": 1794297600000,
+  "duration_sec": 12000.0,
+  "has_transcript": true,
+  "scene": 1,
+  "version_ms": 1794297660000,
+  "edit_time": 1794297660,
+  "version": 1,
+  "is_trash": false
+ },
+ {
+  "id": "a1000000000000000000000000000004",
+  "filename": "11-10 Giornata in cantiere (1)",
+  "date": "2026-11-10",
+  "st": 1794297600000,
+  "duration_sec": 6000.0,
+  "has_transcript": true,
+  "scene": 1,
+  "version_ms": 1794297660000,
+  "edit_time": 1794297660,
+  "version": 1,
+  "is_trash": false
+ },
+ {
+  "id": "a1000000000000000000000000000005",
+  "filename": "11-22 Promemoria",
+  "date": "2026-11-22",
+  "st": 1795330800000,
+  "duration_sec": 180.0,
+  "has_transcript": true,
+  "scene": 1,
+  "version_ms": 1795330860000,
+  "edit_time": 1795330860,
+  "version": 1,
+  "is_trash": false
+ },
+ {
+  "id": "a1000000000000000000000000000006",
+  "filename": "11-28 Incontro arrivato dopo il giro",
+  "date": "2026-11-28",
+  "st": 1795854600000,
+  "duration_sec": 1500.0,
+  "has_transcript": true,
+  "scene": 1,
+  "version_ms": 1795854660000,
+  "edit_time": 1795854660,
+  "version": 1,
+  "is_trash": false
+ },
+ {
+  "id": "a1000000000000000000000000000007",
+  "filename": "11-27 Registrazione fallita",
+  "date": "2026-11-27",
+  "st": 1795795200000,
+  "duration_sec": 900.0,
+  "has_transcript": false,
+  "scene": 1,
+  "version_ms": 1795795260000,
+  "edit_time": 1795795260,
+  "version": 1,
+  "is_trash": false
+ }
+]

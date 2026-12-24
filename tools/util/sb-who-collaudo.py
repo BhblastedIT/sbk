@@ -43,6 +43,8 @@
 
 
 
+
+
 from __future__ import annotations
 
 import argparse
@@ -456,7 +458,7 @@ AVVERSARIALI = [
     ("../../etc/passwd", "traversal"),
     ("%s%s%s%n", "format string"),
     ("Zxqwerty Nonesisteaffatto", "invented name"),
-    ("María José Ñuñez-Öztürk", "unicode and accents"),
+    ("Nòmex D'Èsempio Pròva-Àccènti", "unicode and accents"),
     ("李 明", "non-Latin characters"),
     ("Mario " + "Rossi " * 60, "very long name"),
     ("MARIO ROSSI", "all uppercase"),
@@ -505,7 +507,19 @@ def _stampa_incrocio(titolo: str, tab: dict[str, dict[str, int]], soglia: int = 
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    ap = argparse.ArgumentParser(
+        description=F(
+            __doc__, "Large validation of sb-who: about 2,400 cases by variable and invariant."
+        )
+    )
     ap.add_argument("--veloce", action="store_true", help="~600 cases instead of ~2,400")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()

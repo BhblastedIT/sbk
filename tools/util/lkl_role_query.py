@@ -221,6 +221,7 @@ def is_person_active(name: str) -> bool:
             from knowledge_view import verdetto_stato
 
             return verdetto_stato(fatti).esito != "CHIUSO"
+
         except Exception:  # noqa: BLE001 — if the module is missing, the old criterion applies
             pass
 

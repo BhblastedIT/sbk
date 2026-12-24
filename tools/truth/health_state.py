@@ -29,10 +29,15 @@ from .receipt import Receipt, build_health_state_entry  # noqa: E402
 
 
 
+
+
+_POSTA_PRIMA: tuple[str, ...] = ("email-work",)
+_POSTA_DOPO: tuple[str, ...] = ()
 DEFAULT_UNITS: tuple[str, ...] = (
 
-    "email-work",
+    *_POSTA_PRIMA,
     "email-personal",
+    *_POSTA_DOPO,
     "slack",
     "attio",
     "attio-calls",
@@ -59,8 +64,6 @@ DEFAULT_UNITS: tuple[str, ...] = (
     "xs-l3-index",
     "xs-l3-extract-relationships",
     "xs-l3-decay",
-    "xs-l3-brief",
-    "xs-l3-digest",
     "rq-00-scoring",
     "rq-03-type-detection",
     "knowledge-conflict",
@@ -70,7 +73,6 @@ DEFAULT_UNITS: tuple[str, ...] = (
     "sb-backup",
     "cascade-monitor",
     "auto-alert",
-    "dm-digest",
     "pipeline-status-push",
     "watermark-registry",
     "receipts-writer",

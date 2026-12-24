@@ -193,7 +193,9 @@ def build_provenance_map(
                 attr += f".{subcategory.lower().replace(' ', '_')}"
             value = f"{predicate}: {obj}"
             counterparty = _s(c["counterparty"][i])
-            if counterparty:
+
+
+            if counterparty and category.lower() != "commitment":
                 value += f" (with {counterparty})"
             stype = _s(c["source_type"][i])
             sid = _s(c["source_id"][i])

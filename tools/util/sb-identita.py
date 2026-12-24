@@ -18,7 +18,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from text_utils import normalize_phone  # noqa: E402
 
+import dati_propri  # noqa: E402
+
 import sbk_config as cfg  # noqa: E402
+
+
+
+if str(Path(__file__).resolve().parent.parent / "secondbrain") not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parent.parent / "secondbrain"))
+from sb_lingua import F  # noqa: E402
 
 PERSON = cfg.DATA_ROOT / "knowledge" / "entities" / "person"
 PERSONIO = cfg.DATA_ROOT / "personio" / "employees-flat.json"
@@ -30,6 +38,8 @@ BLOCKLIST = cfg.DATA_ROOT / "rq" / "non-person-blocklist.json"
 
 WHATSAPP = cfg.DATA_ROOT / "whatsapp" / "chats"
 BRIDGE = cfg.DATA_ROOT / "rq" / "entity-bridge.json"
+
+_PEZZI_NOME_OWNER = dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["\x00"]
 
 
 
@@ -146,6 +156,15 @@ IDENTIFICATORI = frozenset({"personio", "email", "telefono"})
 SOGLIA = 90
 
 
+
+VERDETTI_A_VISTA = {
+    "PROVATO": F("PROVATO", "PROVEN"),
+    "DA-CONFERMARE": F("DA-CONFERMARE", "TO-CONFIRM"),
+    "INDIZI": F("INDIZI", "CLUES"),
+    "name only": F("solo il nome", "name only"),
+}
+
+
 @dataclass
 class Candidato:
     entity_id: str
@@ -178,10 +197,15 @@ class Candidato:
 
         ident = {p.tipo for p in self.prove} & IDENTIFICATORI
         if ident and not self.solo_omonimia:
-            return "PROVEN"
+            return "PROVATO"
         if self.punteggio >= SOGLIA:
-            return "TO-CONFIRM"
-        return "CLUES" if self.punteggio else "name only"
+            return "DA-CONFERMARE"
+        return "INDIZI" if self.punteggio else "name only"
+
+    @property
+    def verdetto_a_vista(self) -> str:
+        ""
+        return VERDETTI_A_VISTA.get(self.verdetto, self.verdetto)
 
 
 _INDICE: list[dict] | None = None
@@ -268,7 +292,7 @@ def rubrica_whatsapp() -> dict[str, set[str]]:
                 continue
             if (d.get("participant_count") or len(d.get("participants") or [])) > 2:
                 continue
-            altri = [p for p in (d.get("participants") or []) if not cfg.is_own_name(str(p))]
+            altri = [p for p in (d.get("participants") or []) if _PEZZI_NOME_OWNER[-1] not in str(p)]
             numeri = {n for n in (norm_tel(x) for x in (d.get("phone_numbers") or [])) if n}
             if altri and numeri and len(str(altri[0]).split()) >= 2:
                 out.setdefault(norm_nome(altri[0]), set()).update(numeri)
@@ -773,7 +797,10 @@ def stampa(nome: str, cand: list[Candidato], riserve: list[str]) -> None:
         margine = c.punteggio - SOGLIA
         segno = f"+{margine}" if margine > 0 else str(margine)
         print(
-            f"  {c.entity_id}  «{c.nome}»  ({c.n_fatti} facts)  → {c.verdetto}  [{c.punteggio}, {segno} from the threshold]"
+            F(
+                f"  {c.entity_id}  «{c.nome}»  ({c.n_fatti} fatti)  → {c.verdetto_a_vista}  [{c.punteggio}, {segno} dalla soglia]",
+                f"  {c.entity_id}  «{c.nome}»  ({c.n_fatti} facts)  → {c.verdetto_a_vista}  [{c.punteggio}, {segno} from the threshold]",
+            )
         )
         print(f"      channels: {c.canali}")
         for p in c.prove:

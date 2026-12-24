@@ -5,8 +5,10 @@ queried with SQL (--list shows the views, --query runs a query).
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
+import time
 from pathlib import Path
 
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
@@ -79,29 +81,59 @@ def parquet_to_view_info(parquet_path: Path) -> tuple[str, str] | None:
 
 
 
-_NON_DATO = ("work", "docs", "secrets", "runtime")
+
+
+
+
+
+_NON_DATO = ("work", "docs", "secrets", "runtime", "system")
+
+
+
+
+
+_CARTELLE_FUORI = ("deep-facts-deposito", "deep-responses-deposito", ".uscite")
 
 
 def find_all_parquets() -> list[Path]:
     ""
-    out = []
-    for p in sorted(DATA_ROOT.rglob("*.parquet")):
-        rel = p.relative_to(DATA_ROOT).parts
-        if rel and rel[0] in _NON_DATO:
-            continue
-        if "test-fixtures" in rel:
-            continue
-        out.append(p)
-    return out
+
+
+
+
+
+
+
+    radice = str(DATA_ROOT)
+    out: list[Path] = []
+    for cartella, sotto, file in os.walk(radice, followlinks=False):
+        if cartella == radice:
+            sotto[:] = [d for d in sotto if d not in _NON_DATO]
+        sotto[:] = [d for d in sotto if d != "test-fixtures" and d not in _CARTELLE_FUORI]
+        out.extend(Path(cartella) / f for f in file if f.endswith(".parquet"))
+
+        out.extend(Path(cartella) / d for d in sotto if d.endswith(".parquet"))
+    return sorted(out)
+
+
+def riga_tempo(cosa: str, secondi: float) -> str:
+    ""
+
+    return f"[tempo] {cosa}: {secondi:.2f} s"
 
 
 def build_views(con: duckdb.DuckDBPyConnection) -> list[tuple[str, str, str]]:
     ""
+    t_tutte = time.monotonic()
     parquets = find_all_parquets()
+    print(
+        riga_tempo(f"parquet search ({len(parquets)})", time.monotonic() - t_tutte), flush=True
+    )
     created = []
     schemas_created: set[str] = set()
 
     for pq in parquets:
+        t_vista = time.monotonic()
         info = parquet_to_view_info(pq)
         if info is None:
             continue
@@ -126,7 +158,9 @@ def build_views(con: duckdb.DuckDBPyConnection) -> list[tuple[str, str, str]]:
 
         con.execute(f"CREATE OR REPLACE VIEW {full_name} AS SELECT * FROM read_parquet('{pq_str}')")
         created.append((schema, view_name, pq_str))
+        print(riga_tempo(f"vista {schema}.{view_name}", time.monotonic() - t_vista), flush=True)
 
+    print(riga_tempo(f"viste ({len(created)})", time.monotonic() - t_tutte), flush=True)
     return created
 
 

@@ -10,17 +10,14 @@ from pathlib import Path
 
 from googleapiclient.discovery import build
 
-_TOOLS = Path(__file__).resolve().parent.parent
-if str(_TOOLS) not in sys.path:
-    sys.path.insert(0, str(_TOOLS))
-
+sys.path.append(str(Path(__file__).resolve().parents[1]))
 import google_accesso  # noqa: E402
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 
 
-def svc(mailbox):
-    c = google_accesso.credenziali(mailbox, SCOPES)
+def svc(sub):
+    c = google_accesso.credenziali(sub, SCOPES)
     return build("gmail", "v1", credentials=c, cache_discovery=False)
 
 

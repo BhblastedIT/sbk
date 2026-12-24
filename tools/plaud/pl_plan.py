@@ -13,8 +13,7 @@ from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _TOOLS_DIR = _REPO_ROOT / "tools"
-_DASH = _REPO_ROOT / "dashboard"
-for _p in (str(_REPO_ROOT), str(_TOOLS_DIR), str(_TOOLS_DIR / "plaud"), str(_DASH)):
+for _p in (str(_REPO_ROOT), str(_TOOLS_DIR), str(_TOOLS_DIR / "plaud")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -63,7 +62,8 @@ def _load_name_index() -> Any:
         from tools.plaud.pl_name_index import load_or_build
 
         return load_or_build()
-    except Exception:  # noqa: BLE001 - il motore accetta name_index=None
+
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -136,7 +136,7 @@ def _load_raw_segments(source_file: str) -> list[dict[str, Any]]:
     ""
 
     try:
-        from app.core.plaud_engine_adapter import _load_raw_segments as _ld
+        from pl_raw import load_raw_segments as _ld
 
         return _ld(source_file)
     except Exception:  # noqa: BLE001

@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 
@@ -6,8 +7,51 @@ struct PaginaSpesa: View {
     let stato: Stato
 
     var body: some View {
-        PaginaScorrevole(stato: stato, titolo: "Spending and API key",
-                         sottotitolo: "Paid steps are chosen one by one, and they use your ANTHROPIC_API_KEY") {
+
+
+
+
+        if ModoSpesa.corrente != .chiave, let pagina = RegistroSezioni.paginaSpesa(ModoSpesa.corrente.rawValue) {
+            pagina(stato)
+        } else {
+            PaginaSpesaChiave(stato: stato)
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+enum ModoSpesa: String {
+    case abbonamenti
+    case chiave
+
+    static var corrente: ModoSpesa {
+        ParoleCornice.frase("edizione", "spesa").flatMap(ModoSpesa.init(rawValue:)) ?? NomeApp.spesaRipiego
+    }
+}
+
+
+
+
+
+
+
+
+struct PaginaSpesaChiave: View {
+    let stato: Stato
+
+    var body: some View {
+        PaginaScorrevole(stato: stato, titolo: L.l("Spesa e chiave API", "Spending and API key"),
+                         sottotitolo: L.l("Gli step a pagamento si scelgono uno per uno, e usano la tua ANTHROPIC_API_KEY",
+                                          "Paid steps are chosen one by one, and they use your ANTHROPIC_API_KEY")) {
             SchedaLottiSospesi(lotti: stato.lotti_in_sospeso ?? [])
             SchedaSpesa(stato: stato)
             SchedaChiavi(chiavi: stato.chiavi ?? [])
@@ -22,18 +66,18 @@ struct SchedaSpesa: View {
     var body: some View {
         let pagati = stato.stadi.filter(\.pagato)
         VStack(alignment: .leading, spacing: 10) {
-            TitoloGruppo(titolo: "Paid steps", conteggio: "\(pagati.count)") {
+            TitoloGruppo(titolo: L.l("Step a pagamento", "Paid steps"), conteggio: "\(pagati.count)") {
                 Button {
                     Task { await store.preparaStima() }
                 } label: {
-                    Label(store.stimaInCorso ? "Counting documents…" : "Recompute", systemImage: Simbolo.aggiorna)
+                    Label(store.stimaInCorso ? L.l("Conto i documenti…", "Counting documents…") : L.l("Ricalcola", "Recompute"), systemImage: Simbolo.aggiorna)
                 }
                 .buttonStyle(.bordered)
                 .disabled(store.stimaInCorso || store.modoIstantanea)
                 Button {
                     store.apriSpesa()
                 } label: {
-                    Label("Complete full run…", systemImage: Simbolo.completa)
+                    Label(L.l("Full run completa…", "Complete full run…"), systemImage: Simbolo.completa)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.purple)
@@ -58,9 +102,9 @@ struct SchedaSpesa: View {
                         Pillola(segnale: .stadio(s))
                             .fixedSize()
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text(st?.dollari.map { "about \(Int($0.rounded())) $" } ?? (st?.errore ?? "to be computed"))
+                            Text(st?.dollari.map { L.l("circa \(Int($0.rounded())) $", "about \(Int($0.rounded())) $") } ?? (st?.errore ?? L.l("da calcolare", "to be computed")))
                                 .font(.headline.monospacedDigit())
-                            Text(st?.documenti.map { "\($0.formatted()) documents" } ?? " ")
+                            Text(st?.documenti.map { L.l("\($0.formatted()) documenti", "\($0.formatted()) documents") } ?? " ")
                                 .font(Testo.secondario).foregroundStyle(.secondary)
                         }
                         .frame(minWidth: 70, idealWidth: 130, maxWidth: 130, alignment: .trailing)
@@ -71,12 +115,12 @@ struct SchedaSpesa: View {
                 Separatore()
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Total, if you choose them all").font(.headline)
+                        Text(L.l("Totale, se li scegli tutti", "Total, if you choose them all")).font(.headline)
                         Text(notaStima).font(Testo.secondario).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
-                    Cifra(testo: store.stima?.totale.map { "about \(Int($0.rounded())) $" } ?? "to be computed", dimensione: 22)
+                    Cifra(testo: store.stima?.totale.map { L.l("circa \(Int($0.rounded())) $", "about \(Int($0.rounded())) $") } ?? L.l("da calcolare", "to be computed"), dimensione: 22)
                 }
                 .padding(16)
                 .background(Color.purple.opacity(0.06))
@@ -91,11 +135,12 @@ struct SchedaSpesa: View {
 
     private var notaStima: String {
         if let e = store.erroreStima { return e }
-        if store.stimaInCorso { return "Counting the documents to read, without spending anything. It may take a few minutes." }
+        if store.stimaInCorso { return L.l("Conto i documenti da leggere, senza spendere niente. Può volerci qualche minuto.", "Counting the documents to read, without spending anything. It may take a few minutes.") }
         guard let s = store.stima else {
-            return "No estimate yet. It's computed by counting the documents, without spending, when the pipeline is idle."
+            return L.l("Nessuna stima ancora. Si calcola contando i documenti, senza spendere, quando la pipeline è ferma.", "No estimate yet. It's computed by counting the documents, without spending, when the pipeline is idle.")
         }
-        return "Estimate \(Quando.frase(s.quando)), \(s.come ?? "with the Anthropic API key"). The real figure may change."
+        let come = s.come ?? L.l("con la chiave API di Anthropic", "with the Anthropic API key")
+        return L.l("Stima \(Quando.frase(s.quando)), \(come). La cifra vera può cambiare.", "Estimate \(Quando.frase(s.quando)), \(come). The real figure may change.")
     }
 }
 
@@ -105,10 +150,10 @@ struct SchedaChiavi: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TitoloGruppo(titolo: "Anthropic API key", conteggio: "")
+            TitoloGruppo(titolo: L.l("Chiave API di Anthropic", "Anthropic API key"), conteggio: "")
             VStack(spacing: 0) {
                 if chiavi.isEmpty {
-                    Text("No information about ANTHROPIC_API_KEY yet.")
+                    Text(L.l("Ancora nessuna notizia della ANTHROPIC_API_KEY.", "No information about ANTHROPIC_API_KEY yet."))
                         .foregroundStyle(.secondary)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -118,7 +163,7 @@ struct SchedaChiavi: View {
                         TesseraIcona(simbolo: "key.fill", colore: c.presente == true ? .blue : Color(nsColor: .systemGray), lato: 32)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.nome).font(.headline)
-                            Text(c.origine.map { "Set in \($0)" } ?? "Not set in .env nor in the environment")
+                            Text(c.origine.map { L.l("Impostata in \($0)", "Set in \($0)") } ?? L.l("Non impostata né in .env né nell'ambiente", "Not set in .env nor in the environment"))
                                 .font(Testo.secondario).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: Spazio.fratelli)
@@ -130,7 +175,8 @@ struct SchedaChiavi: View {
                 }
                 Separatore()
 
-                Label("Every paid step uses this one key. Put it in .env (or in the environment) to turn the paid steps on, remove it to turn them off. Here you only see whether it is set, never its value.",
+                Label(L.l("Ogni step a pagamento usa questa sola chiave. Mettila in .env (o nell'ambiente) per accendere gli step a pagamento, toglila per spegnerli. Qui vedi solo se è impostata, mai il suo valore.",
+                          "Every paid step uses this one key. Put it in .env (or in the environment) to turn the paid steps on, remove it to turn them off. Here you only see whether it is set, never its value."),
                       systemImage: "key.fill")
                     .font(Testo.secondario)
                     .foregroundStyle(.secondary)
@@ -144,8 +190,8 @@ struct SchedaChiavi: View {
 
     private func segnale(_ c: Chiave) -> Segnale {
         if c.presente == true {
-            return Segnale(salute: .ok, simbolo: "checkmark.circle.fill", parola: "set")
+            return Segnale(salute: .ok, simbolo: "checkmark.circle.fill", parola: L.l("impostata", "set"))
         }
-        return Segnale(salute: .errore, parola: "missing")
+        return Segnale(salute: .errore, parola: L.l("manca", "missing"))
     }
 }

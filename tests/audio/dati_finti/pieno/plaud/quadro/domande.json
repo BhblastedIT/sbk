@@ -1,0 +1,76 @@
+{
+ "versione": 1,
+ "generato": "2026-11-29T14:02:00+01:00",
+ "da": {
+  "proposte": "2026-11-29T14:01:00+01:00",
+  "quadro": "2026-11-29T14:01:45+01:00",
+  "conferme": 1,
+  "letture": 1
+ },
+ "a_vista": 1,
+ "mese_in_cima": "2026-11",
+ "totali": {
+  "domande": 1,
+  "minuti": 5.0,
+  "per_genere": {
+   "altra_persona": {
+    "domande": 1,
+    "minuti": 5.0
+   },
+   "lettore": {
+    "domande": 0,
+    "minuti": 0.0
+   },
+   "main": {
+    "domande": 0,
+    "minuti": 0.0
+   },
+   "rumore": {
+    "domande": 0,
+    "minuti": 0.0
+   },
+   "sei_tu": {
+    "domande": 0,
+    "minuti": 0.0
+   }
+  }
+ },
+ "fuori": {
+  "voce sotto il mezzo minuto": 0
+ },
+ "domande": [
+  {
+   "id": "d-p1-speaker3",
+   "tipo": "voce",
+   "genere": "altra_persona",
+   "file_id": "a1000000000000000000000000000001",
+   "slot": "Speaker 3",
+   "domanda": "Chi è questa voce?",
+   "nome_proposto": "",
+   "scelte": [
+    "Persona Uno",
+    "Un'altra persona",
+    "Non so"
+   ],
+   "prova": "",
+   "titolo": "11-20 Riunione di avanzamento",
+   "quando": "2026-11-20T10:00",
+   "scena": "Una riunione online del mattino.",
+   "link": "https://web.plaud.ai/file/a1000000000000000000000000000001",
+   "minuti": 5.0,
+   "minuti_al_massimo": false,
+   "voci_aperte": [
+    "Speaker 3"
+   ],
+   "da": [
+    "modello"
+   ],
+   "lettore": null,
+   "fiducia": 0.4,
+   "a_vista": true,
+   "minuto": "12:30",
+   "frase": "Aggiungo grafici comparativi.",
+   "frase_di": "Speaker 3"
+  }
+ ]
+}

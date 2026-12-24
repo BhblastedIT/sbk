@@ -23,6 +23,8 @@ _REPO_DIR = _TOOLS_DIR.parent
 if str(_REPO_DIR) not in sys.path:
     sys.path.insert(0, str(_REPO_DIR))
 
+import dati_propri  # noqa: E402
+
 from tools.plaud.pl_calendar import (
     attendee_persons,
     events_overlapping,
@@ -41,6 +43,8 @@ INDEX_PATH = _DATA / "plaud" / "raw" / "_file_index.json"
 EMAILS_GLOB = _DATA / "emails"
 SLACK_INTERACTIONS = _DATA / "slack" / "processed" / "interactions-slack.parquet"
 
+_PEZZI_OWNER = dati_propri.carica("sb_plaud", "OWNER", "").split() or ["\x00"]
+
 
 MEETING_RE = re.compile(
     r"\b(call|meeting|riunion\w*|appuntament\w*|ci\s+(sentiamo|vediamo)|invit\w*|"
@@ -51,6 +55,11 @@ MEETING_RE = re.compile(
 EMAIL_WINDOW_BEFORE_H = 36
 EMAIL_WINDOW_AFTER_H = 2
 SLACK_WINDOW_H = 3
+
+
+
+
+_BACKUP_CALENDARI = ""
 
 
 class _Ctx:
@@ -76,11 +85,13 @@ class _Ctx:
 
 
             cur = load_events()
-            bak_glob = str(_DATA / "calendars.bak-example" / "*" / "events.parquet")
-            try:
-                bak = load_events(bak_glob)
-            except Exception:
-                bak = []
+            bak = []
+            if _BACKUP_CALENDARI:
+                bak_glob = str(_DATA / _BACKUP_CALENDARI / "*" / "events.parquet")
+                try:
+                    bak = load_events(bak_glob)
+                except Exception:
+                    bak = []
             seen = set()
             merged = []
             for ev in cur + bak:
@@ -140,22 +151,11 @@ _CTX = _Ctx()
 
 
 try:
-    from sbk_config import OWN_EMAILS, is_own_name, is_owner_speaker
+    from sbk_config import OWN_EMAILS
 
     _OWN = {e.lower() for e in OWN_EMAILS}
 except Exception:
     _OWN = set()
-
-    def is_own_name(name: str) -> bool:  # type: ignore[misc]
-        return False
-
-    def is_owner_speaker(label: str) -> bool:  # type: ignore[misc]
-        return False
-
-
-def _is_owner_user(u: str) -> bool:
-    """A Slack/WhatsApp sender that is you (sbk.config.json owner / own_names / own_emails)."""
-    return bool(u) and (u.lower().strip() in _OWN or is_own_name(u) or is_owner_speaker(u))
 
 
 def _resolve_email(addr: str) -> dict | None:
@@ -167,7 +167,7 @@ def _resolve_email(addr: str) -> dict | None:
     if not addr:
         return None
     addr_l = addr.lower().strip()
-    if addr_l in _OWN:
+    if addr_l in _OWN or addr_l.startswith(_PEZZI_OWNER[0]) or _PEZZI_OWNER[-1] in addr_l:
         return None
     hit = _CTX.email_index.get(addr_l)
     if hit and hit.get("name"):
@@ -233,9 +233,9 @@ def _slack_around(rec_start: datetime) -> list[dict]:
     for row in win.itertuples():
         other = None
         fu, tu = str(row.from_user or ""), str(row.to_user or "")
-        if _is_owner_user(fu):
+        if "owner" in fu.lower() or _PEZZI_OWNER[-1] in fu.lower():
             other = tu
-        elif _is_owner_user(tu):
+        elif "owner" in tu.lower() or _PEZZI_OWNER[-1] in tu.lower():
             other = fu
         if other and other.strip():
             key = (other.strip(), str(row.channel or ""))
@@ -274,7 +274,7 @@ def correlate(file_id: str) -> dict:
         p
         for p in pool
         if not re.match(r"^person_[0-9a-f]+$", p.get("name", ""))
-        and not is_own_name(p.get("name", ""))
+        and _PEZZI_OWNER[-1] not in p.get("name", "").lower()
     ]
     for p in pool:
         ali = _alias_canonical(p.get("name", ""))

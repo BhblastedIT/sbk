@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 from calendar import monthrange
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -110,6 +111,18 @@ def _load_contacts_names() -> tuple[list[str], dict[str, str]]:
     except Exception as e:
         log.warning(f"Failed to load contacts: {e}")
         return [], {}
+
+
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[2] / "tools")
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
+
+
+ACRONYMS.update(dati_propri.carica("query_preprocessor", "ALIAS_TERZI", {}))
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
 
 
 @dataclass
@@ -694,25 +707,31 @@ class QueryPipeline:
 
 
 
-_QUERY_UNDERSTANDING_PROMPT = """You are the query preprocessor for SBK, the user's personal information system.
+_QUERY_UNDERSTANDING_PROMPT = (
+    """You are the query preprocessor for SBK, the personal information system of """
+    + _NOME_PROPRIETARIO
+    + """ ("""
+    + dati_propri.carica("rq_type_detection", "RUOLO_PROPRIETARIO", "")
+    + """).
 
 The user wrote a query that may contain:
-- Typos (e.g. "Compnay X" = "Company X", "fundrazing" = "fundraising")
+- Typos (e.g. "fundrazing" = "fundraising")
 - Abbreviations (e.g. "CRM" = "Attio", "M&A" = mergers and acquisitions)
-- Partial names (e.g. a first name alone for "First Last")
+- Partial names (e.g. "Persona" = "Persona Uno")
 - Relative dates in Italian (e.g. "ieri", "la settimana scorsa")
-- Italian/English mix
+- A mix of Italian and English
 
-Generate 2-3 optimized search variants. For each variant:
+Generate 2-3 optimised search variants. For each variant:
 1. Fix typos
 2. Expand abbreviations and partial names
-3. Keep both the Italian and English version of the key terms
+3. Keep both the Italian and the English version of the key terms
 
 Original query: {query}
 Today's date: {today}
 
-Respond ONLY with JSON:
-{{"search_variants": ["variant1", "variant2"]}}"""
+Answer ONLY with JSON:
+{{"search_variants": ["variante1", "variante2"]}}"""
+)
 
 
 def _llm_reformulate(query: str) -> list[str]:

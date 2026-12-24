@@ -46,6 +46,10 @@ QUOTA_MASSIMA = 0.20
 MINIMO_PER_CONTARE = 500
 
 
+
+_CASO_VERO = ""
+
+
 class TroppoDiMassa(RuntimeError):
     ""
 
@@ -92,5 +96,6 @@ def verifica_quota(
         "  Above this quota it is more likely that the pipeline is broken than that the "
         "world changed: an empty source, a join that does not match, an inverted filter.\n"
         "  Look FIRST at what changed upstream. If the decision is intended, pass "
-        "forza=True with the written reason."
+        "forza=True with the written reason.\n"
+        f"{_CASO_VERO}"
     )

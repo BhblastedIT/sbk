@@ -4,12 +4,12 @@
   nothing by default, with one line that says how to turn the model summary on and how much it would send.
   The model is asked only with --synthesize or "brief": {"synthesis": true} in sbk.config.json, and only with
   ANTHROPIC_API_KEY; without the key it prints the stories and exits 0. The older xs-l3-digest.py follows the
-  same rule. The dashboard's digest refresh never adds --synthesize; the monitor adds it only after its consent.
+  same rule. The dashboard's digest refresh never adds --synthesize; the monitor no longer runs the digest.
 - `sbk lookup --json` prints what the text output shows, also for a person without e-mail.
 - The dashboard run-grid allow-list fails closed: an empty grid runs nothing.
 - wa-l1-transcribe-audio.py has no default folder under ~/Downloads.
 - li-l0-scraper.js keeps no placeholder URN.
-- Demo phone numbers in docs, config example and tests come from fiction ranges only.
+- Demo phone numbers in docs, config example and SBK's own tests come from fiction ranges only.
 - xs-l3-birthday-calendar.py takes --apply (--applica stays as a hidden alias) and the runner uses --apply.
 - onomastici-it.json describes itself in English.
 
@@ -19,6 +19,7 @@ replaced by a recorder, outbound network is refused. Demo data only.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import os
@@ -267,7 +268,7 @@ print("RESULT " + json.dumps({{"rc": 0, "calls": results}}))
     assert "Nothing was sent to a model" in proc.stdout
 
 
-def test_dashboard_refresh_never_asks_for_the_model_and_the_monitor_only_after_consent():
+def test_dashboard_refresh_never_asks_for_the_model_and_the_monitor_never_runs_the_digest():
     sys.path.insert(0, str(ROOT / "dashboard"))
     try:
         from app.api import pipeline as api
@@ -291,10 +292,10 @@ def test_dashboard_refresh_never_asks_for_the_model_and_the_monitor_only_after_c
     assert runner.runs[0]["script_path"] == "cross-source/xs-l3-digest-v2.py"
     assert "--synthesize" not in runner.runs[0]["extra_args"]
 
+    # the monitor no longer runs the morning digest at all, so it can never ask the model for it
     src = (TOOLS / "monitoring" / "sbk-monitor.py").read_text(encoding="utf-8")
-    body = src[src.index("def run_digest_cycle") :]
-    body = body[: body.index("\ndef ", 10)]
-    assert body.index('model_gate("morning digest")') < body.index('"--synthesize"')
+    assert "def run_digest_cycle" not in src
+    assert "xs-l3-digest" not in src and '"--synthesize"' not in src
 
 
 # ── sbk lookup --json (D36) ──────────────────────────────────────────────────────────────────────────────────
@@ -473,8 +474,12 @@ def test_transcribe_audio_has_no_default_folder_under_downloads(tmp_path):
 
 
 def test_linkedin_scraper_has_no_placeholder_urn():
+    # MY_URN stays as in the source, read from your own data with an empty default: no URN written in the code
     src = (TOOLS / "linkedin" / "li-l0-scraper.js").read_text(encoding="utf-8")
-    assert "MY_URN" not in src and "PLACEHOLDER" not in src.upper().replace("PLACEHOLDERS", "")
+    assert "PLACEHOLDER" not in src.upper().replace("PLACEHOLDERS", "")
+    urn = [line.strip() for line in src.splitlines() if "MY_URN" in line]
+    assert urn == ["const MY_URN = dati_propri.carica('li-l0-scraper', 'MY_URN', '');"], urn
+    assert not re.search(r"ACoAA[A-Za-z0-9_-]{6,}", src)
 
 
 # ── demo phone numbers (D36) ─────────────────────────────────────────────────────────────────────────────────
@@ -501,9 +506,23 @@ def _fiction(number: str) -> bool:
     )
 
 
+def _sbk_own_tests() -> list[Path]:
+    """SBK's own test files. The tests that come from the source edition arrive through the product's transfer, which
+    empties every docstring, and are not edited in SBK; SBK's own tests carry a module docstring."""
+    own = []
+    for f in sorted((ROOT / "tests").glob("*.py")):
+        try:
+            doc = ast.get_docstring(ast.parse(f.read_text(encoding="utf-8")))
+        except SyntaxError:
+            doc = "unreadable: scanned"
+        if (doc or "").strip():
+            own.append(f)
+    return own
+
+
 def test_demo_phone_numbers_come_from_fiction_ranges():
     files = [ROOT / "sbk.config.example.json", ROOT / ".env.example", ROOT / "README.md"]
-    files += list((ROOT / "docs").rglob("*.md")) + list((ROOT / "tests").glob("*.py"))
+    files += list((ROOT / "docs").rglob("*.md")) + _sbk_own_tests()
     files += list(TOOLS.glob("*/README.md"))
     bad = []
     for f in files:

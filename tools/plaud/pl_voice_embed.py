@@ -230,7 +230,8 @@ def is_pyannote_available() -> bool:
     ""
     try:
         import pyannote.audio  # noqa: F401
-    except Exception:  # pragma: no cover - depends on the environment
+
+    except Exception:  # pragma: no cover
         return False
     return True
 
@@ -258,10 +259,13 @@ def build_default_diarizer(
             "diarize_file(path, diarizer=...). No silent fallback."
         )
 
-    try:  # pragma: no cover - needs weights/network, not in tests
+
+    try:  # pragma: no cover
         from pyannote.audio import Pipeline
 
-        pipeline = Pipeline.from_pretrained(model, use_auth_token=hf_token)
+
+
+        pipeline = Pipeline.from_pretrained(model, token=hf_token)
         chosen = device or _best_device()
         if chosen and chosen != "cpu":
             import torch
@@ -276,14 +280,16 @@ def build_default_diarizer(
             "with access to the gated model and downloadable weights is required."
         ) from exc
 
-    def _run(path: str) -> Iterable[Any]:  # pragma: no cover - needs real audio
+
+    def _run(path: str) -> Iterable[Any]:  # pragma: no cover
         annotation = pipeline(path)
         return list(_iter_pyannote_annotation(annotation))
 
     return _run
 
 
-def _best_device() -> str:  # pragma: no cover - depends on the hardware
+
+def _best_device() -> str:  # pragma: no cover
     try:
         import torch
     except Exception:

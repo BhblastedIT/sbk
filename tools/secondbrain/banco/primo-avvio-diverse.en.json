@@ -1,0 +1,671 @@
+{
+  "stato": {
+    "ok": true,
+    "completo": true,
+    "scrive": true,
+    "domande": [
+      {
+        "id": "nome_intero",
+        "testo": "Your full name, as you usually write it",
+        "forma": "testo",
+        "obbligatoria": true,
+        "predefinito": null,
+        "chiavi": 7,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "battesimo",
+        "testo": "Your first name",
+        "forma": "testo",
+        "obbligatoria": false,
+        "predefinito": "the first word of your full name",
+        "chiavi": 19,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "nome_breve",
+        "testo": "What the app should call you in its messages",
+        "forma": "testo",
+        "obbligatoria": false,
+        "predefinito": "your first name",
+        "chiavi": 1,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "soprannome",
+        "testo": "The nickname people call you, if you have one",
+        "forma": "testo",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 1,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "alias",
+        "testo": "Other ways your name shows up in chats and recordings, separated by commas",
+        "forma": "elenco",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 14,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "caselle",
+        "testo": "Your email addresses, each with a short label (like work) and its address",
+        "forma": "caselle",
+        "obbligatoria": true,
+        "predefinito": null,
+        "chiavi": 8,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "principale",
+        "testo": "Which of these addresses is your main one (its label)",
+        "forma": "voce-di-caselle",
+        "obbligatoria": false,
+        "predefinito": "the first address",
+        "chiavi": 1,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "altre_caselle",
+        "testo": "Other addresses of yours the app should recognize as yours without using them, separated by commas",
+        "forma": "elenco-caselle",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 1,
+        "stato": "vuota",
+        "mancano": 0
+      },
+      {
+        "id": "domini",
+        "testo": "Your companies' domains, like example.com, separated by commas",
+        "forma": "elenco-domini",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 2,
+        "stato": "fatta",
+        "mancano": 0
+      }
+    ]
+  },
+  "piano": {
+    "ok": true,
+    "scritto": true,
+    "file": [
+      {
+        "file": "at-util-transcripts.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "OWNER_NAMES"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "gd-l1-enrich.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "MY_EMAILS"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "meeting_engagement.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "pl-l1-enrich.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "OWNER_EMAILS"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "pl_calendar.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "_EXCLUDE_EXACT"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "pl_context_emit.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "OWNER_NAMES"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "pl_quadro.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "OWNER"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "r1_fonti.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "NOMI_OWNER"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "r2_testo.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "OWNER_ETICHETTE"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "rq-02-scoring.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "rq-05-backfill-events.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "rq_content_quality.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO",
+          "SOPRANNOME"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "rq_kl_quality.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "rq_name_matching.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "OWNER_NAMES"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "rq_third_party.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "OWNER_EMAILS"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "sb_comandi_progetti.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "NOMI_DELLA_PERSONA"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "sb_plaud.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "NOME_OWNER",
+          "OWNER",
+          "SOPRANNOMI"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "sb_posta.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "DOMINI_TEAM"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "sbk_config.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "INTERNAL_DOMAINS"
+        ],
+        "diverse": [
+          "OWN_NAMES_NORMALIZED"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "titolare.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_BREVE",
+          "CASELLE",
+          "PRINCIPALE"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "tq-l1-enrich.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [
+          "OWNER_NAMES"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "vm-l1-enrich.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [
+          "OWNER_ALIASES"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "vm-util-transcribe-audio.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "wa-check-ego-invariant.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "wa-l0-import-history.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "OWNER_NAMES"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "wa-l0l3-full.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "OWNER_NAMES"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "wa-l1-enrich.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [
+          "OWNER_NAMES"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-context-enricher.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l2-analyze-speech.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l2-network-profiles.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l2-riunioni-incontri.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "NOME_INTERO_TITOLARE"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l3-deep-extract.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l3-draft.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO",
+          "DA_TITOLARE"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l3-extract-relationships.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO",
+          "ALIAS_DEL_TITOLARE"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l3-person-timeline.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l3-router.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "NOME_INTERO_TITOLARE"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l3-shadow-extract.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "OWN_NAMES"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-l3-tasks.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [
+          "NOME_DI_BATTESIMO"
+        ],
+        "diverse": [],
+        "sostituite": [],
+        "da_scrivere": false
+      },
+      {
+        "file": "xs-temporal-analysis.json",
+        "esiste": true,
+        "nuove": [],
+        "uguali": [],
+        "diverse": [
+          "DEL_TITOLARE"
+        ],
+        "sostituite": [],
+        "da_scrivere": false
+      }
+    ],
+    "da_scrivere": 0,
+    "diverse": 20,
+    "file_scritti": 0,
+    "completo": true,
+    "domande": [
+      {
+        "id": "nome_intero",
+        "testo": "Your full name, as you usually write it",
+        "forma": "testo",
+        "obbligatoria": true,
+        "predefinito": null,
+        "chiavi": 7,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "battesimo",
+        "testo": "Your first name",
+        "forma": "testo",
+        "obbligatoria": false,
+        "predefinito": "the first word of your full name",
+        "chiavi": 19,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "nome_breve",
+        "testo": "What the app should call you in its messages",
+        "forma": "testo",
+        "obbligatoria": false,
+        "predefinito": "your first name",
+        "chiavi": 1,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "soprannome",
+        "testo": "The nickname people call you, if you have one",
+        "forma": "testo",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 1,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "alias",
+        "testo": "Other ways your name shows up in chats and recordings, separated by commas",
+        "forma": "elenco",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 14,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "caselle",
+        "testo": "Your email addresses, each with a short label (like work) and its address",
+        "forma": "caselle",
+        "obbligatoria": true,
+        "predefinito": null,
+        "chiavi": 8,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "principale",
+        "testo": "Which of these addresses is your main one (its label)",
+        "forma": "voce-di-caselle",
+        "obbligatoria": false,
+        "predefinito": "the first address",
+        "chiavi": 1,
+        "stato": "fatta",
+        "mancano": 0
+      },
+      {
+        "id": "altre_caselle",
+        "testo": "Other addresses of yours the app should recognize as yours without using them, separated by commas",
+        "forma": "elenco-caselle",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 1,
+        "stato": "vuota",
+        "mancano": 0
+      },
+      {
+        "id": "domini",
+        "testo": "Your companies' domains, like example.com, separated by commas",
+        "forma": "elenco-domini",
+        "obbligatoria": false,
+        "predefinito": null,
+        "chiavi": 2,
+        "stato": "fatta",
+        "mancano": 0
+      }
+    ]
+  },
+  "errori": null,
+  "testi": {
+    "nome_intero": "Alex Altro",
+    "soprannome": "Lex",
+    "principale": "lavoro"
+  },
+  "righe": {
+    "alias": [
+      "Alessandro Demo"
+    ],
+    "domini": [
+      "example.com"
+    ]
+  },
+  "caselle": {
+    "caselle": [
+      [
+        "lavoro",
+        "alex@example.com"
+      ],
+      [
+        "casa",
+        "alex.demo@example.org"
+      ]
+    ]
+  }
+}

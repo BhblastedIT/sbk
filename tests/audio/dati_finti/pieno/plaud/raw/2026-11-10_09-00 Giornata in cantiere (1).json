@@ -1,0 +1,17 @@
+[
+ {
+  "content": "Iniziamo con il sopralluogo del cantiere.",
+  "speaker": "Speaker 1",
+  "start_time": 5000
+ },
+ {
+  "content": "Le fondamenta sono pronte, mancano le tubature.",
+  "speaker": "Speaker 2",
+  "start_time": 65000
+ },
+ {
+  "content": "Domani arrivano i serramenti nuovi.",
+  "speaker": "Speaker 1",
+  "start_time": 125000
+ }
+]

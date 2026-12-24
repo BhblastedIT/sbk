@@ -126,7 +126,11 @@ def test_a_merge_mark_survives_a_read_and_a_write():
         "source_entity_id": "person_number",
     }
     assert fact_to_dict(dict_to_fact(d))["source_entity_id"] == "person_number"
-    assert "source_entity_id" not in fact_to_dict(dict_to_fact({**d, "source_entity_id": None}))
+    # unknown fields travel in `altri` and come back as they were, an empty mark too: for whoever reads the mark
+    # (knowledge_schema._campo on the dict) an empty mark and a missing one are the same, no mark
+    assert (
+        fact_to_dict(dict_to_fact({**d, "source_entity_id": None})).get("source_entity_id") is None
+    )
 
 
 # --------------------------------------------------------------------------- end to end, real files

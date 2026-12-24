@@ -192,7 +192,7 @@ def main() -> int:
     try:
         ik = api._cred("integration-key", "DOCUSIGN_INTEGRATION_KEY")
         uid = api._cred("user-id", "DOCUSIGN_USER_ID")
-        voluto = os.environ.get("DOCUSIGN_ACCOUNT_ID") or api.get_secret(api.SERVICE, "account-id")
+        voluto = api.account_voluto()
         token = api.access_token(ik, uid)
         account_id, base_uri = api.account_di(api.userinfo(token), voluto)
     except RuntimeError as err:

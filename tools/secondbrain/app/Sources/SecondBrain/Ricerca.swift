@@ -26,24 +26,31 @@ enum ElencoComandi {
 
     static func tutti(_ store: Store) -> [Comando] {
         guard let stato = store.stato else { return [] }
-        let occupato = store.occupato ? (store.daCache ? "Checking what's running, one moment." : stato.azioni.perche) : nil
+        let occupato = store.occupato ? (store.daCache ? L.l("Controllo cosa gira, un momento.", "Checking what's running, one moment.") : stato.azioni.perche) : nil
         var out: [Comando] = []
         if let r = store.runVivo {
-            out.append(Comando(id: "ferma", nome: "Stop the run", frase: "Closes the current step, with the consequences explained before confirming.",
-                               simbolo: Simbolo.ferma, tinta: .red, fermo: nil, lancia: false, pulsante: "Stop…") { store.foglio = .ferma(r) })
+            out.append(Comando(id: "ferma", nome: L.l("Ferma il run", "Stop the run"), frase: L.l("Chiude il passo in corso, con le conseguenze spiegate prima di confermare.", "Closes the current step, with the consequences explained before confirming."),
+                               simbolo: Simbolo.ferma, tinta: .red, fermo: nil, lancia: false, pulsante: L.l("Ferma…", "Stop…")) { store.foglio = .ferma(r) })
         }
         if let r = store.runVivo, let c = store.comandiRun ?? r.comandi {
             if c.continua.possibile {
-                out.append(Comando(id: "continua", nome: "Resume the run", frase: "The run restarts from the step where it was waiting.",
-                                   simbolo: "play.fill", tinta: .green, fermo: nil, lancia: false, pulsante: "Resume") {
+                out.append(Comando(id: "continua", nome: L.l("Continua il run", "Resume the run"), frase: L.l("Il run riparte dal passo dove aspettava.", "The run restarts from the step where it was waiting."),
+                                   simbolo: "play.fill", tinta: .green, fermo: nil, lancia: false, pulsante: L.l("Continua", "Resume")) {
+                    Task { await store.continua(r) }
+                })
+            } else if let togli = c.togli_pausa, togli.possibile {
+
+
+                out.append(Comando(id: "togli-pausa", nome: togli.etichetta, frase: togli.aiuto ?? "",
+                                   simbolo: "play.fill", tinta: .orange, fermo: nil, lancia: false, pulsante: togli.etichetta) {
                     Task { await store.continua(r) }
                 })
             } else if c.fase != "altro" {
-                out.append(Comando(id: "pausa", nome: "Pause the run",
-                                   frase: c.pausa.frase ?? "The current step finishes, then the run waits.",
+                out.append(Comando(id: "pausa", nome: L.l("Metti in pausa il run", "Pause the run"),
+                                   frase: c.pausa.frase ?? L.l("Il passo in corso finisce, poi il run aspetta.", "The current step finishes, then the run waits."),
                                    simbolo: "pause.fill", tinta: .orange,
                                    fermo: c.pausa.possibile ? nil : (c.pausa.perche ?? ""), lancia: false,
-                                   pulsante: "Pause") {
+                                   pulsante: L.l("Metti in pausa", "Pause")) {
                     Task { await store.pausa(r) }
                 })
             }
@@ -51,18 +58,18 @@ enum ElencoComandi {
         if let rp = stato.ripresa {
             out.append(Comando(id: "riprendi", nome: rp.azione.etichetta, frase: rp.frase,
                                simbolo: "arrow.clockwise", tinta: rp.spende ? .purple : .blue,
-                               fermo: store.fermo(rp.azione), lancia: true, pulsante: "Resume…") { store.foglio = .riprendi(rp) })
+                               fermo: store.fermo(rp.azione), lancia: true, pulsante: L.l("Riprendi…", "Resume…")) { store.foglio = .riprendi(rp) })
         }
         for s in store.scarichiVivi {
-            out.append(Comando(id: "ferma-\(s.run_id)", nome: "Stop \(s.nome ?? "the download")",
-                               frase: "Closes the download of this source. The files already downloaded stay, the rest resumes at the next download.",
+            out.append(Comando(id: "ferma-\(s.run_id)", nome: L.l("Ferma \(s.nome ?? "lo scarico")", "Stop \(s.nome ?? "the download")"),
+                               frase: L.l("Chiude lo scarico di questa fonte. I file già scaricati restano, il resto si riprende al prossimo scarico.", "Closes the download of this source. The files already downloaded stay, the rest resumes at the next download."),
                                simbolo: Simbolo.ferma, tinta: .red,
-                               fermo: store.fermoRichiesto.contains(s.run_id) ? "Stopping." : nil, lancia: false,
-                               pulsante: "Stop") {
+                               fermo: store.fermoRichiesto.contains(s.run_id) ? L.l("Si sta fermando.", "Stopping.") : nil, lancia: false,
+                               pulsante: L.l("Ferma", "Stop")) {
                 Task { await store.fermaScarico(s) }
             })
         }
-        for voce in stato.azioni.menu {
+        for voce in stato.azioni.vociVisibili {
             let simbolo = voce.spesa ? Simbolo.completa : (voce.tipo == "l0" ? "arrow.down.circle.fill" : Simbolo.fullRun)
             out.append(Comando(id: "run-\(voce.id)", nome: voce.spesa ? "\(voce.nome)…" : voce.nome,
                                frase: "\(voce.frase) \(voce.step.prima()).", simbolo: simbolo,
@@ -70,60 +77,62 @@ enum ElencoComandi {
                                fermo: occupato, lancia: true) { store.apri(voce) })
         }
         if store.aggiornamentoDisponibile {
-            out.append(Comando(id: "aggiorna", nome: "Update SBK", frase: "Installs the new version and reopens the app. Running runs continue.",
-                               simbolo: "arrow.down.app.fill", tinta: .green, fermo: store.aggiornando ? "Already updating." : nil,
-                               lancia: false, pulsante: "Update and reopen") { Task { await store.aggiornaApp() } })
+
+            let app = NomeApp.sigla(store.stato?.parole_app)
+            out.append(Comando(id: "aggiorna", nome: L.l("Aggiorna \(app)", "Update \(app)"), frase: L.l("Installa la versione nuova e riapre l'app. I run in corso continuano.", "Installs the new version and reopens the app. Running runs continue."),
+                               simbolo: "arrow.down.app.fill", tinta: .green, fermo: store.aggiornando ? L.l("Sta già aggiornando.", "Already updating.") : nil,
+                               lancia: false, pulsante: L.l("Aggiorna e riapri", "Update and reopen")) { Task { await store.aggiornaApp() } })
         }
-        out.append(Comando(id: "stima", nome: "Recalculate the cost estimate", frase: "Counts the documents to read for the three paid steps, without spending anything.",
-                           simbolo: "creditcard.fill", tinta: .purple,
-                           fermo: store.stimaInCorso ? "Already calculating it." : (stato.da_fuori.attivo || store.runVivo != nil ? "The pipeline is running, the estimate waits for it to finish." : nil),
-                           lancia: false, pulsante: "Recalculate") { Task { await store.preparaStima() } })
-        let blocchi = Azione(tipo: "pulisci_lock", arg: "", etichetta: "Remove the leftover locks")
-        out.append(Comando(id: "pulisci-lock", nome: "Remove the leftover locks",
-                           frase: "Removes the locks left by steps that closed badly. Those of a live run are not touched.",
-                           simbolo: "lock.open.fill", tinta: .orange, fermo: store.fermo(blocchi), lancia: false, pulsante: "Remove") {
+        out.append(Comando(id: "stima", nome: L.l("Conta di nuovo i documenti degli stadi coi modelli", "Count again the documents of the model steps"), frase: L.l("Conta i documenti da leggere per gli stadi coi modelli, senza chiamare il modello.", "Counts the documents to read for the model steps, without calling the model."),
+                           simbolo: Simbolo.aPagamento, tinta: .purple,
+                           fermo: store.stimaInCorso ? L.l("Sta già contando.", "Already counting.") : (stato.da_fuori.attivo || store.runVivo != nil ? L.l("Gira la pipeline, il conto aspetta che finisca.", "The pipeline is running, the count waits for it to finish.") : nil),
+                           lancia: false, pulsante: L.l("Conta", "Count")) { Task { await store.preparaStima() } })
+        let blocchi = Azione(tipo: "pulisci_lock", arg: "", etichetta: L.l("Togli i blocchi rimasti", "Remove the leftover locks"))
+        out.append(Comando(id: "pulisci-lock", nome: L.l("Togli i blocchi rimasti", "Remove the leftover locks"),
+                           frase: L.l("Toglie i blocchi lasciati da step che si sono chiusi male. Quelli di un run vivo non si toccano.", "Removes the locks left by steps that closed badly. Those of a live run are not touched."),
+                           simbolo: "lock.open.fill", tinta: .orange, fermo: store.fermo(blocchi), lancia: false, pulsante: L.l("Togli", "Remove")) {
             store.esegui(blocchi)
         })
-        out.append(Comando(id: "rileggi", nome: "Re-read the state now", frase: "Asks the engine for the state of sources, steps and runs without waiting for the 20-second cycle.",
-                           simbolo: Simbolo.aggiorna, tinta: .gray, fermo: store.leggendo ? "Already reading." : nil, lancia: false,
-                           pulsante: "Re-read") {
+        out.append(Comando(id: "rileggi", nome: L.l("Rileggi lo stato adesso", "Re-read the state now"), frase: L.l("Chiede al motore lo stato di fonti, step e run senza aspettare il giro dei 20 secondi.", "Asks the engine for the state of sources, steps and runs without waiting for the 20-second cycle."),
+                           simbolo: Simbolo.aggiorna, tinta: .gray, fermo: store.leggendo ? L.l("Sta già leggendo.", "Already reading.") : nil, lancia: false,
+                           pulsante: L.l("Rileggi", "Re-read")) {
             Task { await store.aggiorna(fresco: true) }
         })
         for f in stato.fonti {
             guard let a = f.azione else { continue }
             if a.tipo == "l0" || a.tipo == "da_sola" {
-                let anche = a.tipo == "da_sola" ? " It can also run while a full run is going." : ""
-                out.append(Comando(id: "scarica-\(f.id)", nome: "Download \(f.nome)", frase: "Only this source, without re-reading.\(anche) \(f.descrizione).",
+                let anche = a.tipo == "da_sola" ? L.l(" Si può anche mentre gira un full run.", " It can also run while a full run is going.") : ""
+                out.append(Comando(id: "scarica-\(f.id)", nome: L.l("Scarica \(f.nome)", "Download \(f.nome)"), frase: L.l("Solo questa fonte, senza rileggere.\(anche) \(f.descrizione).", "Only this source, without re-reading.\(anche) \(f.descrizione)."),
                                    simbolo: IconaFonte.simbolo(f), tinta: IconaFonte.colore(f), fermo: store.fermo(a), lancia: true,
-                                   pulsante: a.lungo == true ? "Download…" : "Download") {
+                                   pulsante: a.lungo == true ? L.l("Scarica…", "Download…") : L.l("Scarica", "Download")) {
                     store.esegui(a, oggetto: Oggetto(tipo: "fonte", id: f.id))
                 })
             } else if a.tipo == "come_si_fa" {
-                out.append(Comando(id: "come-\(f.id)", nome: "How to bring in \(f.nome)", frase: f.come_si_aggiorna,
-                                   simbolo: "hand.point.up.left.fill", tinta: .teal, fermo: nil, lancia: false, pulsante: "See") {
+                out.append(Comando(id: "come-\(f.id)", nome: L.l("Come si porta \(f.nome)", "How to bring in \(f.nome)"), frase: f.come_si_aggiorna,
+                                   simbolo: "hand.point.up.left.fill", tinta: .teal, fermo: nil, lancia: false, pulsante: L.l("Vedi", "See")) {
                     store.esegui(a, oggetto: Oggetto(tipo: "fonte", id: f.id))
                 })
             }
         }
         for s in stato.stadi where s.da_solo.possibile && s.id != "l0_download" {
             if let a = s.da_solo.azione {
-                out.append(Comando(id: "stadio-\(s.id)", nome: "Redo only \(s.nome)",
+                out.append(Comando(id: "stadio-\(s.id)", nome: L.l("Rifai solo \(s.nome)", "Redo only \(s.nome)"),
                                    frase: s.da_solo.frase ?? s.frase,
                                    simbolo: s.pagato ? Simbolo.completa : "arrow.clockwise.circle",
-                                   tinta: s.pagato ? .purple : .blue, fermo: store.fermo(a), lancia: true, pulsante: "Redo…") {
+                                   tinta: s.pagato ? .purple : .blue, fermo: store.fermo(a), lancia: true, pulsante: L.l("Rifai…", "Redo…")) {
                     store.esegui(a)
                 })
             }
         }
-        out.append(Comando(id: "cartella", nome: "Open the runs folder in Finder", frase: "The journals and logs of each full run, one per folder.",
+        out.append(Comando(id: "cartella", nome: L.l("Apri la cartella dei run nel Finder", "Open the runs folder in Finder"), frase: L.l("I diari e i registri di ogni full run, uno per cartella.", "The journals and logs of each full run, one per folder."),
                            simbolo: "folder.fill", tinta: .blue, fermo: nil, lancia: false) {
             let c = (stato.ultimo_full_run?.cartella).map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
                 ?? URL(fileURLWithPath: NSHomeDirectory() + "/.sbk-data/work/sbk/pipeline-fullrun")
             NSWorkspace.shared.activateFileViewerSelecting([c])
         })
-        for s in Sezione.allCases {
-            out.append(Comando(id: "vai-\(s.rawValue)", nome: "Go to \(s.nome)", frase: "Opens the \(s.nome) section.", simbolo: s.simbolo,
-                               tinta: .accentColor, fermo: nil, lancia: false, pulsante: "Go") { store.ricerca = ""; store.vaiA(s) })
+        for s in Sezione.inOrdine {
+            out.append(Comando(id: "vai-\(s.rawValue)", nome: L.l("Vai a \(s.nome)", "Go to \(s.nome)"), frase: L.l("Apre la sezione \(s.nome).", "Opens the \(s.nome) section."), simbolo: s.simbolo,
+                               tinta: .accentColor, fermo: nil, lancia: false, pulsante: L.l("Vai", "Go")) { store.ricerca = ""; store.vaiA(s) })
         }
         return out
     }
@@ -159,20 +168,20 @@ struct PaginaRicerca: View {
 
         let regoleFonti = (store.regole?.fonti ?? []).filter { $0.con_regole && corrisponde(Self.testi($0).joined(separator: " "), p) }
         let regoleStadi = (store.regole?.stadi ?? []).filter { $0.con_regole && corrisponde(Self.testi($0).joined(separator: " "), p) }
-        PaginaScorrevole(stato: stato, titolo: "Search", sottotitolo: "«\(store.ricerca)»") {
+        PaginaScorrevole(stato: stato, titolo: L.l("Ricerca", "Search"), sottotitolo: "«\(store.ricerca)»") {
             NeiTuoiDati()
             if comandi.isEmpty && fonti.isEmpty && stadi.isEmpty && runs.isEmpty && regoleFonti.isEmpty && regoleStadi.isEmpty {
-                Text("Nothing for «\(store.ricerca)». Try the name of a source, a step, a command, or a word from the rules, for example «full run», «drive», «incremental».")
+                Text(L.l("Niente per «\(store.ricerca)». Prova con il nome di una fonte, di uno step, di un comando o con una parola delle regole, per esempio «full run», «drive», «incrementale».", "Nothing for “\(store.ricerca)”. Try the name of a source, a step, a command, or a word from the rules, for example “full run”, “drive”, “incremental”."))
                     .foregroundStyle(.secondary)
                     .scheda()
             }
             if !comandi.isEmpty {
-                GruppoRisultati(titolo: "Commands", conteggio: comandi.count) {
+                GruppoRisultati(titolo: L.l("Comandi", "Commands"), conteggio: comandi.count) {
                     ForEach(comandi) { c in RigaComando(comando: c) }
                 }
             }
             if !fonti.isEmpty {
-                GruppoRisultati(titolo: "Sources", conteggio: fonti.count) {
+                GruppoRisultati(titolo: L.l("Fonti", "Sources"), conteggio: fonti.count) {
                     ForEach(fonti) { f in
                         RigaRisultato(simbolo: nil, fonte: f, titolo: f.nome, sotto: f.descrizione, segnale: .fonte(f)) {
                             store.selezione = .fonte(f.id)
@@ -182,7 +191,7 @@ struct PaginaRicerca: View {
                 }
             }
             if !stadi.isEmpty {
-                GruppoRisultati(titolo: "Pipeline steps", conteggio: stadi.count) {
+                GruppoRisultati(titolo: L.l("Step della pipeline", "Pipeline steps"), conteggio: stadi.count) {
                     ForEach(stadi) { s in
                         RigaRisultato(simbolo: "\(s.numero).circle.fill", fonte: nil, titolo: s.nome, sotto: s.frase, segnale: .stadio(s)) {
                             store.selezione = .stadio(s.id)
@@ -192,15 +201,15 @@ struct PaginaRicerca: View {
                 }
             }
             if !regoleFonti.isEmpty || !regoleStadi.isEmpty {
-                GruppoRisultati(titolo: "Rules", conteggio: regoleFonti.count + regoleStadi.count) {
+                GruppoRisultati(titolo: L.l("Regole", "Rules"), conteggio: regoleFonti.count + regoleStadi.count) {
                     ForEach(regoleFonti) { f in
-                        RigaRisultato(simbolo: Sezione.regole.simbolo, fonte: nil, titolo: "How \(f.nome) works",
+                        RigaRisultato(simbolo: Sezione.regole.simbolo, fonte: nil, titolo: L.l("Come lavora \(f.nome)", "How \(f.nome) works"),
                                       sotto: Self.estratto(Self.testi(f), p), segnale: Self.segnale(f.conteggio)) {
                             store.apriRegola("fonte:\(f.id)", vista: .fonti)
                         }
                     }
                     ForEach(regoleStadi) { s in
-                        RigaRisultato(simbolo: Sezione.regole.simbolo, fonte: nil, titolo: "How \(s.nome) works",
+                        RigaRisultato(simbolo: Sezione.regole.simbolo, fonte: nil, titolo: L.l("Come lavora \(s.nome)", "How \(s.nome) works"),
                                       sotto: Self.estratto(Self.testi(s), p), segnale: Self.segnale(s.conteggio)) {
                             store.apriRegola("stadio:\(s.id)", vista: .stadi)
                         }
@@ -211,7 +220,7 @@ struct PaginaRicerca: View {
                 GruppoRisultati(titolo: "Run", conteggio: runs.count) {
                     ForEach(Array(runs.prefix(10))) { r in
                         RigaRisultato(simbolo: Simbolo.fullRun, fonte: nil, titolo: r.nome ?? "Run",
-                                      sotto: "started \(Quando.frase(r.inizio))", segnale: .run(r)) {
+                                      sotto: L.l("partito \(Quando.frase(r.inizio))", "started \(Quando.frase(r.inizio))"), segnale: .runAllineato(r, stato: stato)) {
                             store.ricerca = ""
                             store.vaiA(.run)
                         }
@@ -244,9 +253,9 @@ extension PaginaRicerca {
         let no = conteggio["no"] ?? 0, parte = conteggio["in parte"] ?? 0, si = conteggio["sì"] ?? 0
 
         if no > 0 { return Segnale(salute: .errore, simbolo: "xmark.circle.fill", parola: "\(no) no") }
-        if parte > 0 { return Segnale(salute: .attenzione, simbolo: "circle.lefthalf.filled", parola: "\(parte) partial") }
-        if si > 0 { return Segnale(salute: .ok, simbolo: "checkmark.circle.fill", parola: "met") }
-        return Segnale(salute: .neutra, simbolo: Sezione.regole.simbolo, parola: "rules")
+        if parte > 0 { return Segnale(salute: .attenzione, simbolo: "circle.lefthalf.filled", parola: L.l("\(parte) in parte", "\(parte) partial")) }
+        if si > 0 { return Segnale(salute: .ok, simbolo: "checkmark.circle.fill", parola: L.l("rispettate", "met")) }
+        return Segnale(salute: .neutra, simbolo: Sezione.regole.simbolo, parola: L.l("regole", "rules"))
     }
 }
 
@@ -279,7 +288,7 @@ struct RigaComando: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: Spazio.fratelli)
-            Button(comando.pulsante ?? (comando.lancia ? "Start…" : "Open")) { comando.esegui() }
+            Button(comando.pulsante ?? (comando.lancia ? L.l("Avvia…", "Start…") : L.l("Apri", "Open"))) { comando.esegui() }
                 .buttonStyle(.borderedProminent)
                 .tint(comando.tinta)
                 .disabled(comando.fermo != nil)
@@ -332,7 +341,7 @@ struct SezioneComandiRun: View {
         let comandi = ElencoComandi.tutti(store).filter { $0.lancia && $0.id.hasPrefix("run-") }
         if !comandi.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                TitoloGruppo(titolo: "What you can run", conteggio: "\(comandi.count)")
+                TitoloGruppo(titolo: L.l("Cosa puoi far girare", "What you can run"), conteggio: "\(comandi.count)")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
                     ForEach(comandi) { c in
                         VStack(alignment: .leading, spacing: 8) {
@@ -352,7 +361,7 @@ struct SezioneComandiRun: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer(minLength: 0)
-                                Button("Start…") { c.esegui() }
+                                Button(L.l("Avvia…", "Start…")) { c.esegui() }
                                     .buttonStyle(.borderedProminent)
                                     .tint(c.tinta)
                                     .disabled(c.fermo != nil)
@@ -377,15 +386,15 @@ struct NeiTuoiDati: View {
         let q = store.ricerca.trimmingCharacters(in: .whitespaces)
         let fatta = store.datiDomanda == q
         VStack(alignment: .leading, spacing: 10) {
-            TitoloGruppo(titolo: "In your data", conteggio: fatta && store.datiErrore == nil ? "\(store.datiRisultati.count)" : "") {
+            TitoloGruppo(titolo: L.l("Nei tuoi dati", "In your data"), conteggio: fatta && store.datiErrore == nil ? "\(store.datiRisultati.count)" : "") {
                 if fatta, let s = store.datiSecondi {
-                    Text("in \(s) seconds, no cost").font(.callout).foregroundStyle(.secondary)
+                    Text(L.l("in \(s) secondi, senza spesa", "in \(s) seconds, no cost")).font(.callout).foregroundStyle(.secondary)
                 }
             }
             if store.cercandoDati {
                 HStack(spacing: Spazio.fratelli) {
                     ProgressView().controlSize(.small)
-                    Text("Searching mail, Slack, WhatsApp, calls, documents and brain. Usually about twenty seconds.")
+                    Text(L.l("Cerco in posta, Slack, WhatsApp, call, documenti e cervello. Di solito una ventina di secondi.", "Searching mail, Slack, WhatsApp, calls, documents and brain. Usually about twenty seconds."))
                         .foregroundStyle(.secondary)
                 }
                 .scheda()
@@ -393,13 +402,13 @@ struct NeiTuoiDati: View {
                 HStack(spacing: 14) {
                     TesseraIcona(simbolo: "text.magnifyingglass", colore: .indigo, lato: 30)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Search «\(q)» in your data").font(.headline)
-                        Text("Mail, Slack, WhatsApp, calls, documents and brain. No synthesis and no cost, about twenty seconds.")
+                        Text(L.l("Cerca «\(q)» nei tuoi dati", "Search “\(q)” in your data")).font(.headline)
+                        Text(L.l("Posta, Slack, WhatsApp, call, documenti e cervello. Senza sintesi e senza spesa, una ventina di secondi.", "Mail, Slack, WhatsApp, calls, documents and brain. No synthesis and no cost, about twenty seconds."))
                             .font(Testo.secondario).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: Spazio.fratelli)
-                    Button("Search") { Task { await store.cercaNeiDati(q) } }
+                    Button(L.l("Cerca", "Search")) { Task { await store.cercaNeiDati(q) } }
                         .buttonStyle(.borderedProminent)
                         .tint(.indigo)
                 }
@@ -409,7 +418,7 @@ struct NeiTuoiDati: View {
             } else if let errore = store.datiErrore {
                 Text(errore).foregroundStyle(Salute.attenzione.colore).scheda()
             } else if store.datiRisultati.isEmpty {
-                Text("Nothing for «\(q)» in your data. Try other words or a name.").foregroundStyle(.secondary).scheda()
+                Text(L.l("Niente per «\(q)» nei tuoi dati. Prova con altre parole o con un nome.", "Nothing for “\(q)” in your data. Try other words or a name.")).foregroundStyle(.secondary).scheda()
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(store.datiRisultati.enumerated()), id: \.offset) { i, r in
@@ -446,7 +455,7 @@ struct RigaDato: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .contextMenu {
-            Button("Copy the snippet") {
+            Button(L.l("Copia il frammento", "Copy the snippet")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString("\(titolo), \(risultato.nome_fonte) \(risultato.data)\n\(risultato.testo)", forType: .string)
             }

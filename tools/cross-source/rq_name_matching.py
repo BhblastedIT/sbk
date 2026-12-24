@@ -30,28 +30,31 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 import pandas as pd
 
-from sbk_config import GENERIC_NICKNAMES, NICKNAME_ALIASES, OWNER_SPEAKER_LABELS  # noqa: E402
+from sbk_config import GENERIC_NICKNAMES, NICKNAME_ALIASES  # noqa: E402
 
 log = logging.getLogger("rq.name_matching")
 
 
 
 
-# Nickname -> full name of the people YOU call that way: sbk.config.json "nickname_aliases"
-# (and the dashboard's Shadows page). Nothing is built in. Generic rules such as
-# "bob" -> "robert" live in sbk_config.GENERIC_NICKNAMES and are applied to known full names.
-KNOWN_NICKNAMES: dict[str, str] = dict(NICKNAME_ALIASES)
+# Nicknames of the people you know: your own data, then the aliases of sbk.config.json.
+KNOWN_NICKNAMES: dict[str, str] = {
+    **dati_propri.carica("rq_name_matching", "KNOWN_NICKNAMES", {}, facoltativa=True),
+    **NICKNAME_ALIASES,
+}
 
-# Given name -> its generic nicknames ("robert" -> ["bob", "bobby", "rob"]).
+# Given name -> its generic nicknames ("robert" -> ["bob", "bobby", "rob"]), from
+# sbk_config.GENERIC_NICKNAMES; applied to known full names.
 _NICKS_OF_GIVEN: dict[str, list[str]] = {}
 for _nick, _given in GENERIC_NICKNAMES.items():
     _NICKS_OF_GIVEN.setdefault(_given, []).append(_nick)
 
 
-# Your names and speaker labels, from sbk.config.json (owner, own_names).
-_OWNER_NAMES = {" ".join(n.split()) for n in OWNER_SPEAKER_LABELS}
+
+_OWNER_NAMES = set(dati_propri.carica("rq_name_matching", "OWNER_NAMES", []))
 
 
 def _nickname_index(exact_index: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
@@ -317,6 +320,24 @@ class NameMatcher:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         log.info("Saved name matching index: %s (%d matches)", path, len(data["matches"]))
+
+    @classmethod
+    def da_indice_o_rifatto(
+        cls, contacts_merged_path: Path, indice: Path, scrivi: bool = True
+    ) -> tuple[NameMatcher, bool]:
+        ""
+
+
+
+
+
+
+        if indice.exists() and indice.stat().st_mtime >= contacts_merged_path.stat().st_mtime:
+            return cls.load_index(indice), False
+        matcher = cls(contacts_merged_path=contacts_merged_path)
+        if scrivi:
+            matcher.save_index(indice)
+        return matcher, True
 
     @classmethod
     def load_index(cls, path: Path) -> NameMatcher:

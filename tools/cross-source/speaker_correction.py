@@ -18,24 +18,33 @@ from __future__ import annotations
 import logging
 import re
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
-if str(_TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_DIR))
-from dataclasses import dataclass, field
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[2] / "tools")
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
 
-from sbk_config import OWNER_LABEL, is_owner_speaker  # noqa: E402
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
 
 log = logging.getLogger("ti.speaker_correction")
 
 
-OWNER_VOCABULARY: set[str] = set()  # load from user config
+OWNER_VOCABULARY = {
+    *dati_propri.carica(
+        "speaker_correction", "FRASI_IN_PIU", []
+    ),
+}
 
 
 _GENERIC_RE = re.compile(r"^speaker\s*\d*$|^unknown$|^$", re.IGNORECASE)
 
 
+_OWNER_NAMES = set(
+    dati_propri.carica("xs-l3-shadow-extract", "OWN_NAMES", [])
+)
 
 
 @dataclass
@@ -81,7 +90,7 @@ def correct_from_calendar(
 
     corrections = []
 
-    other_attendees = [a for a in attendees if not is_owner_speaker(a)]
+    other_attendees = [a for a in attendees if a.lower().strip() not in _OWNER_NAMES]
 
 
     if len(other_attendees) != 1:
@@ -101,7 +110,7 @@ def correct_from_calendar(
         speaker = str(seg.get("speaker", "")).strip()
         text = str(seg.get("content", seg.get("text", ""))).lower()
 
-        if not _GENERIC_RE.match(speaker) and not is_owner_speaker(speaker):
+        if not _GENERIC_RE.match(speaker) and speaker.lower() not in _OWNER_NAMES:
 
             corrections.append(
                 SpeakerCorrection(
@@ -114,13 +123,13 @@ def correct_from_calendar(
             continue
 
 
-        is_owner = _detect_owner_vocabulary(text)
+        e_titolare = _detect_owner_vocabulary(text)
 
-        if is_owner:
+        if e_titolare:
             corrections.append(
                 SpeakerCorrection(
                     original_speaker=speaker,
-                    corrected_speaker=OWNER_LABEL,
+                    corrected_speaker=_NOME_PROPRIETARIO,
                     correction_source="calendar",
                     confidence=0.75,
                     is_owner=True,
@@ -196,7 +205,7 @@ def correct_from_cross_source(
                         corrected_speaker=ref_speaker,
                         correction_source="cross_source",
                         confidence=0.80,
-                        is_owner=is_owner_speaker(ref_speaker),
+                        is_owner=ref_speaker.lower() in _OWNER_NAMES,
                     )
                 )
                 continue
@@ -255,7 +264,7 @@ def correct_from_vocabulary(
             corrections.append(
                 SpeakerCorrection(
                     original_speaker=speaker,
-                    corrected_speaker=OWNER_LABEL,
+                    corrected_speaker=_NOME_PROPRIETARIO,
                     correction_source="vocabulary",
                     confidence=0.70,
                     is_owner=True,

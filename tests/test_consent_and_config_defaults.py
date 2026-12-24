@@ -1,7 +1,7 @@
 """Model consent in the monitor, and no built-in demo accounts or organisations.
 
-- Every monitor job that sends data to a model is skipped unless SBK_MONITOR_MODEL=1
-  (or --with-model), even with an API key, and logs a skip line.
+- The monitor runs no job that sends data to a model, even with SBK_MONITOR_MODEL=1
+  (or --with-model) and an API key: the names stay so existing settings keep working.
 - Mailboxes, calendar accounts and your own organisations come from configuration or data,
   never from names written in the code.
 """
@@ -11,10 +11,8 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
-import logging
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -35,6 +33,9 @@ def env(monkeypatch, tmp_path):
     cfg.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("SBK_DATA_ROOT", str(data))
     monkeypatch.setenv("SBK_CONFIG", str(cfg))
+    # no own data (the first run did not happen): an empty folder instead of the shared fake one
+    (tmp_path / "own").mkdir()
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path / "own"))
     monkeypatch.delenv("SBK_MONITOR_MODEL", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
     for p in (ROOT / "tools", ROOT / "tools" / "cross-source"):
@@ -94,46 +95,29 @@ def _load_monitor(monkeypatch, spawned):
     return mon
 
 
-def test_monitor_model_jobs_need_consent(env, monkeypatch, caplog):
-    data, _cfg, c = env
+def test_monitor_sends_nothing_to_a_model(env, monkeypatch):
+    # The monitor no longer runs any job that sends your data to a model (digest, briefs, meeting capture, retries
+    # of the dead-letter queue): not without consent and not with it. The consent name and --with-model stay, so
+    # existing settings and commands keep working.
+    monkeypatch.setenv("SBK_MONITOR_MODEL", "1")
     spawned: list[str] = []
     mon = _load_monitor(monkeypatch, spawned)
-    caplog.set_level(logging.DEBUG, logger="sbk-monitor")
-
-    soon = (datetime.now(UTC) + timedelta(minutes=30)).isoformat()
-    c.PLAUD_DIR.mkdir(parents=True, exist_ok=True)
-    (c.PLAUD_DIR / "m.txt").write_text("demo transcript")
-    monkeypatch.setattr(
-        mon.pipeline_dlq,
-        "get_pending_retries",
-        lambda: [{"script_name": "cross-source/xs-l3-brief.py", "id": "f1", "source": "s"}],
-    )
-    retried: list = []
-    monkeypatch.setattr(mon.pipeline_dlq, "record_retry", lambda *a, **k: retried.append(a))
-
-    def run_all():
-        mon.run_digest_cycle()
-        mon._schedule_upcoming_briefs([{"id": "e1", "summary": "x", "start": {"dateTime": soon}}])
-        mon._check_new_meetings_inner()
-        mon._check_dlq_retries_inner()
-        return mon.run_intelligence_cycle([{"from": "a@demo.example", "subject": "s"}], {})
-
-    assert run_all() is None
-    assert not [s for s in spawned if any(m in s for m in ("xs-l3-digest", "xs-l3-brief", "mt-capture"))]
-    assert not retried
-    skipped = {r.getMessage().split("(")[1].split(")")[0] for r in caplog.records
-               if r.getMessage().startswith("Model call skipped")}
-    assert skipped == set(mon.MODEL_JOBS)
-
-    monkeypatch.setenv("SBK_MONITOR_MODEL", "1")
-    mon.BRIEFS_DIR.mkdir(parents=True, exist_ok=True)
-    spawned.clear()
-    mon.run_digest_cycle()
-    mon._schedule_upcoming_briefs([{"id": "e2", "summary": "x", "start": {"dateTime": soon}}])
-    mon._check_new_meetings_inner()
-    assert any("xs-l3-digest" in s for s in spawned)
-    assert any("xs-l3-brief.py --hours 1" in s for s in spawned)
-    assert any("mt-capture.py" in s for s in spawned)
+    for gone in (
+        "MODEL_JOBS",
+        "pipeline_dlq",
+        "run_digest_cycle",
+        "_schedule_upcoming_briefs",
+        "_check_new_meetings_inner",
+        "_check_dlq_retries_inner",
+        "run_intelligence_cycle",
+    ):
+        assert not hasattr(mon, gone), gone
+    source = (ROOT / "tools/monitoring/sbk-monitor.py").read_text(encoding="utf-8")
+    for model_job in ("xs-l3-digest", "xs-l3-brief", "mt-capture", "subprocess", "anthropic"):
+        assert model_job not in source, model_job
+    assert mon.MODEL_CONSENT_ENV == "SBK_MONITOR_MODEL"
+    assert "--with-model" in source
+    assert not spawned
 
 
 def test_monitor_calendar_account_from_config(env, monkeypatch):

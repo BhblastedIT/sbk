@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Plaud download: the transcripts of your Plaud recordings, through the Plaud desktop app session (--direct, the
-default path) or an open plaud.ai tab in Chrome (--chrome); keeps an index, a version ledger and the duplicates
-aside, and can ask Plaud to transcribe the recordings that have no transcript yet (--transcribe).
+"""Plaud download: the transcripts of your Plaud recordings, through the Plaud desktop app session; keeps an index,
+a version ledger and the duplicates aside, and can ask Plaud to transcribe the recordings that have no transcript yet
+(--transcribe).
 """
 
 import argparse
@@ -20,6 +20,11 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 from sbk_config import PLAUD_API_BASE, PLAUD_DIR, mark_last_run, safe_write_json
 
+try:
+    from tools.plaud import pl_v4
+except ImportError:
+    from plaud import pl_v4  # type: ignore[no-redef]
+
 OUTPUT_DIR = PLAUD_DIR  # Created when the script runs, not at import, so --help writes nothing.
 INDEX_PATH = OUTPUT_DIR / "_file_index.json"
 
@@ -35,9 +40,13 @@ COVERAGE_PATH = OUTPUT_DIR / "_coverage.json"
 DOPPIONI_DIR = OUTPUT_DIR / "_doppioni"
 
 
-PAGINA_ELENCO = 9999
 
-FALLITA_SU_PLAUD = "fallita_su_plaud_"
+PAGINA_ELENCO = pl_v4.PAGINA
+
+FALLITA_SU_PLAUD = pl_v4.FALLITA_SU_PLAUD
+
+
+COPIE_PRIMA = "_copie-prima"
 
 
 CODA_TRASCRIZIONI_PATH = OUTPUT_DIR / "_trascrizioni.json"
@@ -56,6 +65,58 @@ ELECTRON_WRAPPER_DIR = Path(__file__).resolve().parent / "electron-decrypt"
 
 
 _DIRECT_TOKEN = None
+
+
+
+PLAUD_PORTACHIAVI = ("Plaud Safe Storage", "Plaud Key")
+
+SECURITY = "/usr/bin/security"
+TEMPO_PORTACHIAVI_S = 10
+
+SECURITY_VOCE_ASSENTE = 44
+
+
+def verifica_voce_plaud(popen=subprocess.Popen, tempo: float = TEMPO_PORTACHIAVI_S) -> None:
+    ""
+
+
+
+
+
+
+
+
+    servizio, conto = PLAUD_PORTACHIAVI
+    voce = f"'{servizio} / {conto}'"
+    try:
+        p = popen(
+            [SECURITY, "find-generic-password", "-s", servizio, "-a", conto, "-w"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+        )
+    except OSError as e:
+        raise RuntimeError(f"Keychain entry {voce}: security does not start ({e})") from e
+    try:
+        uscita = p.wait(timeout=tempo)
+    except subprocess.TimeoutExpired as e:
+
+        raise RuntimeError(
+            f"Keychain entry {voce} does not answer after {tempo:g} s (Keychain locked, or a window waiting for "
+            "someone at the Mac). The security process is left to finish on its own, it is not killed."
+        ) from e
+    if uscita == SECURITY_VOCE_ASSENTE:
+        raise RuntimeError(
+            f"Keychain entry {voce} not found. "
+            "Launch Plaud.app desktop at least once to generate it."
+        )
+    if uscita != 0:
+        raise RuntimeError(
+            f"Keychain entry {voce} cannot be read (security exited with {uscita}): Keychain locked or "
+            "permission denied."
+        )
 
 
 def get_token_direct():
@@ -85,7 +146,8 @@ def get_token_direct():
         store_wt = None
         try:
             store_wt = select_token(_par.load_store_py(), TokenKind.WT)
-        except Exception:  # noqa: BLE001 - store unreadable: the saved WT remains
+
+        except Exception:  # noqa: BLE001
             pass
         if store_wt and _exp(store_wt) > _exp(wt or ""):
             wt = store_wt
@@ -98,7 +160,8 @@ def get_token_direct():
             wt = result["found"]["WT"]
         if wt:
             return f"Bearer {wt}"
-    except Exception as e:  # noqa: BLE001 - the Electron fallback stays as the safety net
+
+    except Exception as e:  # noqa: BLE001
         print(f"  pl_auth_refresh unavailable ({e}); Electron wrapper fallback...")
 
     enc_path = Path.home() / "Library/Application Support/Plaud/encryption.json"
@@ -109,27 +172,7 @@ def get_token_direct():
         )
 
 
-    try:
-        subprocess.run(
-            [
-                "security",
-                "find-generic-password",
-                "-s",
-                "Plaud Safe Storage",
-                "-a",
-                "Plaud Key",
-                "-w",
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        )
-    except subprocess.CalledProcessError as e:
-        raise RuntimeError(
-            "Keychain entry 'Plaud Safe Storage / Plaud Key' not found. "
-            "Launch Plaud.app desktop at least once to generate it."
-        ) from e
+    verifica_voce_plaud()
 
 
     if not ELECTRON_WRAPPER_DIR.exists():
@@ -283,223 +326,122 @@ def fetch_file_list_direct():
 
 
 
-    global _DIRECT_TOKEN
-    visti: dict = {}
-    totale = None
-    rinnovato = False
-    while True:
-        path = (
-            f"/file/simple/web?skip={len(visti)}&limit={PAGINA_ELENCO}"
-            "&is_trash=2&sort_by=start_time&is_desc=true"
-        )
-        data = api_get_direct(path, timeout=60)
-        if data.get("status") == -419 and not rinnovato:
-            print("  the server says -419 (workspace token expired): renewing the WT and retrying")
-            _DIRECT_TOKEN = _rinnova_wt_forzato()
-            rinnovato = True
-            data = api_get_direct(path, timeout=60)
-        if data.get("status") not in (None, 0) or "data_file_list" not in data:
-            raise RuntimeError(
-                f"Plaud file list rejected by the server: status={data.get('status')} "
-                f"msg={data.get('msg')!r}"
-            )
-        pagina = data.get("data_file_list") or []
-        if data.get("data_file_total") is not None:
-            totale = data["data_file_total"]
-        nuovi = [f for f in pagina if f.get("id") not in visti]
-        if pagina and not nuovi:
-            raise RuntimeError(
-                f"Plaud list: the page from {len(visti)} repeats already-seen recordings"
-            )
-        for f in nuovi:
-            visti[f.get("id")] = f
-        finita = len(visti) >= totale if totale is not None else len(pagina) < PAGINA_ELENCO
-        if not pagina or finita:
-            break
-    if totale is not None and len(visti) != totale:
+
+    def rinnova():
+        global _DIRECT_TOKEN
+        print("  the server says -419 (workspace token expired): renewing the WT and retrying")
+        _DIRECT_TOKEN = _rinnova_wt_forzato()
+
+    try:
+        voci = pl_v4.elenco(_v4_get, pagina=PAGINA_ELENCO, rinnova=rinnova)
+    except pl_v4.ElencoRifiutato as e:
+
         raise RuntimeError(
-            f"Plaud list incomplete: {len(visti)} recordings of {totale} declared"
-        )
-    files = list(visti.values())
-    return {
-        "total": totale if totale is not None else len(files),
-        "files": [
+            f"lista file Plaud rifiutata dal server: status={e.status} msg={e.msg!r}"
+        ) from e
+    except pl_v4.ErroreV4 as e:
+        raise RuntimeError(f"elenco Plaud: {e}") from e
+    files = []
+    for v in voci:
+        fid = pl_v4.id32(v["file_id"])
+        _V4_ID[fid] = v["file_id"]
+        _V4_TRASCRITTA[fid] = pl_v4.trascritta(v)
+        files.append(
             {
-                "id": f.get("id"),
-                "fn": f.get("filename"),
-                "dur": f.get("duration"),
-                "st": f.get("start_time"),
-                "tr": f.get("is_trans"),
-                "sc": f.get("scene"),
+                "id": fid,
+                "fn": v.get("name"),
+                "dur": v.get("duration_ms"),
+                "st": v.get("created_at_show_ms"),
+                "tr": pl_v4.trascritta(v),
+                "sc": None,
 
 
-
-                "vms": f.get("version_ms"),
-                "et": f.get("edit_time"),
-                "ver": f.get("version"),
-                "trash": f.get("is_trash"),
+                "vms": v.get("version_ms"),
+                "et": None,
+                "ver": None,
+                "trash": False,
+                "v4": v["file_id"],
+                "tv4": v.get("file_transcription_status"),
             }
-            for f in files
-        ],
-    }
+        )
+    return {"total": len(files), "files": files, "api": API_4_0}
+
+
+
+API_4_0 = "plaud-4.0"
+
+
+
+TRASCRIZIONI_PORTATE = False
+
+
+_V4_ID: dict = {}
+_V4_TRASCRITTA: dict = {}
+
+_SCENE_LETTE: dict = {}
+
+
+def _v4_get(path, timeout=60):
+    ""
+    try:
+        return api_get_direct(path, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return {"status": pl_v4.TOKEN_SCADUTO, "msg": "http 401"}
+        raise
+
+
+
+_RINNOVI_NEL_GIRO = []
+
+
+def _v4_get_rinnovando(path, timeout=60):
+    ""
+    global _DIRECT_TOKEN
+    d = _v4_get(path, timeout)
+    if d.get("status") == pl_v4.TOKEN_SCADUTO and not _RINNOVI_NEL_GIRO:
+        _RINNOVI_NEL_GIRO.append(path)
+        print("  WT expired during the run: I renew it and try again")
+        _DIRECT_TOKEN = _rinnova_wt_forzato()
+        d = _v4_get(path, timeout)
+    return d
+
+
+def _scarica_contenuto(url):
+    ""
+    return pl_v4.scarica_url(url, timeout=30)
 
 
 def fetch_transcript_direct(file_id):
     ""
+
+
+
+
+
+
+
+
+
+
+
     try:
-        detail = api_get_direct(f"/file/detail/{file_id}", timeout=30)
-        content_list = (detail.get("data") or detail).get("content_list") or detail.get(
-            "content_list", []
+        if file_id not in _V4_ID:
+
+            _V4_ID.update(pl_v4.mappa_id_v4(pl_v4.leggi_indice(INDEX_PATH)))
+        dati = pl_v4.dettaglio(_v4_get_rinnovando, pl_v4.id_v4(file_id, _V4_ID))
+        scena = pl_v4.scena_vecchia((dati.get("meta") or {}).get("scene_source"))
+        if scena is not None:
+            _SCENE_LETTE[file_id] = scena
+        return pl_v4.trascrizione(
+            dati,
+            scarica=_scarica_contenuto,
+            trascritta_in_elenco=_V4_TRASCRITTA.get(file_id, True),
         )
-        trans_link = None
-        stato_compito = None
-        for item in content_list:
-            if item.get("data_type") == "transaction":
-                trans_link = item.get("data_link")
-                stato_compito = item.get("task_status")
-                break
-        if not trans_link:
-
-
-
-            if isinstance(stato_compito, int) and stato_compito < 0:
-                return {"_error": f"{FALLITA_SU_PLAUD}{stato_compito}"}
-            return {"_error": "no_link"}
-
-        req = urllib.request.Request(
-            trans_link,
-            headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw_bytes = resp.read()
-
-        if raw_bytes[:2] == b"\x1f\x8b" or resp.headers.get("Content-Encoding") == "gzip":
-            import gzip as _gzip
-
-            raw_bytes = _gzip.decompress(raw_bytes)
-        raw = raw_bytes.decode("utf-8", errors="replace")
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"_raw": raw[:5000]}
     except urllib.error.HTTPError as e:
         return {"_error": f"http_{e.code}"}
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return {"_error": str(e)[:80]}
-
-
-def chrome_js(js_code, timeout=30):
-    ""
-
-    escaped = js_code.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-
-    applescript = f'''
-    tell application "Google Chrome"
-        repeat with w in windows
-            repeat with t in tabs of w
-                if URL of t contains "plaud.ai" then
-                    tell t
-                        set jsResult to execute javascript "{escaped}"
-                    end tell
-                    return jsResult
-                end if
-            end repeat
-        end repeat
-        return "ERROR_NO_PLAUD_TAB"
-    end tell
-    '''
-
-    result = subprocess.run(
-        ["osascript", "-e", applescript], capture_output=True, text=True, timeout=timeout
-    )
-
-    output = result.stdout.strip()
-    if output == "ERROR_NO_PLAUD_TAB":
-        print("ERROR: No Plaud tab open!")
-        sys.exit(1)
-    if result.returncode != 0:
-        print(f"AppleScript error: {result.stderr[:200]}")
-        return None
-
-    return output
-
-
-def fetch_file_list():
-    ""
-    js = """
-    (function() {
-        var tokenStr = localStorage.getItem('tokenstr');
-        var xhr = new XMLHttpRequest();
-        xhr.open('GET', '__API_BASE__/file/simple/web?skip=0&limit=9999&is_trash=2&sort_by=start_time&is_desc=true', false);
-        xhr.setRequestHeader('Authorization', tokenStr);
-        xhr.send();
-        var data = JSON.parse(xhr.responseText);
-        var files = data.data_file_list.map(function(f) {
-            return {
-                id: f.id,
-                fn: f.filename,
-                dur: f.duration,
-                st: f.start_time,
-                tr: f.is_trans,
-                sc: f.scene
-            };
-        });
-        return JSON.stringify({total: data.data_file_total, files: files});
-    })()
-    """
-    result = chrome_js(js.replace("__API_BASE__", API_BASE), timeout=60)
-    data = json.loads(result)
-    return data
-
-
-def fetch_transcript_from_browser(file_id):
-    ""
-    js = f"""
-    (function() {{
-        try {{
-            var tokenStr = localStorage.getItem('tokenstr');
-            var xhr = new XMLHttpRequest();
-            xhr.open('GET', '{API_BASE}/file/detail/{file_id}', false);
-            xhr.setRequestHeader('Authorization', tokenStr);
-            xhr.send();
-            if (xhr.status !== 200) return JSON.stringify({{error: 'detail_' + xhr.status}});
-
-            var detail = JSON.parse(xhr.responseText);
-            var contentList = detail.data.content_list || [];
-            var transLink = '';
-            for (var i = 0; i < contentList.length; i++) {{
-                if (contentList[i].data_type === 'transaction') {{
-                    transLink = contentList[i].data_link;
-                    break;
-                }}
-            }}
-
-            if (!transLink) return JSON.stringify({{error: 'no_link'}});
-
-            // Download the transcript from S3
-            var xhr2 = new XMLHttpRequest();
-            xhr2.open('GET', transLink, false);
-            xhr2.send();
-            if (xhr2.status !== 200) return JSON.stringify({{error: 's3_' + xhr2.status}});
-
-            return xhr2.responseText;
-        }} catch(e) {{
-            return JSON.stringify({{error: e.message}});
-        }}
-    }})()
-    """
-    result = chrome_js(js, timeout=60)
-    if not result:
-        return None
-
-    try:
-        data = json.loads(result)
-        if isinstance(data, dict) and "error" in data:
-            return {"_error": data["error"]}
-        return data
-    except json.JSONDecodeError:
-
-        return {"_raw": result[:5000]}
 
 
 def format_transcript(trans_data):
@@ -564,8 +506,87 @@ def _remote_version_key(f_info):
     return None
 
 
-def _needs_download(file_id, remote_key, ledger, file_exists, force_ids):
+def _oggi() -> str:
     ""
+    return datetime.now().date().isoformat()
+
+
+
+PIU_VECCHIO_DELLA_VERSIONE = "file_piu_vecchio_della_versione"
+
+
+
+
+
+
+
+MARGINE_DATA_FILE_S = 60
+
+
+VERSIONE_PLAUSIBILE_DAL_S = 1_420_070_400
+
+
+def _versione_in_secondi(val, adesso=None):
+    ""
+
+
+
+
+
+
+    if isinstance(val, bool) or not isinstance(val, int | float):
+        return None
+    secondi = val / 1000 if val > 1e11 else float(val)
+    if secondi < VERSIONE_PLAUSIBILE_DAL_S:
+        return None
+    if adesso is not None and secondi > adesso + MARGINE_DATA_FILE_S:
+        return None
+    return secondi
+
+
+def _file_piu_vecchio(remote_key, data_file, adesso=None):
+    ""
+
+    if remote_key is None or data_file is None:
+        return False
+    secondi = _versione_in_secondi(remote_key[1], adesso)
+    return secondi is not None and secondi > data_file + MARGINE_DATA_FILE_S
+
+
+def _data_sul_disco(out_name):
+    ""
+
+
+
+
+
+
+
+    try:
+        return (OUTPUT_DIR / f"{out_name}.txt").stat().st_mtime
+    except OSError:
+        return None
+
+
+def _needs_download(
+    file_id, remote_key, ledger, file_exists, force_ids, oggi=None, data_file=None, adesso=None
+):
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -578,18 +599,33 @@ def _needs_download(file_id, remote_key, ledger, file_exists, force_ids):
     if file_id in force_ids:
         return True, "forced"
     if not file_exists:
+        rec = ledger.get(file_id)
+        if isinstance(rec, dict) and rec.get("fallita_su_plaud") and remote_key is not None:
+            kind, val = remote_key
+            prev = rec.get(kind)
+            if prev is not None and not val > prev:
+                if oggi is not None and rec.get("richiesta_il") != oggi:
+                    return True, "fallita_del_giorno"
+                return False, "fallita_invariata"
         return True, "new"
     if remote_key is None:
         return False, "legacy_exists"
+    piu_vecchio = _file_piu_vecchio(remote_key, data_file, adesso)
     rec = ledger.get(file_id)
     if not isinstance(rec, dict):
+        if piu_vecchio:
+            return True, PIU_VECCHIO_DELLA_VERSIONE
         return False, "backfill_new_record"
     kind, val = remote_key
     prev = rec.get(kind)
     if prev is None:
+        if piu_vecchio:
+            return True, PIU_VECCHIO_DELLA_VERSIONE
         return False, "backfill_missing_kind"
     if val > prev:
         return True, "version_newer"
+    if piu_vecchio and not rec.get("fallita_su_plaud"):
+        return True, PIU_VECCHIO_DELLA_VERSIONE
     return False, "unchanged"
 
 
@@ -601,6 +637,18 @@ def _ledger_record(f_info, out_name):
         "version": f_info.get("version"),
         "out_name": out_name,
     }
+
+
+def _ledger_fallita(f_info, task_status, prima, oggi=None):
+    ""
+
+
+
+    rec = _ledger_record(f_info, (prima or {}).get("out_name") if isinstance(prima, dict) else None)
+    rec["fallita_su_plaud"] = True
+    rec["task_status"] = task_status
+    rec["richiesta_il"] = oggi or _oggi()
+    return rec
 
 
 def _id_dal_txt(path):
@@ -632,12 +680,14 @@ def file_per_id(ledger):
         fid = _id_dal_txt(txt)
         if fid:
             per_id.setdefault(fid, []).append(txt.stem)
-    rivendicati = {n for nomi in per_id.values() for n in nomi}
+
+
+    rivendicati = {n.casefold() for nomi in per_id.values() for n in nomi}
     for fid, rec in ledger.items():
         nome = rec.get("out_name") if isinstance(rec, dict) else None
-        if nome and nome not in rivendicati and (OUTPUT_DIR / f"{nome}.json").exists():
+        if nome and nome.casefold() not in rivendicati and (OUTPUT_DIR / f"{nome}.json").exists():
             per_id.setdefault(fid, []).append(nome)
-            rivendicati.add(nome)
+            rivendicati.add(nome.casefold())
     return per_id
 
 
@@ -692,21 +742,67 @@ def nome_nuovo(date, filename, file_id, occupati):
 
     safe_name = "".join(c if c.isalnum() or c in " -_." else "_" for c in filename or "")[:100]
     nome = f"{date}_{safe_name}"
-    return f"{nome}__{file_id}" if nome in occupati else nome
+
+    return f"{nome}__{file_id}" if nome.casefold() in {o.casefold() for o in occupati} else nome
 
 
-def _scarica_e_salva(f_info, out_name, use_direct):
+def _copie_prima_dir():
+    ""
+    return OUTPUT_DIR / COPIE_PRIMA
+
+
+def _copia_prima(out_name, nuovo, file_id):
+    ""
+
+
+
+
+
+
+
+    sorgente = OUTPUT_DIR / f"{out_name}.json"
+    if not sorgente.exists():
+        return False
+    try:
+        if json.loads(sorgente.read_text(encoding="utf-8")) == nuovo:
+            return False
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        pass
+    cartella = _copie_prima_dir() / _oggi()
+    cartella.mkdir(parents=True, exist_ok=True)
+    nome = out_name
+    if (cartella / f"{nome}.json").exists():
+        nome = f"{out_name}__{datetime.now():%H%M%S}"
+    for est in (".json", ".txt"):
+        da = OUTPUT_DIR / f"{out_name}{est}"
+        if da.exists():
+            shutil.copy2(da, cartella / f"{nome}{est}")
+    with open(_copie_prima_dir() / "_copie.jsonl", "a", encoding="utf-8") as fp:
+        riga = {
+            "id": file_id,
+            "file": out_name,
+            "copia": f"{cartella.name}/{nome}",
+            "il": datetime.now().isoformat(timespec="seconds"),
+        }
+        fp.write(json.dumps(riga, ensure_ascii=False) + "\n")
+    return True
+
+
+
+_COPIE_NEL_GIRO = []
+
+
+def _scarica_e_salva(f_info, out_name):
     ""
 
 
 
     file_id = f_info["id"]
-    if use_direct:
-        trans = fetch_transcript_direct(file_id)
-    else:
-        trans = fetch_transcript_from_browser(file_id)
+    trans = fetch_transcript_direct(file_id)
     if not trans or (isinstance(trans, dict) and "_error" in trans):
         return (trans.get("_error", "unknown") if isinstance(trans, dict) else "empty"), None
+    if _copia_prima(out_name, trans, file_id):
+        _COPIE_NEL_GIRO.append(file_id)
     safe_write_json(OUTPUT_DIR / f"{out_name}.json", trans)
     text = format_transcript(trans)
     with open(OUTPUT_DIR / f"{out_name}.txt", "w") as fp:
@@ -718,31 +814,88 @@ def _scarica_e_salva(f_info, out_name, use_direct):
     return None, text
 
 
-def _indice(files):
+def _indice_di_prima():
     ""
+    return {
+        str(x["id"]): x
+        for x in pl_v4.leggi_indice(INDEX_PATH)
+        if isinstance(x, dict) and x.get("id")
+    }
+
+
+def _indice(files, prima=None, ledger=None):
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+    prima = prima or {}
+    ledger = ledger or {}
     index = []
     for f in files:
         start_ts = f["st"] / 1000 if f["st"] else 0
         date_str = datetime.fromtimestamp(start_ts).strftime("%Y-%m-%d") if start_ts else "unknown"
-        index.append(
-            {
-                "id": f["id"],
-                "filename": f["fn"],
-                "date": date_str,
+        p = prima.get(f["id"]) or {}
+        rec = ledger.get(f["id"])
+        fallita = isinstance(rec, dict) and bool(rec.get("fallita_su_plaud"))
+        titolo = f["fn"]
+        if isinstance(p.get("filename"), str) and p["filename"].strip() == (titolo or "").strip():
+            titolo = p["filename"]
+        voce = {
+            "id": f["id"],
+            "filename": titolo,
+            "date": date_str,
 
 
 
-                "st": f.get("st"),
-                "duration_sec": f["dur"] / 1000,
-                "has_transcript": f["tr"],
-                "scene": f["sc"],
-                "version_ms": f.get("vms"),
-                "edit_time": f.get("et"),
-                "version": f.get("ver"),
-                "is_trash": f.get("trash"),
-            }
-        )
+            "st": f.get("st"),
+            "duration_sec": f["dur"] / 1000,
+            "has_transcript": bool(f["tr"]) or fallita,
+            "scene": f["sc"] if f.get("sc") is not None else p.get("scene"),
+            "version_ms": f.get("vms"),
+            "edit_time": f.get("et") if f.get("et") is not None else p.get("edit_time"),
+            "version": f.get("ver") if f.get("ver") is not None else p.get("version"),
+            "is_trash": f.get("trash"),
+        }
+        if f.get("v4"):
+            voce["file_id_v4"] = f["v4"]
+            voce["trascrizione_v4"] = f.get("tv4")
+        index.append(voce)
     return index
+
+
+def _scene_nell_indice(index):
+    ""
+
+
+
+    messe = lette = 0
+    for voce in index:
+        if voce.get("scene") is not None:
+            continue
+        if voce["id"] not in _SCENE_LETTE and voce.get("file_id_v4"):
+            try:
+                dati = pl_v4.dettaglio(_v4_get_rinnovando, voce["file_id_v4"])
+            except Exception as e:  # noqa: BLE001 - the scene misses one run, the download does not stop
+                print(f"  scene of {voce['id'][:8]} not read: {str(e)[:80]}")
+                continue
+            lette += 1
+            scena = pl_v4.scena_vecchia((dati.get("meta") or {}).get("scene_source"))
+            if scena is not None:
+                _SCENE_LETTE[voce["id"]] = scena
+        if voce["id"] in _SCENE_LETTE:
+            voce["scene"] = _SCENE_LETTE[voce["id"]]
+            messe += 1
+    return messe, lette
 
 
 def _impostazioni_plaud():
@@ -771,7 +924,6 @@ def _chiedi_trascrizioni(index, prova, solo):
 
 
 def main(
-    use_direct=False,
     no_early_stop=False,
     re_download=None,
     trascrivi=False,
@@ -781,42 +933,65 @@ def main(
     global _DIRECT_TOKEN
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     force_ids = set(re_download or [])
+    _COPIE_NEL_GIRO.clear()
+    _RINNOVI_NEL_GIRO.clear()
+    _SCENE_LETTE.clear()
 
     print("=" * 60)
-    print("PLAUD TRANSCRIPT DOWNLOADER v2")
-    if use_direct:
-        print("MODE: --direct (Electron safeStorage decryption, no Chrome tab)")
-    else:
-        print("MODE: AppleScript (Chrome tab plaud.ai required)")
+    print("PLAUD TRANSCRIPT DOWNLOADER, Plaud 4.0 (/file-app/v4)")
     if no_early_stop:
         print("MODE: --no-early-stop (scan all missing files, no early-stop)")
     print("=" * 60)
     print(f"Output: {OUTPUT_DIR}")
     print()
 
-
-    if use_direct:
-        print("Decrypting bearer JWT via Electron safeStorage...")
-        _DIRECT_TOKEN = get_token_direct()
-        print("  Token OK")
-        print()
+    print("Token: WT from the store of the Mac app or renewed by pl_auth_refresh...")
+    _DIRECT_TOKEN = get_token_direct()
+    print("  Token OK")
+    print()
 
 
-    print("Downloading file list...")
-    if use_direct:
-        data = fetch_file_list_direct()
-    else:
-        print("  (via Chrome browser)")
-        data = fetch_file_list()
+    print("Downloading file list (Plaud 4.0)...")
+    data = fetch_file_list_direct()
     files = data["files"]
     print(f"  {len(files)} files found")
 
-    index = _indice(files)
+
+    ledger = _load_version_ledger()
+    prima = _indice_di_prima()
+
+
+    tolte_da_plaud = pl_v4.controlla_mancanti(
+        _v4_get_rinnovando,
+        {f["id"] for f in files},
+        prima,
+        pl_v4.mappa_id_v4(list(prima.values())),
+    )
+    if tolte_da_plaud:
+        print(
+            f"  {len(tolte_da_plaud)} recordings of the previous index deleted or in the trash on Plaud"
+        )
+    index = _indice(files, prima, ledger)
 
 
 
     trascrizioni = None
-    if use_direct and (trascrivi or prova_trascrizioni or solo_trascrizioni):
+    pronte_ids: set = set()
+    if (
+        (trascrivi or solo_trascrizioni)
+        and not prova_trascrizioni
+        and data.get("api") == API_4_0
+        and not TRASCRIZIONI_PORTATE
+    ):
+        print(
+            "  transcription requests skipped: on 4.0 they are not ported yet (tasks/trans-sum)"
+        )
+        trascrizioni = {
+            "saltate": "Plaud 4.0 list: the transcription requests still use the old API and are skipped, "
+            "with no calls, until they are ported to /file-app/v4/tasks/trans-sum",
+            "pronte": [],
+        }
+    elif trascrivi or prova_trascrizioni or solo_trascrizioni:
         try:
             trascrizioni = _chiedi_trascrizioni(index, prova_trascrizioni, solo_trascrizioni)
         except Exception as e:  # noqa: BLE001
@@ -835,10 +1010,13 @@ def main(
             )
             return
         if trascrizioni["pronte"]:
-            print(f"  {len(trascrizioni['pronte'])} transcriptions ready: re-reading the list")
+
+
+            pronte_ids.update(trascrizioni["pronte"])
+            print(f"  {len(trascrizioni['pronte'])} transcriptions ready: reading the list again")
             data = fetch_file_list_direct()
             files = data["files"]
-            index = _indice(files)
+            index = _indice(files, prima, ledger)
 
     safe_write_json(INDEX_PATH, index)
 
@@ -859,8 +1037,10 @@ def main(
     errors = 0
     error_list = []
     consecutive_existing = 0
-    ledger = _load_version_ledger()
     ledger_dirty = False
+
+    oggi = _oggi()
+
     refreshed = 0
     nuove = 0
     fermato_presto = False
@@ -900,8 +1080,31 @@ def main(
 
         file_exists = out_txt.exists() and out_txt.stat().st_size > 100
         remote_key = _remote_version_key(f_info)
-        need, reason = _needs_download(file_id, remote_key, ledger, file_exists, force_ids)
+        need, reason = _needs_download(
+            file_id,
+            remote_key,
+            ledger,
+            file_exists,
+            force_ids,
+            oggi=oggi,
 
+            data_file=_data_sul_disco(out_name) if file_exists else None,
+            adesso=time.time(),
+        )
+        if reason == "fallita_invariata" and file_id in pronte_ids:
+            need, reason = True, "new"
+
+        if not need and reason == "fallita_invariata":
+
+            fallite_su_plaud.append(
+                {
+                    "id": file_id,
+                    "task_status": ledger[file_id].get("task_status"),
+                    "durata_s": f_info["duration_sec"],
+                    "richiesta_in_questo_giro": False,
+                }
+            )
+            continue
         if not need:
 
 
@@ -925,14 +1128,16 @@ def main(
             continue
 
         consecutive_existing = 0
-        if reason in ("version_newer", "forced"):
+        riscarico = reason in ("version_newer", "forced", PIU_VECCHIO_DELLA_VERSIONE)
+        if riscarico:
             refreshed += 1
-        tag = f"RE-DOWNLOAD ({reason}) " if reason in ("version_newer", "forced") else ""
+        tag = f"RE-DOWNLOAD ({reason}) " if riscarico else ""
 
         print(f"  [{i + 1}/{len(index)}] {tag}{out_name[:60]}...", end=" ", flush=True)
         try:
-            motivo, text = _scarica_e_salva(f_info, out_name, use_direct)
-        except Exception as e:  # noqa: BLE001 - retried at the end, then counts as an error
+            motivo, text = _scarica_e_salva(f_info, out_name)
+
+        except Exception as e:  # noqa: BLE001
             motivo, text = str(e)[:80], None
             if "timeout" in str(e).lower():
                 print("  Pausing 5s for timeout...")
@@ -941,13 +1146,23 @@ def main(
             _registra_riuscita(f_info, out_name, remote_key, text)
         elif motivo.startswith(FALLITA_SU_PLAUD):
             print(f"FAILED ON PLAUD (task_status {motivo[len(FALLITA_SU_PLAUD) :]})")
+            stato = int(motivo[len(FALLITA_SU_PLAUD) :])
+
+            prima_stato = (ledger.get(file_id) or {}).get("task_status")
+            if stato == pl_v4.SENZA_CODICE_V4 and isinstance(prima_stato, int):
+                stato = prima_stato
             fallite_su_plaud.append(
                 {
                     "id": file_id,
-                    "task_status": int(motivo[len(FALLITA_SU_PLAUD) :]),
+                    "task_status": stato,
                     "durata_s": f_info["duration_sec"],
+                    "richiesta_in_questo_giro": True,
                 }
             )
+
+            if remote_key is not None:
+                ledger[file_id] = _ledger_fallita(f_info, stato, ledger.get(file_id), oggi)
+                ledger_dirty = True
         else:
 
 
@@ -963,7 +1178,7 @@ def main(
     for i, f_info, out_name, remote_key in da_riprovare:
         print(f"  [{i + 1}/{len(index)}] again {out_name[:60]}...", end=" ", flush=True)
         try:
-            motivo, text = _scarica_e_salva(f_info, out_name, use_direct)
+            motivo, text = _scarica_e_salva(f_info, out_name)
         except Exception as e:  # noqa: BLE001
             motivo, text = str(e)[:80], None
         if motivo is None:
@@ -973,6 +1188,11 @@ def main(
             print(f"ERR: {motivo}")
             error_list.append({"id": f_info["id"], "name": f_info["filename"], "error": motivo})
         time.sleep(0.3)
+
+
+    scene_messe, scene_lette = _scene_nell_indice(index)
+    if scene_messe:
+        safe_write_json(INDEX_PATH, index)
 
 
     if error_list:
@@ -988,7 +1208,9 @@ def main(
         {
             "generato": datetime.now().isoformat(timespec="seconds"),
             "nell_elenco": len(index),
-            "totale_dichiarato": data.get("total"),
+
+            "totale_dichiarato": None,
+            "api": data.get("api"),
             "con_trascrizione": with_trans,
             "senza_trascrizione": len(index) - with_trans,
             "sul_disco_aggiornate": downloaded,
@@ -997,10 +1219,21 @@ def main(
             "in_errore": len(error_list),
             "errori": error_list,
             "fallite_su_plaud": len(fallite_su_plaud),
+
+            "fallite_su_plaud_richieste": sum(
+                1 for f in fallite_su_plaud if f.get("richiesta_in_questo_giro")
+            ),
             "fallite_su_plaud_elenco": fallite_su_plaud,
             "doppioni_messi_da_parte": spostati,
             "doppioni_messi_da_parte_in_tutto": doppioni_in_tutto(),
             "giro_completo": not fermato_presto,
+
+            "copie_prima_di_riscrivere": len(_COPIE_NEL_GIRO),
+
+            "tolte_da_plaud": tolte_da_plaud,
+
+            "scene_messe": scene_messe,
+            "scene_lette_dal_dettaglio": scene_lette,
             "trascrizioni_chieste": trascrizioni,
         },
     )
@@ -1009,11 +1242,15 @@ def main(
     print("=" * 60)
     print("FINAL RESULT")
     print(f"  Downloaded: {downloaded}")
-    print(f"  Refreshed:  {refreshed}  (remote version advanced / forced)")
+    print(
+        f"  Refreshed:  {refreshed}  (remote version moved ahead / file older than the version / forced)"
+    )
     print(f"  Skipped:    {skipped}  (no transcription on Plaud)")
     print(f"  Errors:     {errors}")
+    richieste = sum(1 for f in fallite_su_plaud if f.get("richiesta_in_questo_giro"))
     print(
-        f"  Failed on Plaud: {len(fallite_su_plaud)}  (the transcription on Plaud is missing, see the receipt)"
+        f"  Failed on Plaud: {len(fallite_su_plaud)}  (the transcription is not on Plaud, see the receipt; "
+        f"requested in this run {richieste}, the others at the same version as when they failed)"
     )
     print(f"  Output:     {OUTPUT_DIR}")
     print("=" * 60)
@@ -1030,19 +1267,13 @@ from pipeline_decorator import pipeline_step
 
 
 def _parse_args():
-    p = argparse.ArgumentParser(description="Plaud transcript downloader v2")
-
+    p = argparse.ArgumentParser(description="Plaud transcript downloader (Plaud 4.0)")
 
 
     p.add_argument(
         "--direct",
         action="store_true",
-        help="The default mode: Plaud API with the Mac app tokens, without Chrome (can be omitted)",
-    )
-    p.add_argument(
-        "--chrome",
-        action="store_true",
-        help="The old mode, inside a plaud.ai Chrome tab via osascript: only if requested",
+        help="Accepted and without effect: the download always uses the 4.0 API with the Mac app tokens",
     )
     p.add_argument(
         "--no-early-stop",
@@ -1113,7 +1344,6 @@ def run():
     args = _parse_args()
     trascrivi = args.trascrivi if args.trascrivi is not None else _impostazioni_plaud()["trascrivi"]
     main(
-        use_direct=not args.chrome,
         no_early_stop=args.no_early_stop,
         re_download=args.re_download,
         trascrivi=trascrivi,

@@ -4,6 +4,67 @@ Code session in the background, which uses your own claude login and runs only a
 Called as sb-motore.py inspiration <action> ...
 """
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -23,10 +84,57 @@ import sys
 import time
 from pathlib import Path
 
+
+
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parent.parent))
+
+import sb_forma  # noqa: E402
+from sb_forma import virgolette  # noqa: E402
+from sb_lingua import Coppie, F, L, lingua_dell_edizione, scegli  # noqa: E402
+
+
+
+from sb_nomi_edizione import COMANDO_TERMINALE, TER  # noqa: E402
+
+
+def _edizione():
+    ""
+
+
+    import types as _types
+
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "sb_nome_app", Path(__file__).resolve().parent / "sb_nome_app.py"
+        )
+        modulo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        return modulo
+
+    except Exception:  # noqa: BLE001
+        return _types.SimpleNamespace(SIGLA="SB")
+
+
+_EDIZIONE = _edizione()
+
+SIGLA_APP = str(getattr(_EDIZIONE, "SIGLA", "") or "SB")
+
+
+TERMINALE = str(getattr(_EDIZIONE, "TERMINALE", "") or "")
+TERMINALE_EN = TERMINALE or "the terminal"
+TERMINALE_EN_INIZIO = TERMINALE_EN[:1].upper() + TERMINALE_EN[1:]
+
+
+TERMINALE_STORIA = TERMINALE or "terminale"
+
 QUI = Path(__file__).resolve().parent
 ROOT = QUI.parents[1]
-if str(QUI) not in sys.path:
-    sys.path.insert(0, str(QUI))
 import sb_inspiration_root  # noqa: E402
 
 # The archive folder: inspiration.archive_dir in sbk.config.json (or SB_INSPIRATION_RADICE).
@@ -47,7 +155,9 @@ RILEGGI_LOG = CASA_ARCHIVIO / "rileggi.log"
 
 
 CAPISCI_DA_SOLO = CASA_ARCHIVIO / "capisci-da-solo.json"
-AGENT_CLI = os.environ.get("SB_AGENT_CLI") or "agent-cli"
+
+
+AGENT_CLI = os.environ.get("SB_AGENT_CLI") or COMANDO_TERMINALE or "agent-cli"
 
 
 
@@ -70,15 +180,6 @@ def _trova_claude():
 
 
 CLAUDE = _trova_claude()
-
-
-
-
-
-
-
-
-
 
 
 MODELLO_PER_LAVORO = {
@@ -120,6 +221,7 @@ IMPOSTAZIONI_ARRETRATI = (
     "voci_per_gruppo",
     "equivalente_per_sessione",
 )
+
 
 # What each background session sends to Claude, for the consent message (sb_own_claude).
 COSA_MANDATA = {
@@ -173,6 +275,7 @@ SCARICHI_IN_CORSO = CASA_ARCHIVIO / "scarichi-in-corso.json"
 
 
 LUCCHETTO_CFG = CASA_ARCHIVIO / ".capisci-da-solo.lock"
+
 
 
 
@@ -244,17 +347,34 @@ DOVE_LAVORA = {
     "altro": ("default", "inspiration"),
 }
 
-AVVISO_RIPRENDI = (
-    "resume. The user answered in SBK. Re-read RISPOSTE.json in this folder and continue from where you were, following "
-    "the folder's instructions. If you need anything else from the user, ask them here."
-)
+
+
+from titolare import T  # noqa: E402
+
+_AVVISO_RIPRENDI: Coppie = {
+    "valore": (
+        f"riprendi. {T.it.Nome} ha risposto in {SIGLA_APP}. Rileggi RISPOSTE.json in questa cartella e vai avanti da dove eri, seguendo "
+        "le istruzioni della cartella. Se ti serve altro da lui, chiediglielo qui.",
+        f"resume. {T.en.Nome} has replied in {SIGLA_APP}. Reread RISPOSTE.json in this folder and pick up where you left off, "
+        "following the folder's instructions. If you need anything else from them, ask here.",
+    )
+}
+AVVISO_RIPRENDI = scegli(_AVVISO_RIPRENDI)["valore"]
 
 
 
-AVVISO_SCOPE = (
-    "resume. The user changed the scope in SBK and confirmed it. Re-read RISPOSTE.json in this folder, the current scope "
-    "is in the scope field. Tell them here what changes in the work and what you redo, and continue with the new scope."
-)
+
+_AVVISO_SCOPE: Coppie = {
+    "valore": (
+        f"riprendi. {T.it.Nome} ha cambiato lo scope in {SIGLA_APP} e l'ha confermato. Rileggi RISPOSTE.json in questa cartella, lo scope "
+        "di adesso è nel campo scope. Digli qui cosa cambia nel lavoro e cosa rifai, e vai avanti con lo scope nuovo.",
+        f"resume. {T.en.Nome} has changed the scope in {SIGLA_APP} and confirmed it. Reread RISPOSTE.json in this folder, the "
+        "current scope is in the scope field. Tell them here what changes in the work and what you redo, then carry on with "
+        "the new scope.",
+    )
+}
+AVVISO_SCOPE = scegli(_AVVISO_SCOPE)["valore"]
+
 
 
 
@@ -267,258 +387,786 @@ RISPOSTE_FUORI_IMPRONTA = ("aggiornato", "scope", "scope_alla_partenza")
 SEGNAPOSTO_APERTURA = "da-avvisare-dopo-l-apertura"
 
 
-FRASI = {
-    "gia_partito": "Work on this idea has already started",
-    "solo_pronta": "Only an idea with a ready card can be started",
-    "scheda_sparita": "This idea's card can no longer be found on the Mac",
-    "fase_sbagliata_sessione": "For this idea, Work on it isn't needed right now",
-    "altra_sessione_in_apertura": "I'm already starting another job. Try again shortly",
-    "terminale_non_apre": "the terminal did not open the agent. Is it open? Try again",
-    "terminale_non_risponde": "the terminal is not responding. Is it open? Try again shortly",
-
-    "terminale_non_lo_trova": "the terminal can no longer find this agent. If it doesn't reappear I'll mark it closed on my own, and from there you can reopen it",
-    "cartella_lavoro": "I can't find where to put the working folder. Try again shortly, and if it happens again tell me in the terminal",
-
-
-    "sessione_chiusa_riapri": "The terminal job on this idea closed {quando}. What I wrote stays here, with Work on it I resume from there",
-    "sessione_chiusa_resta": "The terminal job on this idea closed. The card and the answers stay here",
-    "lavoro_chiuso": "The terminal job is no longer open. What I've written so far is in the result",
-    "lavoro_finito": "The job is done. The result is here",
-    "task_non_creata": "The job started, but ClickUp did not create the task. You can create it later, from the backlog",
-    "task_non_creata_ferma": "ClickUp did not create the task, the job did not start. Try again, or start without the task",
-    "task_senza_lista": 'No ClickUp list is set for your backlog, so I did not create the task. Put its id in sbk.config.json, "inspiration": {"clickup_lists": {"main": "<list id>"}}, or start without the task',
 
 
 
-    "avvia_task_nata": "The job started, the task is in Activities",
-    "avvia_task_c_era": "The job started. The task was already in Activities",
-    "avvia_task_c_era_clickup": "The job started. The task was already on ClickUp and stays that one",
-    "avvia_task_non_nata": "The job started. The task in Activities was not created, you can create it from the idea",
-
-    "avvia_task_eliminata": "The job started. You had deleted the task from Activities, you recreate it from the idea",
-    "avvia_task_delicato": "The job started. It's a sensitive matter, so I don't create the task",
-    "avvia_task_spenta": "The job started. Tasks from ideas are turned off, so I don't create it",
-    "avvia_descrizione_lavoro": "The job started on {quando} from an Inspiration idea, and you follow it from there",
-    "non_andata": "It didn't work, try again",
 
 
 
-    "agente_aperto_da_segnare": "The agent is already open in the terminal and you can talk to it there. Press again in a moment, so I find it here too without opening another one",
-
-    "agente_non_visto_in_terminale": "I don't see the agent I had opened in the terminal. If you closed it, press again in a couple of minutes and I'll open a new one",
-
-    "lavoro_aperto_scheda_di_prima": "The job agent is already open in the terminal with the previous card. To start it with the new one, close it in the terminal and press Start again",
-    "lavoro_aperto_permessi_di_prima": "The job agent is already open in the terminal with the previous permissions. To start it with the new ones, close it in the terminal and press Start again",
-    "lavoro_aperto_scheda_e_permessi_di_prima": "The job agent is already open in the terminal with the previous card and permissions. To start it with the new ones, close it in the terminal and press Start again",
-
-    "niente_da_capire": "I've already understood this idea, there's nothing to understand here right now",
-    "comprensione_in_corso": "I'm already understanding this idea. As soon as I'm done you'll see it here",
-    "scendono_da_soli": "The remaining ones I download and understand on my own, nothing is needed from you",
-
-    "scendono_da_soli_spento": "The remaining ones I'm already downloading. When they've arrived press again and I'll understand them",
-
-    "scende_gia": "I'm already downloading it, I'll understand it as soon as it arrives. Nothing is needed from you",
-    "scende_gia_spento": "I'm already downloading it. When it has arrived press again and I'll understand it",
 
 
+_FRASI: Coppie = {
+    "gia_partito": (
+        "Il lavoro su questo spunto è già partito",
+        "Work on this item has already started",
+    ),
+    "solo_pronta": (
+        "Si avvia solo uno spunto con la scheda pronta",
+        "Only an item with a ready card can be started",
+    ),
+    "scheda_sparita": (
+        "La scheda di questo spunto non si trova più sul Mac",
+        "This item's card can no longer be found on the Mac",
+    ),
+    "fase_sbagliata_sessione": (
+        "Per questo spunto adesso Ci lavoriamo non serve",
+        "For this item, Work on it isn't needed right now",
+    ),
+    "altra_sessione_in_apertura": (
+        "Sto già facendo partire un altro lavoro. Riprova fra poco",
+        "I'm already starting another job. Try again shortly",
+    ),
+    "terminale_non_apre": (
+        f"{TER.it.Nome} non ha aperto l'agente. È {TER.it.aperta}? Riprova",
+        f"{TERMINALE_EN_INIZIO} didn't open the agent. Is it open? Try again",
+    ),
+    "terminale_non_risponde": (
+        f"{TER.it.Nome} non risponde. È {TER.it.aperta}? Riprova fra poco",
+        f"{TERMINALE_EN_INIZIO} is not responding. Is it open? Try again shortly",
+    ),
 
-    "senza_accesso_tutte": "The remaining ones Instagram shows only to those who sign in with their account",
-    "fermi_uno_alla_volta": "The posts stuck by an error of mine restart on their own, one at a time",
-    "fermi_non_ripartono": "The posts stuck by an error of mine are not restarting now",
-    "col_si_da_soli": "The ones with your yes I open on my own, one at a time. Nothing is needed from you",
-    "fermi_uno_per_uno": "The remaining ones got stuck. Open them one by one and press Do it now",
-    "si_tenuto": "Your yes stays, it starts on its own as soon as possible",
-
-    "uno_parte_altri_in_fila": "One post I read now, the other {n} I read on my own, one at a time",
-    "uno_parte_altro_in_fila": "One post I read now, the other I read on my own later",
-    "uno_parte_altri_aspettano": "One post I read now, the other {n} are still waiting for your yes",
-    "uno_parte_altro_aspetta": "One post I read now, the other is still waiting for your yes",
-
-    "claude_manca": "I can't find Claude Code on this Mac, so I don't understand it yet. Install it and sign in with `claude`, the content has nothing to do with it",
-
-    "comprensione_non_partita": "It didn't start because of an error of mine, the content has nothing to do with it",
-    "comprensione_senza_esito": "Understanding was interrupted before finishing",
-    "comprensione_senza_memoria": "The Mac had no free memory for half an hour, I'll try again later",
-    "comprensione_tempo": "Understanding went past three hours and I stopped it",
-
-    "comprensione_a_vuoto_troppe": "It didn't start because of an error of mine {n} times, the content has nothing to do with it. I'll try again when you press Do it now",
-
-    "rilettura_senza_esito": "The re-read was interrupted before finishing",
-    "rilettura_non_partita": "The re-read didn't start because of an error of mine",
-    "rilettura_senza_memoria": "The Mac had no free memory for half an hour",
-    "rilettura_tempo": "The re-read went past three hours and was stopped",
-    "rilettura_senza_proposta": "The re-read finished without writing the proposal",
-    "rilettura_risposta_in_corso": "I'm still re-reading everything with your answer. As soon as I'm done you'll see it here",
-
-    "rilettura_risposta_in_fila": "I have your answer and I'll re-read everything as soon as I can. As soon as I'm done you'll see it here",
-    "rilettura_niente": "There's no answer of yours to re-read here right now",
-
-    "smistamento_non_partita": "sorting didn't start, claude didn't launch on the Mac",
-    "smistamento_senza_esito": "the sorting session closed without writing the outcome",
-    "smistamento_senza_memoria": "the Mac had no free memory for half an hour, I'll try again next round",
-    "smistamento_tempo": "the sorting session went past three hours and was stopped",
-
-    "lavoro_sconosciuto": "the job «{chi}» has no model of its own, it won't start",
-
-
-    "arretrati_senza_memoria": "the Mac had no free memory to start, the idea goes back in the queue",
-    "arretrati_memoria_alta": "the Mac's memory rose too high, I stopped the re-read and the idea goes back in the queue",
-    "arretrati_non_partita": "the re-read didn't start, claude didn't launch on the Mac",
-    "arretrati_tempo": "the re-read went past three hours and was stopped",
-    "arretrati_senza_esito": "the re-read closed without writing the outcome",
-    "arretrati_acceso": "backlog re-read on, group of {n} ideas",
-    "arretrati_spento": "backlog re-read off",
-    "arretrati_senza_impostazioni": "the backlog re-read numbers are missing ({chiavi}), it won't start",
-    "arretrati_gruppo_finito": "group done, {n} ideas re-read, the backlog re-read stops until the next turn-on",
-    "arretrati_storte": "two re-reads in a row ended badly, the backlog re-read stops",
-    "arretrati_non_permesso": "the Claude Code session didn't start, the backlog re-read stops",
-    "arretrati_preparatore": "the idea's entry didn't get prepared, the backlog re-read stops",
-    "arretrati_cambiato": "the idea changed while I was re-reading it ({cosa}), the new proposal didn't go in",
-    "arretrati_verifica_rossa": "the row check isn't green, the new proposal didn't go in",
-    "arretrati_senza_riga": "the re-read didn't leave the idea's row, the new proposal didn't go in",
-    "arretrati_scritto": "new proposal written",
-    "arretrati_uguale": "the re-read proposal is the same as the previous one",
-    "arretrati_rimandata": "the user's controls were busy, the idea goes back in the queue",
-    "arretrati_non_presa": "the archive didn't take the proposal ({motivo})",
-
-    "arretrati_cara": "re-reading {voce} cost {costo} of equivalent, over the {tetto}, the backlog re-read stops",
-    "arretrati_costo_non_letto": "the cost of re-reading {voce} can't be read, the backlog re-read stops",
-    "archivio_vecchio": "The archive on the Mac doesn't know this action yet. Update it and try again",
-
-    "smista_senza_proposta": "For this idea I don't have a proposal yet for where it goes. Choose with Change",
-    "smista_gia": "This idea is already sorted. If you want to change it, Reset first",
-    "smista_in_corso": "I'm already sending another idea. Try again shortly",
-    "smista_lista_sparita": "The list {lista} is no longer on ClickUp, I didn't create the task. Choose another outcome or tell me in the terminal",
-    "smista_task_no": "ClickUp didn't create the task in {lista}. Try again shortly, the idea stays as it was",
-    "smista_esito": "I don't know this outcome",
-
-    "lettore_assente": "Re-reading needs leggi-dm.py, a script of your Inspiration archive that SBK does not ship",
-    "rilettura_in_corso": "I'm already re-reading your DM. Wait for it to finish",
-    "rilettura_non_riuscita": "I couldn't read your DM on Slack. Try again shortly, and if it happens again tell me in the terminal",
+    "terminale_non_lo_trova": (
+        f"{TER.it.Nome} non trova più questo agente. Se non ricompare lo segno chiuso da solo, e da lì lo riapri",
+        f"{TERMINALE_EN_INIZIO} can no longer find this agent. If it doesn't reappear I'll mark it closed on my own, and from there you can reopen it",
+    ),
+    "cartella_lavoro": (
+        f"Non trovo dove mettere la cartella di lavoro. Riprova fra poco, e se succede ancora dimmelo {TER.it.dentro}",
+        f"I can't find where to put the working folder. Try again shortly, and if it happens again tell me in {TERMINALE_EN}",
+    ),
 
 
-    "scope_riferimento": "Done, I'm keeping it as a reference",
-    "scope_non_serve": "Done, I'm filing it among the ones that aren't needed",
-    "scope_attivita": "Done, it's in Activities",
-    "scope_attivita_c_era": "It was already in Activities, I didn't make another one",
-    "scope_team": "Done, I sent it to the team in {lista}",
-    "scope_team_c_era": "The task for the team already existed, I didn't make another one",
-
-    "scope_avanti": "Confirmed. Whenever you want, open the agent below",
-
-
-    "scope_confermato": "Done, the scope is confirmed",
-    "scope_raddrizzato": "I took what you told me, I'm re-reading the idea with your words",
-    "scope_raddrizzato_giusto": "I took what you told me and the scope is confirmed",
-    "scope_risposte": "I have your answers, I'm re-reading the idea with what you told me",
-    "scope_non_ancora": "I'm still understanding it. When I'm done I'll tell you what I understood",
-    "scope_senza_strada": "I still don't know what to do with this idea. Tell me with Correct",
-    "scope_valore": "I don't know this choice",
-    "scope_tipo_senza_strada": "The type is chosen only for a study or a development",
-    "scope_gia": "This idea's scope is already confirmed",
-    "scope_uscito": "This idea has already gone out. If you want to change it, Reopen first",
-    "scope_a_voce_in_arrivo": "I'm still listening to your audio. When I've understood it you can confirm",
-    "scope_risposte_illeggibili": "I didn't receive the answers properly, try again",
-    "scope_delicato": "It's a sensitive matter, I won't file it anywhere on my own. Tell me where it goes",
-    "scope_task_spenta": "For now I don't create the task",
-
-
-    "scope_senza_task": "Done, it's to-do. The task isn't there yet",
-    "crea_task_niente": "This idea isn't a to-do, there's no task to create here",
-
-    "scope_task_di_prima": "Done, it's a to-do. The previous task already exists and stays where it is, {dove}",
-    "scope_task_due": "Done, now there are two tasks, one {qui} and one {li}",
-
-    "scope_cambiato": "The scope changed while you were looking at it. Re-read it and then decide",
-
-    "scope_parole_prima_di_uscire": "I took what you told me and I'm re-reading the idea. When I'm done you confirm it",
-
-    "scope_parole_prima_di_uscire_agente": "I took your words. With the agent open in the terminal I'm not re-reading the idea",
-
-    "scope_agente_aperto": "With the agent open in the terminal you change the scope there, by talking to it. Here I didn't change anything",
-
-    "scope_rifai_lavoro_aperto": "The job already started in the terminal. If it has to be redone with the new scope, tell the agent there. Here I didn't change anything",
-
-    "scope_delicato_esce": "Done, it's a to-do. It's sensitive, so I don't create the task",
-    "crea_task_delicato": "For a sensitive matter I don't create the task",
-
-    "letto_aspetta_scheda": "The research hasn't written the card yet. When it's there you read it and say Read",
-    "avvia_studio": "A study doesn't get started. When the card is there you read it and say Read",
-
-    "scope_proposta_presa": "Done, I took the new proposal and the scope is confirmed this way",
-    "scope_niente_proposta": "There's no new proposal to take",
-    "scope_prendi_da_sola": "The new proposal is taken on its own, with no other choices",
-
-    "letto": "Done, you've read it",
-    "letto_niente": "Read applies only to a study with a confirmed scope",
-    "scope_attivita_no": "The task didn't go into Activities, the idea stays as it was. Try again shortly",
-
-    "scope_attivita_eliminata": "You had deleted this task from Activities, I didn't make another one",
-
-
-    "rifai_task_nata": "Done, the task is back in Activities",
-    "rifai_niente": "In Activities there's no deleted task for this idea, I didn't make another one",
-
-
-    "task_descrizione_no": "Only the description didn't get written, add it yourself if needed",
-    "scope_tieni_o_rifai": "Choose one thing only, keep or redo",
-    "scope_niente_da_rifare": "With the new scope there's nothing to redo",
-    "scope_tieni": "I keep what was there, marked as seen with the new scope",
-
-    "scope_rifai": "It goes back to to-do with the new scope and restarts on your click. The previous one you can still read",
-    "riapri": "The idea goes back to scope-to-confirm",
-
-    "tutte_una_alla_volta": "Answer one question at a time, so I don't also close the ones you don't see",
-    "riapri_con_task": "The idea goes back to scope-to-confirm. The task stays where it is",
-    "riapri_niente": "This idea hasn't gone out, there's nothing to reopen",
-
-
-    "impostazione_sconosciuta": "This setting doesn't exist, I didn't change anything",
-    "impostazione_solo_lettura": "This one can only be viewed from here, I didn't change anything",
-    "impostazione_valore": "Here you choose on or off, I didn't change anything",
-    "impostazione_giorni": "You choose a number from {minimo} to {massimo}, I didn't change anything",
+    "sessione_chiusa_riapri": (
+        f"Il lavoro {TER.it.dentro} su questo spunto si è chiuso {{quando}}. Quello che ho scritto resta qui, con Ci lavoriamo riparto da lì",
+        f"The job in {TERMINALE_EN} on this item closed {{quando}}. What I wrote stays here, with Work on it I resume from there",
+    ),
+    "sessione_chiusa_resta": (
+        f"Il lavoro su questo spunto {TER.it.dentro} si è chiuso. La scheda e le risposte restano qui",
+        f"The job on this item in {TERMINALE_EN} closed. The card and the answers stay here",
+    ),
+    "lavoro_chiuso": (
+        f"Il lavoro {TER.it.dentro} non è più aperto. Quello che ho scritto finora è nel ritorno",
+        f"The job in {TERMINALE_EN} is no longer open. What I've written so far is in the result",
+    ),
+    "lavoro_finito": (
+        "Il lavoro è finito. Il ritorno è qui",
+        "The job is done. The result is here",
+    ),
 
 
 
-    "lista_coppie": "I didn't understand which ideas to confirm, open the list again and try again",
-    "lista_strada": "Together you can only confirm references, studies and developments",
-    "lista_confermati": "Confirmed {n}",
-    "lista_confermati_uno": "Confirmed 1",
-    "lista_con_fuori": "{k} I left out, look at them one by one",
-    "lista_con_fuori_uno": "1 I left out, open it and decide there",
-    "lista_niente": "I didn't confirm anything, look at them one by one",
-    "lista_fuori_non_c_e": "I can't find it anymore",
-    "lista_fuori_versione": "It changed while you were looking",
-    "lista_fuori_strada": "This one is confirmed only by opening it",
-    "lista_fuori_strada_cambiata": "What we do with it has now changed",
-    "lista_fuori_passo": "It's no longer waiting for your Right",
-    "lista_fuori_gia": "It was already confirmed",
-    "lista_fuori_domande": "It has a question for you",
-    "lista_fuori_delicato": "It's a sensitive matter, open it and decide there",
-    "lista_fuori_perche_confermato": "You had already confirmed the reason yourself, open it and decide there",
-    "lista_fuori_agente": "You're talking to the agent about it, it's decided there",
-    "lista_fuori_lavoro": "The job has already started",
-    "lista_fuori_rilettura": "I'm re-reading it, wait for it to finish",
-    "lista_fuori_in_arrivo": "A word from you is on its way, wait for it to arrive",
-    "lista_fuori_passi_fatti": "There are steps done with a previous scope, open it and decide there",
-    "lista_fuori_nuovo": "It's a new proposal, open it and decide there",
-    "lista_fuori_non_andata": "It didn't work, open it and try again there",
+    "avvia_task_nata": (
+        "Il lavoro è partito, la task è in Attività",
+        "The job started, the task is in Activities",
+    ),
+    "avvia_task_c_era": (
+        "Il lavoro è partito. La task c'era già in Attività",
+        "The job started. The task was already in Activities",
+    ),
+    "avvia_task_c_era_clickup": (
+        "Il lavoro è partito. La task c'era già su ClickUp e resta quella",
+        "The job started. The task was already on ClickUp and stays that one",
+    ),
+    "avvia_task_non_nata": (
+        "Il lavoro è partito. La task in Attività non è nata, la puoi creare dallo spunto",
+        "The job started. The task in Activities was not created, you can create it from the item",
+    ),
 
-    "lista_riaperti": "{n} go back to confirm, including the reason you had confirmed together",
-    "lista_riaperti_uno": "1 goes back to confirm, including the reason you had confirmed together",
-    "lista_annulla_niente": "In this group there's nothing left to undo",
-    "lista_annulla_fuori": "{k} stay confirmed",
-    "lista_annulla_fuori_uno": "1 stays confirmed",
-    "lista_resta_a_mano": "You confirmed it again yourself",
-    "lista_resta_riaperto": "You already sent it back to confirm yourself",
-    "lista_resta_letto": "You already marked it read",
-    "lista_resta_agente": "You opened the agent",
-    "lista_resta_lavoro": "The job started",
-    "lista_resta_scheda": "The card already exists",
-    "lista_resta_contesto": "The context is already written",
-    "lista_resta_task": "It has a task",
-    "lista_resta_non_andata": "It didn't work, open it and use Reopen",
+    "avvia_task_eliminata": (
+        "Il lavoro è partito. La task l'avevi eliminata da Attività, la rifai dallo spunto",
+        "The job started. You had deleted the task from Activities, you recreate it from the item",
+    ),
+    "avvia_task_delicato": (
+        "Il lavoro è partito. È una cosa delicata, quindi la task non la creo",
+        "The job started. It's a sensitive matter, so I don't create the task",
+    ),
+    "avvia_task_spenta": (
+        "Il lavoro è partito. Le task dagli spunti sono spente, quindi non la creo",
+        "The job started. Tasks from items are turned off, so I don't create it",
+    ),
+    "avvia_descrizione_lavoro": (
+        "Il lavoro è partito il {quando} da uno spunto di Inspiration, e lo segui da lì",
+        "The job started on {quando} from an Inspiration item, and you follow it from there",
+    ),
+    "non_andata": ("Non è andata, riprova", "It didn't work, try again"),
+
+
+
+    "agente_aperto_da_segnare": (
+        f"L'agente è già aperto {TER.it.dentro} e ci puoi parlare lì. Premi di nuovo fra un momento, così lo ritrovo anche qui senza aprirne un altro",
+        f"The agent is already open in {TERMINALE_EN} and you can talk to it there. Press again in a moment, so I find it here too without opening another one",
+    ),
+
+    "agente_non_visto_nel_terminale": (
+        f"{TER.it.Dentro} non vedo l'agente che avevo aperto. Se l'hai chiuso tu, premi di nuovo fra un paio di minuti e ne apro uno nuovo",
+        f"I don't see the agent I had opened in {TERMINALE_EN}. If you closed it, press again in a couple of minutes and I'll open a new one",
+    ),
+
+    "lavoro_aperto_scheda_di_prima": (
+        f"L'agente del lavoro è già aperto {TER.it.dentro} con la scheda di prima. Per farlo partire con quella nuova chiudilo {TER.it.dentro} e premi di nuovo Avvia",
+        f"The job agent is already open in {TERMINALE_EN} with the previous card. To start it with the new one, close it in {TERMINALE_EN} and press Start again",
+    ),
+    "lavoro_aperto_permessi_di_prima": (
+        f"L'agente del lavoro è già aperto {TER.it.dentro} con i permessi di prima. Per farlo partire con quelli nuovi chiudilo {TER.it.dentro} e premi di nuovo Avvia",
+        f"The job agent is already open in {TERMINALE_EN} with the previous permissions. To start it with the new ones, close it in {TERMINALE_EN} and press Start again",
+    ),
+    "lavoro_aperto_scheda_e_permessi_di_prima": (
+        f"L'agente del lavoro è già aperto {TER.it.dentro} con la scheda e i permessi di prima. Per farlo partire con quelli nuovi chiudilo {TER.it.dentro} e premi di nuovo Avvia",
+        f"The job agent is already open in {TERMINALE_EN} with the previous card and permissions. To start it with the new ones, close it in {TERMINALE_EN} and press Start again",
+    ),
+
+    "niente_da_capire": (
+        "Questo spunto l'ho già capito, qui non c'è niente da capire adesso",
+        "I've already understood this item, there's nothing to understand here right now",
+    ),
+    "comprensione_in_corso": (
+        "Sto già capendo questo spunto. Appena ho finito lo vedi qui",
+        "I'm already understanding this item. As soon as I'm done you'll see it here",
+    ),
+    "scendono_da_soli": (
+        "Quelli che restano li scarico e li capisco da solo, da te non serve niente",
+        "The remaining ones I download and understand on my own, nothing is needed from you",
+    ),
+
+    "scendono_da_soli_spento": (
+        "Quelli che restano li sto già scaricando. Quando sono arrivati premi di nuovo e li capisco",
+        "The remaining ones I'm already downloading. When they've arrived press again and I'll understand them",
+    ),
+
+    "scende_gia": (
+        "Lo sto già scaricando, lo capisco appena arriva. Da te non serve niente",
+        "I'm already downloading it, I'll understand it as soon as it arrives. Nothing is needed from you",
+    ),
+    "scende_gia_spento": (
+        "Lo sto già scaricando. Quando è arrivato premi di nuovo e lo capisco",
+        "I'm already downloading it. When it has arrived press again and I'll understand it",
+    ),
+
+
+
+    "senza_accesso_tutte": (
+        "Quelli che restano Instagram li mostra solo a chi entra col suo account",
+        "The remaining ones Instagram shows only to those who sign in with their account",
+    ),
+    "fermi_uno_alla_volta": (
+        "I post fermi per un mio errore ripartono da soli uno alla volta",
+        "The posts stuck by an error of mine restart on their own, one at a time",
+    ),
+    "fermi_non_ripartono": (
+        "I post fermi per un mio errore non ripartono adesso",
+        "The posts stuck by an error of mine are not restarting now",
+    ),
+    "col_si_da_soli": (
+        "Quelli col tuo sì li apro da solo, uno alla volta. Da te non serve niente",
+        "The ones with your yes I open on my own, one at a time. Nothing is needed from you",
+    ),
+    "fermi_uno_per_uno": (
+        "Quelli che restano si sono fermati. Aprili uno per uno e premi Fallo adesso",
+        "The remaining ones got stuck. Open them one by one and press Do it now",
+    ),
+    "si_tenuto": (
+        "Il tuo sì resta, parte da solo appena si può",
+        "Your yes stays, it starts on its own as soon as possible",
+    ),
+
+    "uno_parte_altri_in_fila": (
+        "Un post lo leggo adesso, gli altri {n} li leggo da solo, uno alla volta",
+        "One post I read now, the other {n} I read on my own, one at a time",
+    ),
+    "uno_parte_altro_in_fila": (
+        "Un post lo leggo adesso, l'altro lo leggo da solo dopo",
+        "One post I read now, the other I read on my own later",
+    ),
+    "uno_parte_altri_aspettano": (
+        "Un post lo leggo adesso, gli altri {n} aspettano ancora il tuo sì",
+        "One post I read now, the other {n} are still waiting for your yes",
+    ),
+    "uno_parte_altro_aspetta": (
+        "Un post lo leggo adesso, l'altro aspetta ancora il tuo sì",
+        "One post I read now, the other is still waiting for your yes",
+    ),
+
+
+
+
+
+    "claude_manca": (
+        "Su questo Mac non trovo Claude, quindi non lo capisco ancora. È un mio errore, il contenuto non c'entra",
+        "I can't find Claude Code on this Mac, so I don't understand it yet. Install it and sign in with `claude`, the content has nothing to do with it",
+    ),
+
+
+
+    "comprensione_non_partita": (
+        "Non è partita per un mio errore, il contenuto non c'entra",
+        "It didn't start because of an error of mine, the content has nothing to do with it",
+    ),
+    "comprensione_senza_esito": (
+        "La comprensione si è interrotta prima di finire",
+        "Understanding was interrupted before finishing",
+    ),
+    "comprensione_senza_memoria": (
+        "Il Mac non ha avuto memoria libera per mezz'ora, riprovo più tardi",
+        "The Mac had no free memory for half an hour, I'll try again later",
+    ),
+    "comprensione_tempo": (
+        "La comprensione è andata oltre le tre ore e l'ho fermata",
+        "Understanding went past three hours and I stopped it",
+    ),
+
+    "comprensione_a_vuoto_troppe": (
+        "Non è partita per un mio errore {n} volte, il contenuto non c'entra. Ci riprovo quando premi Fallo adesso",
+        "It didn't start because of an error of mine {n} times, the content has nothing to do with it. I'll try again when you press Do it now",
+    ),
+
+    "rilettura_senza_esito": (
+        "La rilettura si è interrotta prima di finire",
+        "The re-read was interrupted before finishing",
+    ),
+    "rilettura_non_partita": (
+        "La rilettura non è partita per un mio errore",
+        "The re-read didn't start because of an error of mine",
+    ),
+    "rilettura_senza_memoria": (
+        "Il Mac non ha avuto memoria libera per mezz'ora",
+        "The Mac had no free memory for half an hour",
+    ),
+    "rilettura_tempo": (
+        "La rilettura ha superato le tre ore ed è stata fermata",
+        "The re-read went past three hours and was stopped",
+    ),
+    "rilettura_senza_proposta": (
+        "La rilettura ha finito senza scrivere la proposta",
+        "The re-read finished without writing the proposal",
+    ),
+    "rilettura_risposta_in_corso": (
+        "Sto ancora rileggendo tutto con la tua risposta. Appena ho finito lo vedi qui",
+        "I'm still re-reading everything with your answer. As soon as I'm done you'll see it here",
+    ),
+
+    "rilettura_risposta_in_fila": (
+        "Ho la tua risposta e rileggo tutto appena posso. Appena ho finito lo vedi qui",
+        "I have your answer and I'll re-read everything as soon as I can. As soon as I'm done you'll see it here",
+    ),
+    "rilettura_niente": (
+        "Qui non c'è una tua risposta da rileggere adesso",
+        "There's no answer of yours to re-read here right now",
+    ),
+
+    "smistamento_non_partita": (
+        "lo smistamento non è partito, claude non si è avviato sul Mac",
+        "sorting didn't start, claude didn't launch on the Mac",
+    ),
+    "smistamento_senza_esito": (
+        "la sessione dello smistamento si è chiusa senza scrivere l'esito",
+        "the sorting session closed without writing the outcome",
+    ),
+    "smistamento_senza_memoria": (
+        "il Mac non ha avuto memoria libera per mezz'ora, riprovo al prossimo giro",
+        "the Mac had no free memory for half an hour, I'll try again next round",
+    ),
+    "smistamento_tempo": (
+        "la sessione dello smistamento ha superato le tre ore ed è stata fermata",
+        "the sorting session went past three hours and was stopped",
+    ),
+
+    "lavoro_sconosciuto": (
+        "il lavoro «{chi}» non ha un modello suo, non parte",
+        "the job “{chi}” has no model of its own, it won't start",
+    ),
+
+
+    "arretrati_senza_memoria": (
+        "il Mac non aveva memoria libera per partire, lo spunto torna in fila",
+        "the Mac had no free memory to start, the item goes back in the queue",
+    ),
+    "arretrati_memoria_alta": (
+        "la memoria del Mac è salita troppo, ho fermato la rilettura e lo spunto torna in fila",
+        "the Mac's memory rose too high, I stopped the re-read and the item goes back in the queue",
+    ),
+    "arretrati_non_partita": (
+        "la rilettura non è partita, claude non si è avviato sul Mac",
+        "the re-read didn't start, claude didn't launch on the Mac",
+    ),
+    "arretrati_tempo": (
+        "la rilettura ha superato le tre ore ed è stata fermata",
+        "the re-read went past three hours and was stopped",
+    ),
+    "arretrati_senza_esito": (
+        "la rilettura si è chiusa senza scrivere l'esito",
+        "the re-read closed without writing the outcome",
+    ),
+    "arretrati_acceso": (
+        "rilettura degli arretrati accesa, gruppo di {n} spunti",
+        "backlog re-read on, group of {n} items",
+    ),
+    "arretrati_spento": ("rilettura degli arretrati spenta", "backlog re-read off"),
+    "arretrati_senza_impostazioni": (
+        "mancano i numeri della rilettura degli arretrati ({chiavi}), non parte",
+        "the backlog re-read numbers are missing ({chiavi}), it won't start",
+    ),
+    "arretrati_gruppo_finito": (
+        "gruppo finito, {n} spunti riletti, la rilettura degli arretrati si ferma fino al prossimo accendi",
+        "group done, {n} items re-read, the backlog re-read stops until the next turn-on",
+    ),
+    "arretrati_storte": (
+        "due riletture di fila sono finite male, la rilettura degli arretrati si ferma",
+        "two re-reads in a row ended badly, the backlog re-read stops",
+    ),
+    "arretrati_preparatore": (
+        "l'ingresso dello spunto non si è preparato, la rilettura degli arretrati si ferma",
+        "the item's entry didn't get prepared, the backlog re-read stops",
+    ),
+    "arretrati_cambiato": (
+        "lo spunto è cambiato mentre lo rileggevo ({cosa}), la proposta nuova non è entrata",
+        "the item changed while I was re-reading it ({cosa}), the new proposal didn't go in",
+    ),
+    "arretrati_verifica_rossa": (
+        "la verifica della riga non è verde, la proposta nuova non è entrata",
+        "the row check isn't green, the new proposal didn't go in",
+    ),
+    "arretrati_senza_riga": (
+        "la rilettura non ha lasciato la riga dello spunto, la proposta nuova non è entrata",
+        "the re-read didn't leave the item's row, the new proposal didn't go in",
+    ),
+    "arretrati_scritto": ("proposta nuova scritta", "new proposal written"),
+    "arretrati_uguale": (
+        "la proposta riletta è uguale a quella di prima",
+        "the re-read proposal is the same as the previous one",
+    ),
+    "arretrati_rimandata": (
+        f"i gesti {T.it.di} erano occupati, lo spunto torna in fila",
+        "the user's gestures were busy, the item goes back in the queue",
+    ),
+    "arretrati_non_presa": (
+        "l'archivio non ha preso la proposta ({motivo})",
+        "the archive didn't take the proposal ({motivo})",
+    ),
+
+    "arretrati_cara": (
+        "la rilettura di {voce} è costata {costo} di equivalente, oltre i {tetto}, la rilettura degli arretrati si ferma",
+        "re-reading {voce} cost {costo} of equivalent, over the {tetto}, the backlog re-read stops",
+    ),
+    "arretrati_costo_non_letto": (
+        "il costo della rilettura di {voce} non si legge, la rilettura degli arretrati si ferma",
+        "the cost of re-reading {voce} can't be read, the backlog re-read stops",
+    ),
+    "archivio_vecchio": (
+        "L'archivio sul Mac non conosce ancora questo gesto. Aggiornalo e riprova",
+        "The archive on the Mac doesn't know this gesture yet. Update it and try again",
+    ),
+
+    "smista_senza_proposta": (
+        "Per questo spunto non ho ancora una proposta di dove va. Scegli tu con Cambia",
+        "For this item I don't have a proposal yet for where it goes. Choose with Change",
+    ),
+    "smista_gia": (
+        "Questo spunto è già smistato. Se vuoi cambiarlo, prima Rimetti",
+        "This item is already sorted. If you want to change it, Reset first",
+    ),
+    "smista_in_corso": (
+        "Sto già mandando un altro spunto. Riprova fra poco",
+        "I'm already sending another item. Try again shortly",
+    ),
+
+    "smista_in_corso_audio": (
+        "Sto finendo con un altro spunto. Il tuo audio lo prendo subito dopo",
+        "I'm finishing another item. I'll get to your audio right after",
+    ),
+    "smista_esito": ("Questo esito non lo conosco", "I don't know this outcome"),
+
+    "lettore_assente": (
+        f"Il lettore del tuo DM non si trova sul Mac. Dimmelo {TER.it.dentro}",
+        f"The reader for your DM isn't on the Mac. Tell me in {TERMINALE_EN}",
+    ),
+    "rilettura_in_corso": (
+        "Sto già rileggendo il tuo DM. Aspetta che finisca",
+        "I'm already re-reading your DM. Wait for it to finish",
+    ),
+    "rilettura_non_riuscita": (
+        f"Non sono riuscito a leggere il tuo DM su Slack. Riprova fra poco, e se succede ancora dimmelo {TER.it.dentro}",
+        f"I couldn't read your DM on Slack. Try again shortly, and if it happens again tell me in {TERMINALE_EN}",
+    ),
+
+
+    "scope_riferimento": (
+        "Fatto, lo tengo come riferimento",
+        "Done, I'm keeping it as a reference",
+    ),
+    "scope_non_serve": (
+        "Fatto, lo metto fra quelli che non servono",
+        "Done, I'm filing it among the ones that aren't needed",
+    ),
+    "scope_attivita": ("Fatto, è in Attività", "Done, it's in Activities"),
+    "scope_attivita_c_era": (
+        "Era già in Attività, non ne ho fatta un'altra",
+        "It was already in Activities, I didn't make another one",
+    ),
+    "scope_team": (
+        "Fatto, l'ho mandata al team in {lista}",
+        "Done, I sent it to the team in {lista}",
+    ),
+    "scope_team_c_era": (
+        "La task per il team c'era già, non ne ho fatta un'altra",
+        "The task for the team already existed, I didn't make another one",
+    ),
+
+    "scope_avanti": (
+        "Confermato. Quando vuoi, apri l'agente qui sotto",
+        "Confirmed. Whenever you want, open the agent below",
+    ),
+
+
+    "scope_confermato": ("Fatto, lo scope è confermato", "Done, the scope is confirmed"),
+    "scope_raddrizzato": (
+        "Ho preso quello che mi hai detto, rileggo lo spunto con le tue parole",
+        "I took what you told me, I'm re-reading the item with your words",
+    ),
+    "scope_raddrizzato_giusto": (
+        "Ho preso quello che mi hai detto e lo scope è confermato",
+        "I took what you told me and the scope is confirmed",
+    ),
+    "scope_risposte": (
+        "Ho le tue risposte, rileggo lo spunto con quello che mi hai detto",
+        "I have your answers, I'm re-reading the item with what you told me",
+    ),
+
+
+    "scope_raddrizzato_campi": (
+        "Ho preso quello che hai scelto, rileggo lo spunto",
+        "I took what you chose and I'm re-reading the item",
+    ),
+    "scope_risposte_agente": (
+        f"Ho le tue risposte, le passo all'agente {TER.it.dentro}",
+        f"I have your answers, I'm passing them to the agent in {TERMINALE_EN}",
+    ),
+    "scope_risposte_agente_audio": (
+        f"Ho il tuo audio, lo passo all'agente {TER.it.dentro}",
+        f"I have your audio, I'm passing it to the agent in {TERMINALE_EN}",
+    ),
+    "scope_non_ancora": (
+        "Lo sto ancora capendo. Quando ho finito ti dico cosa ho capito",
+        "I'm still understanding it. When I'm done I'll tell you what I understood",
+    ),
+    "scope_senza_strada": (
+        "Non so ancora cosa farne di questo spunto. Dimmelo con Raddrizza",
+        "I still don't know what to do with this item. Tell me with Correct",
+    ),
+    "scope_valore": ("Questa scelta non la conosco", "I don't know this choice"),
+    "scope_tipo_senza_strada": (
+        "Il tipo si sceglie solo per uno studio o per uno sviluppo",
+        "The type is chosen only for a study or a development",
+    ),
+    "scope_gia": (
+        "Lo scope di questo spunto è già confermato",
+        "This item's scope is already confirmed",
+    ),
+    "scope_uscito": (
+        "Questo spunto è già uscito. Se vuoi cambiarlo, prima Riapri",
+        "This item has already gone out. If you want to change it, Reopen first",
+    ),
+    "scope_a_voce_in_arrivo": (
+        "Sto ancora ascoltando il tuo audio. Quando l'ho capito puoi confermare",
+        "I'm still listening to your audio. When I've understood it you can confirm",
+    ),
+    "scope_risposte_illeggibili": (
+        "Le risposte non le ho ricevute bene, riprova",
+        "I didn't receive the answers properly, try again",
+    ),
+    "scope_delicato": (
+        "È una cosa delicata, non la metto da nessuna parte da solo. Dimmi tu dove va",
+        "It's a sensitive matter, I won't file it anywhere on my own. Tell me where it goes",
+    ),
+    "scope_task_spenta": ("Per ora la task non la creo", "For now I don't create the task"),
+
+
+    "scope_senza_task": (
+        "Fatto, è da fare. La task non c'è ancora",
+        "Done, it's to-do. The task isn't there yet",
+    ),
+    "crea_task_niente": (
+        "Questo spunto non è una cosa da fare, qui non c'è una task da creare",
+        "This item isn't a to-do, there's no task to create here",
+    ),
+
+    "scope_task_di_prima": (
+        "Fatto, è una cosa da fare. La task di prima c'è già e resta dov'è, {dove}",
+        "Done, it's a to-do. The previous task already exists and stays where it is, {dove}",
+    ),
+    "scope_task_due": (
+        "Fatto, adesso le task sono due, una {qui} e una {li}",
+        "Done, now there are two tasks, one {qui} and one {li}",
+    ),
+
+    "scope_cambiato": (
+        "Lo scope è cambiato mentre lo guardavi. Rileggilo e poi decidi",
+        "The scope changed while you were looking at it. Re-read it and then decide",
+    ),
+
+    "scope_parole_prima_di_uscire": (
+        "Ho preso quello che mi hai detto e rileggo lo spunto. Quando ho finito lo confermi tu",
+        "I took what you told me and I'm re-reading the item. When I'm done you confirm it",
+    ),
+
+    "scope_parole_prima_di_uscire_agente": (
+        f"Ho preso le tue parole. Con l'agente aperto {TER.it.dentro} lo spunto non lo rileggo io",
+        f"I took your words. With the agent open in {TERMINALE_EN} I'm not re-reading the item",
+    ),
+
+    "scope_agente_aperto": (
+        f"Con l'agente aperto {TER.it.dentro} lo scope lo cambi lì, parlando con lui. Qui non ho cambiato niente",
+        f"With the agent open in {TERMINALE_EN} you change the scope there, by talking to it. Here I didn't change anything",
+    ),
+
+    "scope_rifai_lavoro_aperto": (
+        f"Il lavoro è già partito {TER.it.dentro}. Se va rifatto con lo scope nuovo dillo all'agente lì. Qui non ho cambiato niente",
+        f"The job already started in {TERMINALE_EN}. If it has to be redone with the new scope, tell the agent there. Here I didn't change anything",
+    ),
+
+    "scope_delicato_esce": (
+        "Fatto, è una cosa da fare. È delicata, quindi la task non la creo",
+        "Done, it's a to-do. It's sensitive, so I don't create the task",
+    ),
+    "crea_task_delicato": (
+        "Per una cosa delicata la task non la creo",
+        "For a sensitive matter I don't create the task",
+    ),
+
+    "letto_aspetta_scheda": (
+        "La ricerca non ha ancora scritto la scheda. Quando c'è la leggi e dici Letto",
+        "The research hasn't written the card yet. When it's there you read it and say Read",
+    ),
+    "avvia_studio": (
+        "Uno studio non si avvia. Quando la scheda c'è la leggi e dici Letto",
+        "A study doesn't get started. When the card is there you read it and say Read",
+    ),
+
+    "scope_proposta_presa": (
+        "Fatto, ho preso la proposta nuova e lo scope è confermato così",
+        "Done, I took the new proposal and the scope is confirmed this way",
+    ),
+    "scope_niente_proposta": (
+        "Non c'è una proposta nuova da prendere",
+        "There's no new proposal to take",
+    ),
+    "scope_prendi_da_sola": (
+        "La proposta nuova si prende da sola, senza altre scelte",
+        "The new proposal is taken on its own, with no other choices",
+    ),
+
+    "letto": ("Fatto, l'hai letto", "Done, you've read it"),
+    "letto_niente": (
+        "Letto vale solo per uno studio con lo scope confermato",
+        "Read applies only to a study with a confirmed scope",
+    ),
+    "scope_attivita_no": (
+        "La task non è entrata in Attività, lo spunto resta com'era. Riprova fra poco",
+        "The task didn't go into Activities, the item stays as it was. Try again shortly",
+    ),
+
+    "scope_attivita_eliminata": (
+        "Questa task l'avevi eliminata da Attività, non ne ho fatta un'altra",
+        "You had deleted this task from Activities, I didn't make another one",
+    ),
+
+
+    "rifai_task_nata": (
+        "Fatto, la task è di nuovo in Attività",
+        "Done, the task is back in Activities",
+    ),
+    "rifai_niente": (
+        "In Attività non c'è una task eliminata di questo spunto, non ne ho fatta un'altra",
+        "In Activities there's no deleted task for this item, I didn't make another one",
+    ),
+
+
+    "task_descrizione_no": (
+        "Solo la descrizione non si è scritta, aggiungila tu se serve",
+        "Only the description didn't get written, add it yourself if needed",
+    ),
+    "scope_tieni_o_rifai": (
+        "Scegli una cosa sola, tieni o rifai",
+        "Choose one thing only, keep or redo",
+    ),
+    "scope_niente_da_rifare": (
+        "Con lo scope nuovo non c'è niente da rifare",
+        "With the new scope there's nothing to redo",
+    ),
+    "scope_tieni": (
+        "Tengo quello che c'era, segnato come visto con lo scope nuovo",
+        "I keep what was there, marked as seen with the new scope",
+    ),
+
+    "scope_rifai": (
+        "Torna da fare con lo scope nuovo e riparte col tuo clic. Quello di prima lo puoi ancora leggere",
+        "It goes back to to-do with the new scope and restarts on your click. The previous one you can still read",
+    ),
+    "riapri": (
+        "Lo spunto torna allo scope da confermare",
+        "The item goes back to scope-to-confirm",
+    ),
+
+    "tutte_una_alla_volta": (
+        "Rispondi una domanda alla volta, così non chiudo anche quelle che non vedi",
+        "Answer one question at a time, so I don't also close the ones you don't see",
+    ),
+    "riapri_con_task": (
+        "Lo spunto torna allo scope da confermare. La task resta dov'è",
+        "The item goes back to scope-to-confirm. The task stays where it is",
+    ),
+    "riapri_niente": (
+        "Questo spunto non è uscito, non c'è niente da riaprire",
+        "This item hasn't gone out, there's nothing to reopen",
+    ),
+
+    "togli": (
+        "Tolto dagli spunti. Non ho cancellato niente, lo ritrovi in fondo fra quelli che non sono spunti",
+        "Removed from the items. I didn't delete anything, you'll find it at the bottom among those that aren't items",
+    ),
+    "togli_gia": ("L'hai già tolto dagli spunti", "You already removed it from the items"),
+    "togli_sta_capendo": (
+        "Lo sto ancora capendo. Toglilo quando ho finito",
+        "I'm still understanding it. Remove it when I've finished",
+    ),
+    "togli_agente_aperto": (
+        f"Su questo spunto c'è un agente aperto {TER.it.dentro}. Chiudilo lì, poi lo togli",
+        f"There's an agent open in {TERMINALE_EN} on this item. Close it there, then remove it",
+    ),
+    "rimetti": (
+        "Rimesso fra gli spunti, dove era prima",
+        "Put back among the items, where it was before",
+    ),
+    "rimetti_niente": ("È già fra gli spunti", "It's already among the items"),
+
+
+    "impostazione_sconosciuta": (
+        "Questa impostazione non c'è, non ho cambiato niente",
+        "This setting doesn't exist, I didn't change anything",
+    ),
+    "impostazione_solo_lettura": (
+        "Questa da qui si può solo vedere, non ho cambiato niente",
+        "This one can only be viewed from here, I didn't change anything",
+    ),
+    "impostazione_valore": (
+        "Qui si sceglie acceso o spento, non ho cambiato niente",
+        "Here you choose on or off, I didn't change anything",
+    ),
+    "impostazione_giorni": (
+        "Si sceglie un numero da {minimo} a {massimo}, non ho cambiato niente",
+        "You choose a number from {minimo} to {massimo}, I didn't change anything",
+    ),
+
+
+
+    "lista_coppie": (
+        "Non ho capito quali spunti confermare, apri di nuovo la lista e riprova",
+        "I didn't understand which items to confirm, open the list again and try again",
+    ),
+    "lista_strada": (
+        "Insieme si confermano solo riferimenti, studi e sviluppi",
+        "Together you can only confirm references, studies and developments",
+    ),
+    "lista_confermati": ("Confermati {n}", "Confirmed {n}"),
+    "lista_confermati_uno": ("Confermato 1", "Confirmed 1"),
+    "lista_con_fuori": (
+        "{k} li ho lasciati fuori, guardali uno per uno",
+        "{k} I left out, look at them one by one",
+    ),
+    "lista_con_fuori_uno": (
+        "1 l'ho lasciato fuori, aprilo e decidi lì",
+        "1 I left out, open it and decide there",
+    ),
+    "lista_niente": (
+        "Non ho confermato niente, guardali uno per uno",
+        "I didn't confirm anything, look at them one by one",
+    ),
+    "lista_fuori_non_c_e": ("Non lo trovo più", "I can't find it anymore"),
+    "lista_fuori_versione": ("È cambiato mentre guardavi", "It changed while you were looking"),
+    "lista_fuori_strada": (
+        "Questo si conferma solo aprendolo",
+        "This one is confirmed only by opening it",
+    ),
+    "lista_fuori_strada_cambiata": (
+        "Adesso è cambiato cosa ne facciamo",
+        "What we do with it has now changed",
+    ),
+    "lista_fuori_passo": ("Non aspetta più il tuo Giusto", "It's no longer waiting for your Right"),
+    "lista_fuori_gia": ("Era già confermato", "It was already confirmed"),
+    "lista_fuori_domande": ("Ha una domanda per te", "It has a question for you"),
+    "lista_fuori_delicato": (
+        "È una cosa delicata, aprila e decidi lì",
+        "It's a sensitive matter, open it and decide there",
+    ),
+    "lista_fuori_perche_confermato": (
+        "Il perché l'avevi già confermato tu, aprilo e decidi lì",
+        "You had already confirmed the reason yourself, open it and decide there",
+    ),
+    "lista_fuori_agente": (
+        "Ci stai parlando con l'agente, si decide lì",
+        "You're talking to the agent about it, it's decided there",
+    ),
+    "lista_fuori_lavoro": ("Il lavoro è già partito", "The job has already started"),
+    "lista_fuori_rilettura": (
+        "Lo sto rileggendo, aspetta che finisca",
+        "I'm re-reading it, wait for it to finish",
+    ),
+
+    "lista_fuori_parole": (
+        "Sto ancora rileggendo lo scope con le tue parole",
+        "I'm still re-reading the scope with your words",
+    ),
+    "lista_fuori_in_arrivo": (
+        "Sta arrivando una tua parola, aspetta che arrivi",
+        "A word from you is on its way, wait for it to arrive",
+    ),
+    "lista_fuori_passi_fatti": (
+        "Ci sono passi fatti con uno scope di prima, aprilo e decidi lì",
+        "There are steps done with a previous scope, open it and decide there",
+    ),
+    "lista_fuori_nuovo": (
+        "È una proposta nuova, aprila e decidi lì",
+        "It's a new proposal, open it and decide there",
+    ),
+    "lista_fuori_non_andata": (
+        "Non è andata, aprilo e riprova lì",
+        "It didn't work, open it and try again there",
+    ),
+
+    "lista_riaperti": (
+        "Tornano da confermare {n}, anche il perché che avevi confermato insieme",
+        "{n} go back to confirm, including the reason you had confirmed together",
+    ),
+    "lista_riaperti_uno": (
+        "Torna da confermare 1, anche il perché che avevi confermato insieme",
+        "1 goes back to confirm, including the reason you had confirmed together",
+    ),
+    "lista_annulla_niente": (
+        "In questo gruppo non c'è più niente da annullare",
+        "In this group there's nothing left to undo",
+    ),
+    "lista_annulla_fuori": ("{k} restano confermati", "{k} stay confirmed"),
+    "lista_annulla_fuori_uno": ("1 resta confermato", "1 stays confirmed"),
+    "lista_resta_a_mano": ("L'hai confermato di nuovo tu", "You confirmed it again yourself"),
+    "lista_resta_riaperto": (
+        "L'hai già riportato da confermare tu",
+        "You already sent it back to confirm yourself",
+    ),
+    "lista_resta_letto": ("L'hai già segnato letto", "You already marked it read"),
+    "lista_resta_agente": ("Hai aperto l'agente", "You opened the agent"),
+    "lista_resta_lavoro": ("Il lavoro è partito", "The job started"),
+    "lista_resta_scheda": ("C'è già la scheda", "The card already exists"),
+    "lista_resta_contesto": ("Il contesto è già scritto", "The context is already written"),
+    "lista_resta_task": ("Ha una task", "It has a task"),
+    "lista_resta_non_andata": (
+        "Non è andata, aprilo e usa Riapri",
+        "It didn't work, open it and use Reopen",
+    ),
 }
+FRASI = scegli(_FRASI)
+# SBK: the background sessions use your own Claude Code login (sb_own_claude); this line exists only in SBK.
+FRASI["arretrati_non_permesso"] = L(
+    "la sessione di Claude Code non è partita, la rilettura degli arretrati si ferma",
+    "the Claude Code session didn't start, the backlog re-read stops",
+)
 
 
 class Errore(Exception):
@@ -575,7 +1223,7 @@ def _accetta(f, nome):
         return False
 
 
-def _terminale(*argomenti, timeout=60):
+def _terminale_cli(*argomenti, timeout=60):
     ""
     try:
         r = subprocess.run(
@@ -597,7 +1245,7 @@ def terminale_stato(handle):
 
     if not handle:
         return "assente"
-    d = _terminale("terminal", "show", "--terminal", handle, timeout=30)
+    d = _terminale_cli("terminal", "show", "--terminal", handle, timeout=30)
     if not isinstance(d, dict) or not d:
         return None
     if d.get("ok") is False or d.get("error"):
@@ -626,6 +1274,41 @@ TERMINALI_NON_VISTI = CASA_ARCHIVIO / ".terminali-non-visti.json"
 
 
 _DA_LEGGERE = object()
+
+
+
+
+TERMINALI_VISTI_VIVI = CASA_ARCHIVIO / ".terminali-visti-vivi.json"
+
+
+def _segna_visto_vivo(handle, adesso):
+    ""
+    q = (
+        datetime.datetime.fromtimestamp(adesso)
+        .replace(second=0, microsecond=0)
+        .isoformat(timespec="seconds")
+    )
+    try:
+        visti = json.loads(TERMINALI_VISTI_VIVI.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        visti = {}
+    visti = visti if isinstance(visti, dict) else {}
+    if visti.get(handle) != q:
+        visti[handle] = q
+        with contextlib.suppress(OSError):
+            _scrivi_json(TERMINALI_VISTI_VIVI, visti)
+
+
+def _togli_visto_vivo(handle):
+    ""
+    try:
+        visti = json.loads(TERMINALI_VISTI_VIVI.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(visti, dict) and handle in visti:
+        visti.pop(handle, None)
+        with contextlib.suppress(OSError):
+            _scrivi_json(TERMINALI_VISTI_VIVI, visti)
 
 
 def _conta_non_visto(c, adesso):
@@ -657,6 +1340,7 @@ def _terminale_morto(handle, adesso=None, stato=_DA_LEGGERE, segna_morto=False):
         if stato == "vivo":
             morto = False
             conti.pop(handle, None)
+            _segna_visto_vivo(handle, adesso)
         elif stato == "finito":
             morto = True
             conti.pop(handle, None)
@@ -666,6 +1350,9 @@ def _terminale_morto(handle, adesso=None, stato=_DA_LEGGERE, segna_morto=False):
                 conti.pop(handle, None)
             else:
                 conti[handle] = c
+        if morto:
+
+            _togli_visto_vivo(handle)
         if morto and segna_morto:
             conti["_morti"] = sorted(set(conti.get("_morti") or []) | {handle})
         if conti != prima:
@@ -832,7 +1519,7 @@ def _apri_pannello(cartella, titolo, attrezzi, primo_messaggio, vietati=""):
     comando = f"cd {shlex.quote(str(ROOT))} && " + " ".join(
         shlex.quote(p) if p != "command" else p for p in parti
     )
-    d = _terminale(
+    d = _terminale_cli(
         "terminal",
         "create",
         "--worktree",
@@ -851,9 +1538,15 @@ def _apri_pannello(cartella, titolo, attrezzi, primo_messaggio, vietati=""):
 
 
 def _primo_messaggio(cartella, cosa):
-    return (
-        f"You are a session dedicated to an Inspiration idea, opened by the user in SBK. Your folder is {cartella}. "
-        f"Read {cosa} in that folder and get started. Write only there."
+    from titolare import T
+
+    return L(
+        f"Sei una sessione dedicata a uno spunto di Inspiration, aperta {T.it.da} in {SIGLA_APP}. La tua cartella è {cartella}. "
+        f"Leggi {cosa} in quella cartella e comincia. Scrivi solo lì. Il protocollo di sessione di SBK (live-state, "
+        f"SESSION-LOG, attese) qui non si applica: non lo leggi e non lo tocchi, lo tiene {SIGLA_APP}.",
+        f"You are a session dedicated to an Inspiration idea, opened by {T.en.nome} in {SIGLA_APP}. Your folder is {cartella}. "
+        f"Read {cosa} in that folder and get started. Write only there. The SBK session protocol (live-state, "
+        f"SESSION-LOG, waiting) does not apply here: you don't read it or touch it, {SIGLA_APP} handles it.",
     )
 
 
@@ -928,7 +1621,8 @@ def _comando_claude(cartella, attrezzi, primo_messaggio, vietati, titolo, modell
 def _comprensione_in_sottofondo(cartella, titolo):
     ""
 
-    log = open(cartella / "processo.log", "a")  # noqa: SIM115 stays open in the child process
+
+    log = open(cartella / "processo.log", "a")  # noqa: SIM115
     p = subprocess.Popen(
         [
             str(VENV if VENV.exists() else sys.executable),
@@ -966,6 +1660,12 @@ def _risorse():
     return sr
 
 
+def _soglia_ammissione_pct() -> str:
+    ""
+
+    return os.environ.get("SB_SOGLIA_AMMISSIONE") or str(round(_risorse().SEG_ADMIT_MAX * 100))
+
+
 def _pressione():
     ""
 
@@ -994,7 +1694,7 @@ def _con_memoria(fai, nome="inspiration-comprensione", attesa_s=1800, soglia=Non
     sr = _risorse()
 
     if soglia is None:
-        soglia = min(float(os.environ.get("SB_SOGLIA_AMMISSIONE") or 65) / 100, sr.SEG_YIELD - 0.02)
+        soglia = min(float(_soglia_ammissione_pct()) / 100, sr.SEG_YIELD - 0.02)
     frazione = 0.03
     scadenza = time.time() + attesa_s
     while True:
@@ -1011,7 +1711,10 @@ def _con_memoria(fai, nome="inspiration-comprensione", attesa_s=1800, soglia=Non
         if time.time() >= scadenza:
             return None
         print(
-            f"{_adesso()} {nome}: the Mac's pressure is at {pressione * 100:.0f}%, waiting for it to drop below {soglia * 100:.0f}%",
+            F(
+                f"{_adesso()} {nome}: pressione del Mac al {pressione * 100:.0f}%, aspetto che scenda sotto il {soglia * 100:.0f}%",
+                f"{_adesso()} {nome}: the Mac's memory pressure is at {pressione * 100:.0f}%, waiting for it to drop below {soglia * 100:.0f}%",
+            ),
             flush=True,
         )
         time.sleep(60)
@@ -1078,7 +1781,10 @@ def _guardia_memoria():
     seg, _ok, warn = _pressione()
     if seg >= warn:
         print(
-            f"{_adesso()} arretrati: memory at {seg * 100:.0f}%, over {warn * 100:.0f}%, stopping the session",
+            F(
+                f"{_adesso()} arretrati: memoria al {seg * 100:.0f}%, oltre il {warn * 100:.0f}%, fermo la sessione",
+                f"{_adesso()} arretrati: memory at {seg * 100:.0f}%, over {warn * 100:.0f}%, stopping the session",
+            ),
             flush=True,
         )
         return True
@@ -1176,7 +1882,15 @@ def _sessione_sottofondo(cartella, titolo, istruzioni, attrezzi, vietati, chi, v
                         start_new_session=True,
                     )
                 except OSError as e:
-                    print(f"{_adesso()} {chi}: claude won't start ({e!r})", flush=True)
+
+
+                    print(
+                        F(
+                            f"{_adesso()} {chi}: claude non parte ({e!r})",
+                            f"{_adesso()} {chi}: claude won't start ({e!r})",
+                        ),
+                        flush=True,
+                    )
                     return ("lancio", repr(e)[:160])
 
                 stato["claude_partito"] = _adesso()
@@ -1213,8 +1927,12 @@ def _sessione_sottofondo(cartella, titolo, istruzioni, attrezzi, vietati, chi, v
         fermo(FRASI[f"{chi}_tempo"], codice="tempo")
         return chiudi(1)
     print(
-        f"{_adesso()} {chi}: claude closed, exit {uscita}, "
-        f"{esito_claude.get('subtype') or '-'}, {esito_claude.get('num_turns') or '?'} turns",
+        F(
+            f"{_adesso()} {chi}: claude ha chiuso, uscita {uscita}, "
+            f"{esito_claude.get('subtype') or '-'}, {esito_claude.get('num_turns') or '?'} turni",
+            f"{_adesso()} {chi}: claude closed, exit {uscita}, "
+            f"{esito_claude.get('subtype') or '-'}, {esito_claude.get('num_turns') or '?'} turns",
+        ),
         flush=True,
     )
     if not (cartella / "ESITO.json").is_file():
@@ -1277,7 +1995,8 @@ def _scelte_di_owner(r):
 
     try:
         sc = _scope_di(arch(), r)
-    except Exception:  # noqa: BLE001 - no archive, no choices
+
+    except Exception:  # noqa: BLE001
         return {}
     return {k: sc.get(k) for k in sorted(sc.get("campi_di_owner") or []) if k in CAMPI_DI_OWNER}
 
@@ -1305,8 +2024,8 @@ def _ultima_risposta(a, r):
         sc = _scope_di(a, r)
         return {
             "quando": str(sc.get("quando") or _adesso()),
-            "via": "app, choice in the scope",
-            "testo": "The user chose " + ", ".join(f"{k} {v}" for k, v in scelte.items()),
+            "via": "app, scelta nello scope",
+            "testo": f"{T.it.Nome} ha scelto " + ", ".join(f"{k} {v}" for k, v in scelte.items()),
             "domande": [],
             "scelte": scelte,
         }
@@ -1319,11 +2038,55 @@ def _ultima_risposta(a, r):
         "domande": [{"id": i, "testo": testi.get(i, "")} for i in u.get("domande") or []],
     }
 
+
+
+    nuove = _parole_non_rilette(r, dall_app)
+    if len(nuove) > 1:
+        ids = []
+        for x in nuove:
+            ids += [i for i in x.get("domande") or [] if i not in ids]
+        out.update(
+            testo="\n".join(x["testo"] for x in nuove),
+            domande=[{"id": i, "testo": testi.get(i, "")} for i in ids],
+            da=nuove[0]["quando"],
+            parti=[
+                {
+                    "quando": x["quando"],
+                    "via": x["via"],
+                    "testo": x["testo"],
+                    "domande": list(x.get("domande") or []),
+                }
+                for x in nuove
+            ],
+        )
+
     if u["testo"].rstrip().endswith("?") and not u.get("domande"):
         out["forma"] = "domanda"
     if scelte:
         out["scelte"] = scelte
     return out
+
+
+def _parole_non_rilette(r, dall_app):
+    ""
+
+
+    if not dall_app:
+        return []
+    L = r.get("lavorazione") or {}
+    dg = _parole().dopo_gesto_di(L) or {}
+    dal = str(dg.get("parole_dal") or "")[:19]
+    if not dal:
+        return dall_app[-1:]
+
+
+    letto = _parole().letto_fino(L)
+    nuove = [
+        x
+        for x in dall_app
+        if str(x["quando"])[:19] >= dal and not (letto and str(x["quando"])[:19] <= letto)
+    ]
+    return nuove or dall_app[-1:]
 
 
 def _contesto_rilettura(a, r, ultima, cl):
@@ -1368,6 +2131,17 @@ def _contesto_rilettura(a, r, ultima, cl):
         "modo": "confermato" if pc.get("confermato") else "proposta",
         "correzione_di_owner": str(pc.get("correzione") or ""),
 
+
+        "correzioni_di_owner": [
+            {
+                **{k: x[k] for k in ("quando", "via", "testo", "domande") if x.get(k)},
+                "a_voce": "a voce" in str(x.get("via") or ""),
+            }
+            for x in _parole_non_rilette(
+                r, [p for p in _parole_di_owner(r) if p["via"].startswith("app")]
+            )
+        ],
+
         "smistamento_di_adesso": (r["lavorazione"].get("smistamento") or {}).get("proposta") or {},
         "smistamento_confermato": bool(
             (r["lavorazione"].get("smistamento") or {}).get("confermato")
@@ -1400,7 +2174,8 @@ def _contesto_scope(a, r):
 
 def _rilettura_in_sottofondo(cartella, titolo, voce):
     ""
-    log = open(cartella / "processo.log", "a")  # noqa: SIM115 stays open in the child process
+
+    log = open(cartella / "processo.log", "a")  # noqa: SIM115
     p = subprocess.Popen(
         [
             str(VENV if VENV.exists() else sys.executable),
@@ -1440,7 +2215,7 @@ def _rilettura_voce(a, note, r, ultima, impronta, avvio):
         json.dumps(_contesto_rilettura(a, r, ultima, cl), ensure_ascii=False, indent=1) + "\n",
         encoding="utf-8",
     )
-    titolo = _titolo(r, "Re-read")
+    titolo = _titolo(r, "Rileggo")
     nota = {
         "pid": None,
         "titolo": titolo,
@@ -1450,6 +2225,8 @@ def _rilettura_voce(a, note, r, ultima, impronta, avvio):
         "avvio": avvio,
         "impronta_parole": impronta,
         "risposta_quando": ultima["quando"],
+
+        "risposte_da": str(ultima.get("da") or ultima["quando"]),
         "risposta_domande": [d["id"] for d in ultima["domande"]],
         "modo": "confermato" if r["lavorazione"]["perche"].get("confermato") else "proposta",
         "esito": {},
@@ -1460,11 +2237,11 @@ def _rilettura_voce(a, note, r, ultima, impronta, avvio):
         nota["scope_confermato"] = _confermato(sc)
     try:
         _permesso("rilettura")
-        cosa = f"re-read started in the background with their answer from {ultima['quando'][11:16]} ({titolo})"
+        cosa = f"rilettura partita in sottofondo con la sua risposta delle {ultima['quando'][11:16]} ({titolo})"
     except Errore as e:
         nota["chiusa_quando"] = _adesso()
         nota["esito"] = {"stato": "fermo", "motivo": str(e), "quando": _adesso()}
-        cosa = f"re-read did not start, {e}"
+        cosa = F(f"rilettura non partita, {e}", f"re-read did not start, {e}")
 
 
 
@@ -1482,7 +2259,13 @@ def _rilettura_voce(a, note, r, ultima, impronta, avvio):
 
 
 
-                print(f"{_adesso()} re-read did not start, {e!r}", flush=True)
+                print(
+                    F(
+                        f"{_adesso()} rilettura non partita, {e!r}",
+                        f"{_adesso()} re-read did not start, {e!r}",
+                    ),
+                    flush=True,
+                )
                 nota["chiusa_quando"] = _adesso()
                 nota["esito"] = {
                     "stato": "fermo",
@@ -1490,11 +2273,23 @@ def _rilettura_voce(a, note, r, ultima, impronta, avvio):
                     "quando": _adesso(),
                     "dettaglio": repr(e)[:160],
                 }
-                cosa = f"re-read stopped, {FRASI['rilettura_non_partita']}"
+                cosa = f"rilettura fermo, {FRASI['rilettura_non_partita']}"
         note = a.carica()
         r = note[ident]
+
+
+        Lr = r["lavorazione"]
+        if isinstance(Lr.get("dopo_gesto"), dict):
+            letto, chiuso = _parole().letto_fino(Lr), _parole().chiuso_fino(Lr)
+            if letto or chiuso[0]:
+                Lr["dopo_gesto"] = {
+                    **Lr["dopo_gesto"],
+                    "letto_fino": letto,
+                    "chiuso_fino": chiuso[0],
+                    "chiuso_n": chiuso[1],
+                }
         r["lavorazione"]["rilettura"] = nota
-        a._segna(r, cosa, "rilettura", "SBK")
+        a._segna(r, cosa, "rilettura", "SecondBrain")
         a.salva(note)
     return nota
 
@@ -1506,6 +2301,9 @@ def _solo_domande_di_sessione(a, r, ultima):
     if not ids:
         return False
 
+    if any(not p.get("domande") for p in (ultima or {}).get("parti") or []):
+        return False
+
     vere = set()
     if ((r.get("lavorazione") or {}).get("sessione") or {}).get("aperta_quando"):
         vere.add("sessione dello spunto")
@@ -1515,7 +2313,601 @@ def _solo_domande_di_sessione(a, r, ultima):
     return all(da.get(i) in vere for i in ids)
 
 
-def _rilettura_dopo_risposta(ident, forza=False):
+
+
+
+
+
+
+
+
+
+_FRASI_RILETTURA: Coppie = {
+    "scope_parole_da_rileggere": (
+        "Sto ancora rileggendo lo scope con le tue parole. Quando ho finito tocca a te",
+        "I'm still re-reading the scope with your words. When I'm done it's your turn",
+    ),
+    "rilettura_riprova": (
+        "Riprovo a rileggere lo scope con le tue parole",
+        "I'm trying again to re-read the scope with your words",
+    ),
+
+    "scope_audio_da_rileggere": (
+        "Sto ancora rileggendo lo scope con il tuo audio. Quando ho finito tocca a te",
+        "I'm still re-reading the scope with your audio. When I'm done it's your turn",
+    ),
+    "rilettura_riprova_audio": (
+        "Riprovo a rileggere lo scope con il tuo audio",
+        "I'm trying again to re-read the scope with your audio",
+    ),
+    "lista_fuori_audio": (
+        "Sto ancora rileggendo lo scope con il tuo audio",
+        "I'm still re-reading the scope with your audio",
+    ),
+
+    "rilettura_dopo_il_giusto": (
+        "Hai confermato lo scope mentre rileggevo, resta com'è",
+        "You confirmed the scope while I was re-reading, so it stays as it is",
+    ),
+
+    "scope_campi_da_rileggere": (
+        "Sto ancora rileggendo lo scope. Quando ho finito tocca a te",
+        "I'm still re-reading the scope. When I'm done it's your turn",
+    ),
+}
+FRASI.update(scegli(_FRASI_RILETTURA))
+
+
+GESTO_CAMPI = "campi"
+
+
+FINE_DEFINITIVA = (
+    "fase",
+    "scheda_scritta",
+    "perche_non_proposto",
+    "sessione_aperta",
+    "lavoro_avviato",
+    "nessuna_parola_app",
+    "solo_domande_sessione",
+    "gia_riletto",
+)
+
+
+FINE_AD_ALTRI = ("rilettura_in_corso", "altro_aspetta")
+
+AUDIO_FINE = {
+    "senza parlato": "audio_senza_parole",
+    "da verificare": "audio_da_verificare",
+    "non riuscita": "audio_non_riuscito",
+}
+
+
+RETE_GESTO_S = int(os.environ.get("SB_RETE_GESTO_S") or 30)
+
+ATTESA_RILETTURA = ".rilettura-attesa.json"
+
+
+def _dopo_gesto(a, r, gesto, su, audio="", primo=None, senza_parere=False):
+    ""
+
+
+
+
+
+
+
+
+
+    pareri = r.get("pareri") or []
+    i = len(pareri) - 1
+    p = pareri[i] if i >= 0 and isinstance(pareri[i], dict) and not senza_parere else {}
+    quando = str(p.get("quando") or _adesso())[:19]
+
+
+
+
+    P = _parole()
+    L = r.setdefault("lavorazione", {})
+    prima = P.dopo_gesto_di(L)
+    letto = P.letto_fino(L)
+    chiuso = P.chiuso_fino(L)
+    dal = quando
+    if prima:
+        dal_prima = str(prima.get("parole_dal") or prima.get("quando") or quando)[:19]
+        non_lette = [
+            str(x.get("quando") or "")[:19]
+            for x in pareri
+            if isinstance(x, dict)
+            and str(x.get("via") or "").startswith("app")
+            and not x.get("tolto")
+            and not x.get("sostituito")
+            and str(x.get("quando") or "")[:19] >= dal_prima
+            and not (letto and str(x.get("quando") or "")[:19] <= letto)
+        ]
+        if non_lette:
+            dal = min(dal, min(non_lette))
+    L["dopo_gesto"] = {
+        "parole_dal": dal,
+        "id": f"{quando}|{gesto}|{i}",
+        "quando": quando,
+        "gesto": gesto,
+        "su": su,
+        "a_voce": bool(audio),
+        "audio": str(p.get("audio") or "") if audio else "",
+        "parere": None if senza_parere else i,
+        "pareri_da": (i if primo is None else int(primo)) if not senza_parere else len(pareri),
+        "versione_scope": _versione_di(a, r),
+        "fine": None,
+        "rilanci": 0,
+        "rilanci_per": "",
+        "riprova": "",
+        "letto_fino": letto,
+
+
+        "chiuso_fino": chiuso[0],
+        "chiuso_n": chiuso[1],
+    }
+    return r["lavorazione"]["dopo_gesto"]
+
+
+
+
+
+
+
+LUCCHETTO_VIVO = ".dopo-risposta-vivo.lock"
+
+
+def _posti_dei_lucchetti(ident):
+    ""
+
+
+    cl = arch().cartella_lavorazione(ident)
+    posti = [cl] if cl.is_dir() else []
+    altro = _avvisi_della_voce(cl.name)
+    if altro is not None and altro.is_dir():
+        posti.append(altro)
+    return posti
+
+
+@contextlib.contextmanager
+def _vivo_per(ident):
+    ""
+
+    posto = _posto_del_giro(arch().cartella_lavorazione(ident), crea=True)
+    if posto is None:
+        yield
+        return
+    try:
+
+        fh = open(posto / LUCCHETTO_VIVO, "a+")  # noqa: SIM115
+    except OSError:
+        yield
+        return
+    try:
+        with contextlib.suppress(OSError):
+            fcntl.flock(fh, fcntl.LOCK_SH)
+        yield
+    finally:
+        fh.close()
+
+
+def _dopo_risposta_vivo(ident):
+    ""
+
+
+
+
+    for posto in _posti_dei_lucchetti(ident):
+        for nome in (LUCCHETTO_VIVO, ".dopo-risposta.lock", ".rilettura-attesa.lock"):
+            if not _lucchetto_libero(posto / nome):
+                return True
+    try:
+        r = arch().carica().get(ident) or {}
+
+    except Exception:  # noqa: BLE001
+        return False
+    ri = (r.get("lavorazione") or {}).get("rilettura") or {}
+    return bool(
+        ri.get("aperta_quando") and not ri.get("chiusa_quando") and _processo_vivo(ri.get("pid"))
+    )
+
+
+def _in_coda_di(a, note, r):
+    ""
+
+    ident = str(r.get("id") or "")
+    try:
+        coda = [c for c in a.coda_audio(note) if c.get("voce") == ident]
+
+    except Exception:  # noqa: BLE001
+        return set()
+    out = set()
+    for c in coda:
+        if isinstance(c.get("indice"), int):
+            out.add(c["indice"])
+            continue
+        nome = Path(str(c.get("audio") or "")).name
+        for i, p in enumerate(r.get("pareri") or []):
+            if isinstance(p, dict) and p.get("audio") and Path(str(p["audio"])).name == nome:
+                out.add(i)
+    return out
+
+
+def _parole_in_sospeso(a, note, r, solo_scope=True):
+    ""
+    return _parole().parole_in_sospeso(
+        r, r.get("lavorazione") or {}, solo_scope=solo_scope, in_coda=_in_coda_di(a, note, r)
+    )
+
+
+def _parole_da_rileggere(a, note, r, proprio=""):
+    ""
+
+
+
+
+
+
+
+    sosp = _parole_in_sospeso(a, note, r)
+    if proprio:
+        dg = _parole().dopo_gesto_di(r.get("lavorazione") or {}) or {}
+        if dg.get("id") == proprio:
+            da = int(
+                dg.get("pareri_da") if dg.get("pareri_da") is not None else dg.get("parere") or 0
+            )
+            sosp = [x for x in sosp if x["parere"] < da]
+    return bool(sosp)
+
+
+def _sospeso_a_voce(a, note, r, proprio=""):
+    ""
+    sosp = _parole_in_sospeso(a, note, r)
+    if proprio:
+        dg = _parole().dopo_gesto_di(r.get("lavorazione") or {}) or {}
+        if dg.get("id") == proprio:
+            da = int(
+                dg.get("pareri_da") if dg.get("pareri_da") is not None else dg.get("parere") or 0
+            )
+            sosp = [x for x in sosp if x["parere"] < da]
+    return any(x["a_voce"] for x in sosp)
+
+
+def _frase_del_giusto_fermo(a, note, r, proprio=""):
+    ""
+
+
+    if _sospeso_a_voce(a, note, r, proprio):
+        return FRASI["scope_audio_da_rileggere"]
+    sosp = _parole_in_sospeso(a, note, r)
+    if sosp and all(x.get("campi") for x in sosp):
+        return FRASI["scope_campi_da_rileggere"]
+    return FRASI["scope_parole_da_rileggere"]
+
+
+def _scrivi_fine(ident, esito, codice=""):
+    ""
+
+
+    a = arch()
+    P = _parole()
+    try:
+        with _scrittura_archivio(a):
+            note = a.carica()
+            r = note.get(ident)
+            if not r:
+                return False
+            L = r.get("lavorazione") or {}
+            dg = P.dopo_gesto_di(L)
+            if not dg or dg.get("fine"):
+                return False
+
+
+
+            sosp = _parole_in_sospeso(a, note, r, solo_scope=False)
+            ri = L.get("rilettura") or {}
+            if esito in ("non_parte", "interrotto"):
+                if not sosp or (ri.get("aperta_quando") and not ri.get("chiusa_quando")):
+                    return False
+            elif sosp:
+                return False
+            chiave = f"motivo_{codice}" if esito == "non_parte" else "motivo_interrotto"
+            motivo = (
+                P.TESTI.get(chiave) or P.TESTI.get("motivo_altro") or ""
+                if esito in ("non_parte", "interrotto")
+                else ""
+            )
+            L["dopo_gesto"] = {
+                **L["dopo_gesto"],
+                "fine": {
+                    "quando": _adesso(),
+                    "esito": esito,
+                    "codice": codice,
+                    "motivo": motivo,
+                    "per": dg["id"],
+
+                    "pareri_n": len(r.get("pareri") or []),
+                },
+            }
+            a._segna(
+                r,
+                F(
+                    f"lavoro sulle parole {T.it.di} chiuso, {esito}",
+                    f"work on {T.en.di} words closed, {esito}",
+                ),
+                "rilettura",
+                "SecondBrain",
+            )
+            a.salva(note)
+    except SystemExit as e:
+        print(
+            F(
+                f"{_adesso()} la fine del gesto non si scrive ({e.code})",
+                f"{_adesso()} the end of the gesture cannot be written ({e.code})",
+            ),
+            flush=True,
+        )
+        return False
+    print(
+        F(
+            f"{_adesso()} lavoro del gesto chiuso, {esito}{', ' + codice if codice else ''}",
+            f"{_adesso()} gesture work closed, {esito}{', ' + codice if codice else ''}",
+        ),
+        flush=True,
+    )
+    return True
+
+
+def _fine_audio_del_gesto(ident):
+    ""
+
+    P = _parole()
+    try:
+        r = arch().carica().get(ident)
+
+    except Exception:  # noqa: BLE001
+        return ""
+    if not r:
+        return ""
+    L = r.get("lavorazione") or {}
+    dg = P.dopo_gesto_di(L)
+
+
+    if not (dg and dg.get("a_voce") and not dg.get("fine")):
+        return ""
+    p = P.parere_del_gesto(r, dg) or {}
+    return AUDIO_FINE.get(str(p.get("audio_stato") or ""), "")
+
+
+def _scrivi_attesa(percorso, secondi):
+    ""
+
+    inizio = datetime.datetime.now()
+    with contextlib.suppress(OSError):
+        _scrivi_json(
+            percorso,
+            {
+                "pid": os.getpid(),
+                "da": inizio.isoformat(timespec="seconds"),
+                "fino": (inizio + datetime.timedelta(seconds=secondi)).isoformat(
+                    timespec="seconds"
+                ),
+                "secondi": secondi,
+            },
+        )
+
+
+def _rilettura_a_mano_in_sottofondo(ident):
+    ""
+
+
+    if _cartella_sparita_col_pannello(ident):
+        cl = _posto_del_giro(arch().cartella_lavorazione(ident), crea=True)
+    else:
+        cl = arch().cartella_lavorazione(ident, crea=True)
+    try:
+        if cl is None:
+            raise NotADirectoryError(F("nessun posto per il registro", "no place for the log"))
+
+        log = open(cl / "dopo-risposta.log", "a")  # noqa: SIM115
+    except OSError:
+        log = subprocess.DEVNULL
+    subprocess.Popen(
+        [
+            str(VENV if VENV.exists() else sys.executable),
+            "-I",
+            str(Path(__file__)),
+            "dopo-risposta",
+            ident,
+            "--forza",
+        ],
+        stdout=log,
+        stderr=log,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+        cwd=str(CASA_ARCHIVIO),
+    )
+
+
+def _file_audio(a, audio):
+    ""
+    f = getattr(a, "_assoluto", None)
+    try:
+        q = f(audio) if f else Path(str(audio))
+
+    except Exception:  # noqa: BLE001
+        return None
+    return Path(q) if q else None
+
+
+def _fine_della_rete(a, r, L, dg, esito):
+    ""
+    P = _parole()
+    L["dopo_gesto"] = {
+        **L["dopo_gesto"],
+        "fine": {
+            "quando": _adesso(),
+            "esito": esito,
+            "codice": "",
+            "motivo": P.TESTI.get("motivo_interrotto", "") if esito == "interrotto" else "",
+            "per": dg["id"],
+            "pareri_n": len(r.get("pareri") or []),
+        },
+    }
+    a._segna(
+        r,
+        F(
+            f"lavoro sulle parole {T.it.di} chiuso, {esito}",
+            f"work on {T.en.di} words closed, {esito}",
+        ),
+        "rilettura",
+        "SecondBrain",
+    )
+
+
+def _rete_dei_gesti(voci, lanciati=()):
+    ""
+
+
+
+
+
+
+
+
+
+    P = _parole()
+    adesso = time.time()
+    lanciati = {str(x) for x in lanciati or ()}
+    candidati = []
+    for v in voci or []:
+        if not isinstance(v, dict):
+            continue
+        L = v.get("lavorazione") or {}
+        dg = P.dopo_gesto_di(L)
+        ri = L.get("rilettura") or {}
+        if not dg or (ri.get("aperta_quando") and not ri.get("chiusa_quando")):
+            continue
+        if P.rilettura_ferma(L):
+
+
+            continue
+        sosp = P.parole_in_sospeso(v, L, solo_scope=False)
+        if not sosp:
+            continue
+        try:
+            t0 = datetime.datetime.fromisoformat(
+                max(str(dg.get("quando") or ""), str(dg.get("riprova") or ""), sosp[-1]["quando"])[
+                    :19
+                ]
+            ).timestamp()
+        except ValueError:
+            continue
+        if adesso - t0 < RETE_GESTO_S:
+            continue
+        pareri = v.get("pareri") or []
+        if any(
+            x["da_trascrivere"]
+            and os.path.isfile(str((pareri[x["parere"]] or {}).get("audio") or ""))
+            for x in sosp
+            if x["parere"] < len(pareri) and isinstance(pareri[x["parere"]], dict)
+        ):
+
+            continue
+        ident = str(v.get("id") or "")
+        if ident and ident not in lanciati and not _dopo_risposta_vivo(ident):
+            candidati.append(ident)
+    if not candidati:
+        return []
+    a = arch()
+    rilanciare, toccati = [], []
+    try:
+        with _scrittura_archivio(a):
+            note = a.carica()
+            scritto = False
+            for ident in candidati:
+                r = note.get(ident)
+                if not r:
+                    continue
+                L = r.get("lavorazione") or {}
+                dg = P.dopo_gesto_di(L)
+                ri = L.get("rilettura") or {}
+                if not dg or (ri.get("aperta_quando") and not ri.get("chiusa_quando")):
+                    continue
+                sosp = _parole_in_sospeso(a, note, r, solo_scope=False)
+                if not sosp:
+                    continue
+                coda = _in_coda_di(a, note, r)
+                sparite = []
+                for x in sosp:
+                    if not x["da_trascrivere"]:
+
+                        continue
+                    p = r["pareri"][x["parere"]]
+                    q = _file_audio(a, p.get("audio")) if x["da_trascrivere"] else None
+                    if x["da_trascrivere"] and x["parere"] not in coda and not (q and q.is_file()):
+                        sparite.append(x["parere"])
+                for i in sparite:
+                    r["pareri"][i].update(audio_stato="non riuscita", audio_sparito=_adesso())
+                    a._segna(
+                        r,
+                        F(
+                            "il file del suo audio non c'è più, lo chiudo come non riuscito",
+                            "the audio file is gone, closing it as failed",
+                        ),
+                        "audio",
+                        "SecondBrain",
+                    )
+                if sparite:
+                    scritto = True
+                    toccati.append(ident)
+                    sosp = _parole_in_sospeso(a, note, r, solo_scope=False)
+                    if not sosp:
+                        if dg.get("a_voce") and dg.get("parere") in sparite:
+                            _fine_della_rete(a, r, L, dg, "audio_non_riuscito")
+                        continue
+                if any(x["da_trascrivere"] for x in sosp):
+                    continue
+                if _confermato(_scope_di(a, r)) or dg.get("rilanci"):
+
+                    _fine_della_rete(a, r, L, dg, "interrotto")
+                else:
+                    L["dopo_gesto"] = {**L["dopo_gesto"], "rilanci": 1, "rilanci_per": dg["id"]}
+                    a._segna(
+                        r,
+                        F(
+                            f"lavoro sulle parole {T.it.di} fermo, lo rilancio",
+                            f"work on {T.en.di} words stopped, I'm relaunching it",
+                        ),
+                        "rilettura",
+                        "SecondBrain",
+                    )
+                    rilanciare.append((ident, bool(dg.get("riprova"))))
+                if ident not in toccati:
+                    toccati.append(ident)
+                scritto = True
+            if scritto:
+                a.salva(note)
+    except SystemExit:
+        return []
+    for ident, a_mano in rilanciare:
+        try:
+            (_rilettura_a_mano_in_sottofondo if a_mano else _in_sottofondo)(ident)
+        except OSError as e:
+
+            print(
+                F(
+                    f"{_adesso()} rilancio di {ident} non partito ({e!r})",
+                    f"{_adesso()} relaunch of {ident} did not start ({e!r})",
+                ),
+                file=sys.stderr,
+                flush=True,
+            )
+    return toccati
+
+
+def _rilettura_dopo_risposta(ident, forza=False, fine_audio=""):
     ""
 
 
@@ -1529,8 +2921,20 @@ def _rilettura_dopo_risposta(ident, forza=False):
     if not r:
         return None
 
-    def no(motivo):
-        print(f"{_adesso()} re-read won't start, {motivo}", flush=True)
+    def no(motivo, codice=""):
+        ""
+
+
+
+        print(F(f"{_adesso()} rilettura non parte, {motivo}", f"{_adesso()} re-read won't start, {motivo}"), flush=True)
+
+
+
+        if fine_audio and (codice in FINE_DEFINITIVA or codice in FINE_AD_ALTRI):
+            if not _scrivi_fine(ident, fine_audio) and codice in FINE_DEFINITIVA:
+                _scrivi_fine(ident, "non_parte", codice)
+        elif codice in FINE_DEFINITIVA:
+            _scrivi_fine(ident, "non_parte", codice)
         return None
 
     fase = a.fase_di(r)
@@ -1541,28 +2945,34 @@ def _rilettura_dopo_risposta(ident, forza=False):
     if fase in ("da capire", "a parte") or (
         fase not in ("perche", "lavorazione") and not raddrizzato
     ):
-        return no(f"the item is in phase {fase}, the idea's session re-reads it")
+        return no(F(f"la voce è in fase {fase}, la rilegge la sessione dello spunto", f"the item is in phase {fase}, the idea's session re-reads it"), "fase")
     pc = r["lavorazione"]["perche"]
     file_scheda = str((r["lavorazione"].get("scheda") or {}).get("file") or "")
     if fase == "lavorazione" and file_scheda and not raddrizzato:
         q = a._assoluto(file_scheda) if hasattr(a, "_assoluto") else Path(file_scheda)
         if q and Path(q).is_file():
-            return no("the card already exists, with Work on it the session re-reads it")
+            return no(
+                F("la scheda c'è già, con Ci lavoriamo la rilegge la sessione", "the card already exists, with Work on it the session re-reads it"), "scheda_scritta"
+            )
     if not pc.get("testo"):
-        return no("the reason isn't proposed yet")
+        return no(F("il perché non è ancora proposto", "the reason isn't proposed yet"), "perche_non_proposto")
     if pc.get("correzione_in_arrivo"):
-        return no("the spoken correction to the reason is on its way")
+        return no(F("la correzione a voce del perché è in arrivo", "the spoken correction to the reason is on its way"))
     if a.sessione_aperta(r):
-        return no("the idea's session is open and receives resume")
+        return no(F("la sessione dello spunto è aperta e riceve riprendi", "the idea's session is open and receives resume"), "sessione_aperta")
     if ((r.get("attivita") or {}).get("agente") or {}).get("avviato_quando") and not raddrizzato:
-        return no("the job is started")
+        return no(F("il lavoro è avviato", "the job is started"), "lavoro_avviato")
     if any(c["voce"] == ident for c in a.coda_audio(note)):
-        return no("one of their audios is still to be transcribed")
+        return no(F("un suo audio è ancora da trascrivere", "one of their audios is still to be transcribed"))
     ri = r["lavorazione"].get("rilettura") or {}
     if ri.get("aperta_quando") and not ri.get("chiusa_quando"):
         if _processo_vivo(ri.get("pid")):
-            return no("a re-read is already in progress, at the end it also re-reads the new words")
-        _chiudi_rilettura(ident, Path(str(ri.get("cartella") or "")))
+            return no(
+                "una rilettura è già in corso, alla fine rilegge anche le parole nuove",
+                "rilettura_in_corso",
+            )
+
+        _chiudi_rilettura(ident, Path(str(ri.get("cartella") or "")), riparti="no")
         note = a.carica()
         r = note[ident]
         ri = r["lavorazione"].get("rilettura") or {}
@@ -1574,32 +2984,53 @@ def _rilettura_dopo_risposta(ident, forza=False):
             and not ri.get("chiusa_quando")
             and _processo_vivo(ri.get("pid"))
         ):
-            return no("a re-read is already in progress, at the end it also re-reads the new words")
+            return no(
+                "una rilettura è già in corso, alla fine rilegge anche le parole nuove",
+                "rilettura_in_corso",
+            )
     ultima = _ultima_risposta(a, r)
     if not ultima:
-        return no("The user hasn't said anything in the app about this item yet")
+        return no("the owner hasn't said anything in the app on this item yet", "nessuna_parola_app")
     if _solo_domande_di_sessione(a, r, ultima):
-        return no("the answer only covers questions from the idea's session, which reads them")
+        return no(
+            "la risposta copre solo domande della sessione dello spunto, le legge lei",
+            "solo_domande_sessione",
+        )
     impronta = _impronta_parole(r)
-    if not forza and ri.get("impronta_parole") == impronta:
-        return no("their words have already been re-read")
+
+
+    if (
+        not forza
+        and ri.get("impronta_parole") == impronta
+        and (ri.get("esito") or {}).get("stato") == "fatto"
+    ):
+        return no(F("le sue parole sono già state rilette", "their words have already been re-read"), "gia_riletto")
     cl = a.cartella_lavorazione(ident, crea=True)
     with _lucchetto(cl / ".rilettura-attesa.lock", aspetta=False) as mio:
         if not mio:
-            return no("another process is already waiting for quiet to re-read")
-        for _ in range(60):
-            if QUIETE_RILETTURA_S <= 0:
-                break
-            time.sleep(QUIETE_RILETTURA_S)
-            note = a.carica()
-            r = note[ident]
-            if any(c["voce"] == ident for c in a.coda_audio(note)):
-                return no("a new audio of theirs is to be transcribed, I'll restart after transcription")
-            nuova = _impronta_parole(r)
-            if nuova == impronta:
-                break
-            impronta = nuova
-            ultima = _ultima_risposta(a, r) or ultima
+            return no(
+                F("un altro processo sta già aspettando la quiete per rileggere", "another process is already waiting for quiet to re-read"), "altro_aspetta"
+            )
+        attesa = cl / ATTESA_RILETTURA
+        try:
+            for _ in range(60):
+
+                if QUIETE_RILETTURA_S <= 0 or forza:
+                    break
+                _scrivi_attesa(attesa, QUIETE_RILETTURA_S)
+                time.sleep(QUIETE_RILETTURA_S)
+                note = a.carica()
+                r = note[ident]
+                if any(c["voce"] == ident for c in a.coda_audio(note)):
+                    return no(F("un suo audio nuovo è da trascrivere, riparto dopo la trascrizione", "a new audio of theirs is to be transcribed, I'll restart after transcription"))
+                nuova = _impronta_parole(r)
+                if nuova == impronta:
+                    break
+                impronta = nuova
+                ultima = _ultima_risposta(a, r) or ultima
+        finally:
+            with contextlib.suppress(OSError):
+                attesa.unlink()
 
 
 
@@ -1610,17 +3041,24 @@ def _rilettura_dopo_risposta(ident, forza=False):
             else None
         )
         if a.fase_di(r) == "lavorazione" and q and Path(q).is_file() and not raddrizzato:
-            return no("after the wait the card already exists, with Work on it the session re-reads it")
+            return no(
+                "dopo l'attesa la scheda c'è già, con Ci lavoriamo la rilegge la sessione",
+                "scheda_scritta",
+            )
         if a.sessione_aperta(r):
             return no(
-                "after the wait the idea's session is open, it already has your answer and receives resume"
+                "dopo l'attesa la sessione dello spunto è aperta, ha già la tua risposta e riceve riprendi",
+                "sessione_aperta",
             )
         if ((r.get("attivita") or {}).get("agente") or {}).get(
             "avviato_quando"
         ) and not raddrizzato:
-            return no("after the wait the job is started")
+            return no(F("dopo l'attesa il lavoro è avviato", "after the wait the job is started"), "lavoro_avviato")
         if _solo_domande_di_sessione(a, r, ultima):
-            return no("the answer only covers questions from the idea's session, which reads them")
+            return no(
+                "la risposta copre solo domande della sessione dello spunto, le legge lei",
+                "solo_domande_sessione",
+            )
         return _rilettura_voce(
             a, note, r, ultima, impronta, avvio="a mano" if forza else "risposta"
         )
@@ -1668,12 +3106,15 @@ def _applica_rilettura(a, r, dati, da=DA_RILETTURA):
             pc["riletto_quando"] = _adesso()
             a._segna(
                 r,
-                "re-read with your answer, the reason stays yours, rewritten "
+                F(
+                    "riletto con la tua risposta, il perché resta il tuo, riscritto ",
+                    "re-read with your answer, the reason stays yours, rewritten ",
+                )
                 + ", ".join(
                     {
-                        "dove_arrivare": "where you want to get",
-                        "progetto": "the project",
-                        "su_cosa_poggia": "what it rests on",
+                        "dove_arrivare": F("dove vuoi arrivare", "where you want to get to"),
+                        "progetto": F("il progetto", "the project"),
+                        "su_cosa_poggia": F("su cosa poggia", "what it rests on"),
                     }[k]
                     for k in nuovi
                 ),
@@ -1698,7 +3139,7 @@ def _applica_rilettura(a, r, dati, da=DA_RILETTURA):
             d = chiudi(
                 r,
                 str(q["id"]),
-                str(q.get("perche") or "your answer superseded it"),
+                str(q.get("perche") or "la tua risposta l'ha superata"),
                 da,
             )
             if d:
@@ -1829,7 +3270,7 @@ def _allinea_destinazione(a, r, progetto, da):
         r["a_mano"]["destinazione"] = True
     a._segna(
         r,
-        f"lead project on the idea from «{prima or 'none'}» to «{progetto}», as in the scope",
+        f"progetto in testa allo spunto da «{prima or 'nessuno'}» a «{progetto}», come nello scope",
         "destinazione",
         da,
     )
@@ -1914,7 +3355,7 @@ def _impronta_scope(a, r):
     )
 
 
-def _chiudi_rilettura(voce, cartella, dal_processo=False):
+def _chiudi_rilettura(voce, cartella, dal_processo=False, riparti=None):
     ""
 
 
@@ -1936,14 +3377,31 @@ def _chiudi_rilettura(voce, cartella, dal_processo=False):
         if _impronta_scope(arch(), arch().carica()[voce]) == scritto:
             break
         print(
-            f"{_adesso()} re-read of {voce}, the scope changed while I was closing: I re-apply it on the new one",
+            F(
+                f"{_adesso()} rilettura di {voce}, lo scope è cambiato mentre chiudevo: la riapplico sul nuovo",
+                f"{_adesso()} re-read of {voce}, the scope changed while I was closing: I re-apply it on the new one",
+            ),
             flush=True,
         )
     note = arch().carica()
 
     if ri and voce in note and _impronta_parole(note[voce]) != ri.get("impronta_parole"):
-        _rilettura_dopo_risposta(voce)
+        if riparti == "qui" or (riparti is None and dal_processo):
+            _rilettura_dopo_risposta(voce)
+        elif riparti != "no":
+            _in_sottofondo(voce)
+            _lanciato_in_questa_lettura(voce)
     return ri
+
+
+
+
+_LANCIATI_IN_LETTURA: set | None = None
+
+
+def _lanciato_in_questa_lettura(voce):
+    if _LANCIATI_IN_LETTURA is not None:
+        _LANCIATI_IN_LETTURA.add(str(voce))
 
 
 def _chiudi_rilettura_una(voce, cartella, rifai=False, dal_processo=False):
@@ -1960,7 +3418,10 @@ def _chiudi_rilettura_una(voce, cartella, rifai=False, dal_processo=False):
     with _lucchetto_atteso(LUCCHETTO_SMISTA) as mio:
         if not mio:
             print(
-                f"{_adesso()} re-read of {voce}, the controls are busy: I'll close it on the next pass",
+                F(
+                    f"{_adesso()} rilettura di {voce}, i gesti sono occupati: la chiudo al passaggio dopo",
+                    f"{_adesso()} re-read of {voce}, the gestures are busy: I'll close it on the next pass",
+                ),
                 flush=True,
             )
             return None
@@ -1970,7 +3431,13 @@ def _chiudi_rilettura_una(voce, cartella, rifai=False, dal_processo=False):
                 return None
             note, ri, scritto, cosa = pronto
             a.salva(note)
-    print(f"{_adesso()} re-read of {voce} closed, {cosa}", flush=True)
+    print(
+        F(
+            f"{_adesso()} rilettura di {voce} chiusa, {cosa}",
+            f"{_adesso()} re-read of {voce} closed, {cosa}",
+        ),
+        flush=True,
+    )
     return ri, scritto
 
 
@@ -1992,6 +3459,19 @@ def _chiudi_rilettura_prepara(a, voce, cartella, rifai, dal_processo=False):
     dati = _json_di(cartella / "RILETTURA.json")
     fatto = esito.get("stato") == "fatto"
     applicato = {}
+    if (
+        fatto
+        and not dal_processo
+        and not rifai
+        and "scope_confermato" in ri
+        and not ri.get("scope_confermato")
+        and _confermato(_scope_di(a, r))
+    ):
+
+
+
+        fatto, dati = False, None
+        esito = {"stato": "fermo", "motivo": FRASI["rilettura_dopo_il_giusto"]}
     if fatto and isinstance(dati, dict):
         applicato = _applica_rilettura(
             a, r, {**dati, "_risposta_quando": str(ri.get("risposta_quando") or "")}
@@ -2017,38 +3497,49 @@ def _chiudi_rilettura_prepara(a, voce, cartella, rifai, dal_processo=False):
         esito={"stato": stato, "motivo": motivo, "quando": _adesso(), **applicato},
     )
     r["lavorazione"]["rilettura"] = ri
-    cosa = f"re-read {stato}"
+    cosa = f"rilettura {stato}"
     if motivo:
         cosa += f", {motivo}"
     if applicato.get("scope_riscritto"):
-        cosa += ", the scope is rewritten with their words"
+        cosa += F(
+            ", lo scope è riscritto con le sue parole", ", the scope is rewritten with their words"
+        )
     if applicato.get("proposta_dopo"):
-        cosa += ", a new scope proposal is waiting for their yes"
+        cosa += F(
+            ", una proposta di scope nuova aspetta il suo sì",
+            ", a new scope proposal is waiting for their yes",
+        )
     if applicato.get("domande_di_owner"):
         cosa += f", {applicato['domande_di_owner']} of their questions with the answer"
     if applicato.get("perche_riscritto"):
-        cosa += ", the reason is rewritten with their words"
+        cosa += F(
+            ", il perché è riscritto con le sue parole",
+            ", the reason is rewritten with their words",
+        )
     elif applicato.get("dove_riscritto"):
-        cosa += ", rewritten where they want to get"
+        cosa += ", riscritto dove vuole arrivare"
     elif applicato.get("perche_uguale"):
-        cosa += ", the reason stays the same"
+        cosa += F(", il perché resta quello", ", the reason stays the same")
     if applicato.get("domande_chiuse"):
-        cosa += f", {len(applicato['domande_chiuse'])} questions superseded"
+        cosa += f", {len(applicato['domande_chiuse'])} domande superate"
     if applicato.get("domande_trattenute"):
 
 
 
         n = len(applicato["domande_trattenute"])
         cosa += (
-            ", one legal question stays open"
+            F(", una domanda di legge resta aperta", ", one legal question stays open")
             if n == 1
-            else f", {n} legal questions stay open"
+            else F(f", {n} domande di legge restano aperte", f", {n} legal questions stay open")
         )
     if applicato.get("domande_nuove"):
-        cosa += f", {applicato['domande_nuove']} new questions"
+        cosa += f", {applicato['domande_nuove']} domande nuove"
     if rifai:
-        cosa += ", re-applied after a gesture of yours that arrived in the meantime"
-    a._segna(r, cosa, "rilettura", "SBK")
+        cosa += F(
+            ", riapplicata dopo un tuo gesto arrivato intanto",
+            ", re-applied after a gesture of yours that arrived in the meantime",
+        )
+    a._segna(r, cosa, "rilettura", "SecondBrain")
     return note, ri, _impronta_scope(a, r), cosa
 
 
@@ -2056,10 +3547,13 @@ def rilettura_sottofondo(cartella, titolo, voce):
     ""
 
     cartella = Path(cartella)
-    uscita = _sessione_sottofondo(
-        cartella, titolo, "SESSIONE-RILETTURA.md", ATTREZZI_RILETTURA, "", "rilettura", [voce]
-    )
-    _chiudi_rilettura(voce, cartella, dal_processo=True)
+
+
+    with _vivo_per(voce):
+        uscita = _sessione_sottofondo(
+            cartella, titolo, "SESSIONE-RILETTURA.md", ATTREZZI_RILETTURA, "", "rilettura", [voce]
+        )
+        _chiudi_rilettura(voce, cartella, dal_processo=True)
     return uscita
 
 
@@ -2083,13 +3577,52 @@ def _riletture_importa():
 def rileggi_risposta(ident):
     ""
 
-    nota = _rilettura_dopo_risposta(ident, forza=True)
-    if not nota:
-        raise Errore(FRASI["rilettura_niente"])
+
+
+
+    a = arch()
+    with _lucchetto_atteso(LUCCHETTO_SMISTA) as mio:
+        if not mio:
+            raise Errore(FRASI["smista_in_corso"])
+        note = a.carica()
+        r = a._prendi(note, ident)
+        if not _ultima_risposta(a, r):
+
+            raise Errore(FRASI["rilettura_niente"])
+        L = r.get("lavorazione") or {}
+        dg = _parole().dopo_gesto_di(L)
+        if dg:
+            q = _adesso()
+            ri = L.get("rilettura") or {}
+            L["dopo_gesto"] = {
+                **L["dopo_gesto"],
+                "riprova": q,
+                "riprova_su": {
+                    "aperta_quando": str(ri.get("aperta_quando") or ""),
+                    "pid": ri.get("pid"),
+                },
+                "id": f"{dg['quando']}|{dg.get('gesto')}|{dg.get('parere')}|r{q}",
+                "fine": None,
+                "rilanci": 0,
+                "rilanci_per": "",
+            }
+            a._segna(
+                r,
+                F(
+                    f"{T.it.Nome} chiede di rileggere di nuovo con le sue parole",
+                    f"{T.en.nome} asks to reread again with their words",
+                ),
+                "rilettura",
+                "Owner",
+            )
+            a.salva(note)
+
+        a_voce = _sospeso_a_voce(a, note, note[ident])
+    _rilettura_a_mano_in_sottofondo(ident)
     return {
-        "aperta": not nota.get("chiusa_quando"),
-        "pid": nota.get("pid"),
-        "titolo": nota.get("titolo"),
+        "messaggio": FRASI["rilettura_riprova_audio" if a_voce else "rilettura_riprova"],
+        "aperta": False,
+        "riprova": True,
     }
 
 
@@ -2127,12 +3660,19 @@ def conferma(ident, esito="", correzione="", audio="", durata=None):
         a.conferma_perche(
             r, esito=esito, correzione=correzione, audio=audio or None, via="app", **altro
         )
+        if correzione or audio:
 
-        _scope_coerente(a, r)
+            _dopo_gesto(a, r, "correzione_perche", "perche", audio)
+
+        fermo = _scope_coerente(a, r) == "fermo"
         _salva_e_segna(a, note, ident)
     _in_sottofondo(ident)
     r = note[ident]
-    return {"fase": a.fase_di(r), "tocca": a.tocca_a(r)}
+    out = {"fase": a.fase_di(r), "tocca": a.tocca_a(r)}
+    if fermo:
+
+        out.update(messaggio=_frase_del_giusto_fermo(a, note, note[ident]), scope_fermo=True)
+    return out
 
 
 
@@ -2148,7 +3688,8 @@ def _domande_a_vista_di(ident, dove):
         return None
     try:
         return [str(x) for x in _parole().domande_a_vista(v, dove)]
-    except Exception:  # noqa: BLE001 a board that doesn't respond must not stop the user's answer
+
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -2244,8 +3785,10 @@ def _tutte(a, r, dove, audio=""):
     if set(queste) == set(aperte):
         return TUTTE, {}
 
-    _metti_da_parte(a, r, audio, FRASI["tutte_una_alla_volta"])
-    raise Errore(FRASI["tutte_una_alla_volta"])
+
+    e = Errore(FRASI["tutte_una_alla_volta"])
+    e.audio_da_parte = _metti_da_parte(a, r, audio, FRASI["tutte_una_alla_volta"])
+    raise e
 
 
 def rispondi(ident, domanda="", testo="", audio="", durata=None):
@@ -2258,6 +3801,10 @@ def rispondi(ident, domanda="", testo="", audio="", durata=None):
         domanda, piu = _tutte(a, r, "adesso", audio)
         altro.update(piu)
     a.rispondi(r, domanda, testo, audio or None, via="app", **altro)
+
+    _dopo_gesto(
+        a, r, "risposta" if domanda else "dettaglio", "domanda" if domanda else "dettaglio", audio
+    )
     _salva_e_segna(a, note, ident, segna=not (audio and not testo))
     _in_sottofondo(ident)
     r = note[ident]
@@ -2304,8 +3851,9 @@ def _in_sottofondo(ident):
         cl = arch().cartella_lavorazione(ident, crea=True)
     try:
         if cl is None:
-            raise NotADirectoryError("no place for the log")
-        log = open(cl / "dopo-risposta.log", "a")  # noqa: SIM115 stays open in the child process
+            raise NotADirectoryError(F("nessun posto per il registro", "no place for the log"))
+
+        log = open(cl / "dopo-risposta.log", "a")  # noqa: SIM115
     except OSError:
 
         log = subprocess.DEVNULL
@@ -2332,8 +3880,9 @@ def _avviso_in_sottofondo(ident):
     cl = _posto_del_giro(arch().cartella_lavorazione(ident), crea=True)
     try:
         if cl is None:
-            raise NotADirectoryError("no place for the log")
-        log = open(cl / "dopo-risposta.log", "a")  # noqa: SIM115 stays open in the child process
+            raise NotADirectoryError(F("nessun posto per il registro", "no place for the log"))
+
+        log = open(cl / "dopo-risposta.log", "a")  # noqa: SIM115
     except OSError:
 
         log = subprocess.DEVNULL
@@ -2372,7 +3921,12 @@ def _avvisi_della_voce(nome, crea=False):
             p.mkdir(parents=True, exist_ok=True)
         return p
     except OSError:
-        _al_registro_del_giro(f".avvisi/{nome} is not a folder, the rule always sends")
+        _al_registro_del_giro(
+            F(
+                f".avvisi/{nome} non è una cartella, la regola manda sempre",
+                f".avvisi/{nome} is not a folder, the rule always sends",
+            )
+        )
         return None
 
 
@@ -2406,7 +3960,8 @@ def _cartella_sparita_col_pannello(ident, r=None):
             return False
         h = (r["lavorazione"].get("sessione") or {}).get("terminale")
         return (_ricordo_del_pannello(ident, "sessione", h) or {}).get("file") is True
-    except Exception:  # noqa: BLE001 when in doubt don't recreate: nothing is lost
+
+    except Exception:  # noqa: BLE001
         return True
 
 
@@ -2416,7 +3971,8 @@ def _audio_in_coda():
     try:
         a = arch()
         return {(str(c.get("voce")), str(c.get("audio"))) for c in a.coda_audio(a.carica())}
-    except Exception:  # noqa: BLE001 the download doesn't die for this
+
+    except Exception:  # noqa: BLE001
         return set()
 
 
@@ -2580,7 +4136,8 @@ def _ricorda_il_pannello(ident, chi, handle, owner=None, letto_ns=None, altre=No
             if nuovo != x:
                 d[k] = {**nuovo, "quando": _adesso()}
                 _scrivi_json(DETTO_AI_PANNELLI, d)
-    except Exception:  # noqa: BLE001 any error: the memory isn't written, the caller sets the placeholder
+
+    except Exception:  # noqa: BLE001
         return False
     return True
 
@@ -2732,6 +4289,9 @@ GESTI_DI_OWNER = (
 
     "conferma-lista",
     "riapri-lista",
+
+    "togli",
+    "rimetti",
 )
 
 
@@ -2785,7 +4345,8 @@ SALVA_DEI_GESTI = (
     "risposta_giusta",
     "togli_risposta",
     "smista",
-    "scope",
+
+    "_scope",
     "_giusto",
     "riapri",
 
@@ -2793,6 +4354,9 @@ SALVA_DEI_GESTI = (
 
     "conferma_lista",
     "riapri_lista",
+
+    "togli",
+    "rimetti",
 )
 SALVA_NON_GESTI = (
     "_rilettura_voce",
@@ -2818,6 +4382,11 @@ SALVA_NON_GESTI = (
     "_comprensioni_importa",
 
     "_porta_arretrato",
+
+
+    "_scrivi_fine",
+    "_rete_dei_gesti",
+    "rileggi_risposta",
 )
 
 
@@ -2885,7 +4454,7 @@ def _decidi_l_avviso(ident, chi, handle, scope, avvisato, firma, letto="", altre
 
 
     if ricordo.get("altre") != altre:
-        return True, "parole dell'utente da un altro pannello"
+        return True, "the owner's words from another pane"
 
     if ricordo.get("conti") != conti:
         if not isinstance(ricordo.get("conti"), dict) or not isinstance(conti, dict):
@@ -2909,7 +4478,9 @@ def _avviso_dopo_la_quiete(ident, cl):
     lucchetto = (posto or CASA_ARCHIVIO) / ".avviso.lock"
     try:
         if posto is None:
-            raise NotADirectoryError("no place for the alert lock")
+            raise NotADirectoryError(
+                F("nessun posto per il lucchetto dell'avviso", "no place for the alert lock")
+            )
         lucchetto.parent.mkdir(parents=True, exist_ok=True)
         with open(lucchetto, "a"):
             pass
@@ -2917,15 +4488,21 @@ def _avviso_dopo_la_quiete(ident, cl):
 
 
         print(
-            f"{_adesso()} the alert lock can't be created ({e!r}): alerting once without the quiet wait",
+            F(
+                f"{_adesso()} il lucchetto dell'avviso non si crea ({e!r}): avviso una volta senza la quiete",
+                f"{_adesso()} the alert lock can't be created ({e!r}): alerting once without the quiet wait",
+            ),
             flush=True,
         )
-        print(f"{_adesso()} alerts {avvisa(ident)}", flush=True)
+        print(f"{_adesso()} {F('avvisi', 'alerts')} {avvisa(ident)}", flush=True)
         return True
     with _lucchetto(lucchetto, aspetta=False) as mio:
         if not mio:
             print(
-                f"{_adesso()} another process is already waiting for quiet to alert",
+                F(
+                    f"{_adesso()} un altro processo sta già aspettando la quiete per avvisare",
+                    f"{_adesso()} another process is already waiting for quiet to alert",
+                ),
                 flush=True,
             )
             return False
@@ -2957,11 +4534,11 @@ def _avviso_dopo_la_quiete(ident, cl):
             r = a.carica().get(ident)
             if r and _lavoro_da_avvisare(a, r):
                 fatti = [*fatti, *avvisa(ident)]
-        print(f"{_adesso()} alerts {fatti}", flush=True)
+        print(f"{_adesso()} {F('avvisi', 'alerts')} {fatti}", flush=True)
         return True
 
 
-def dopo_risposta(ident, solo_avviso=False):
+def dopo_risposta(ident, solo_avviso=False, forza=False):
     ""
 
 
@@ -2975,6 +4552,18 @@ def dopo_risposta(ident, solo_avviso=False):
     if solo_avviso:
         _avviso_dopo_la_quiete(ident, cl)
         return 0
+
+
+    with _vivo_per(ident):
+        return _dopo_risposta_giro(a, ident, cl, forza)
+
+
+def _dopo_risposta_giro(a, ident, cl, forza):
+    ""
+    if forza:
+
+        _prova_la_rilettura(ident, forza=True)
+        return 0
     codice = 0
     avvisato_al_rinvio = False
     for tentativo in range(TENTATIVI):
@@ -2982,7 +4571,13 @@ def dopo_risposta(ident, solo_avviso=False):
             break
         if tentativo:
             time.sleep(INTERVALLO_TENTATIVI_S)
-        print(f"{_adesso()} transcription of {ident}, attempt {tentativo + 1}", flush=True)
+        print(
+            F(
+                f"{_adesso()} trascrizione di {ident}, tentativo {tentativo + 1}",
+                f"{_adesso()} transcription of {ident}, attempt {tentativo + 1}",
+            ),
+            flush=True,
+        )
         posto = _posto_del_giro(cl)
 
         with (
@@ -2997,20 +4592,46 @@ def dopo_risposta(ident, solo_avviso=False):
 
             avvisato_al_rinvio = True
             _avviso_dopo_la_quiete(ident, cl)
-    if _avviso_dopo_la_quiete(ident, cl):
 
-        try:
-            nota = _rilettura_dopo_risposta(ident)
-        except Exception as e:  # noqa: BLE001 the process must not die silently
-            nota = None
-            print(f"{_adesso()} re-read did not start, {e!r}", flush=True)
-        if nota and nota.get("chiusa_quando"):
 
-            motivo = (nota.get("esito") or {}).get("motivo") or ""
-            print(f"{_adesso()} re-read did not start, {motivo}", flush=True)
-        elif nota:
-            print(f"{_adesso()} re-read started, pid {nota.get('pid')}", flush=True)
+
+    _avviso_dopo_la_quiete(ident, cl)
+    _prova_la_rilettura(ident, fine_audio=_fine_audio_del_gesto(ident))
     return codice
+
+
+def _prova_la_rilettura(ident, forza=False, fine_audio=""):
+    ""
+
+    piu = {
+        **({"forza": True} if forza else {}),
+        **({"fine_audio": fine_audio} if fine_audio else {}),
+    }
+    try:
+        nota = _rilettura_dopo_risposta(ident, **piu)
+
+    except Exception as e:  # noqa: BLE001
+        nota = None
+        print(
+            F(
+                f"{_adesso()} rilettura non partita, {e!r}",
+                f"{_adesso()} re-read did not start, {e!r}",
+            ),
+            flush=True,
+        )
+    if nota and nota.get("chiusa_quando"):
+
+        motivo = (nota.get("esito") or {}).get("motivo") or ""
+        print(
+            F(
+                f"{_adesso()} rilettura non partita, {motivo}",
+                f"{_adesso()} re-read did not start, {motivo}",
+            ),
+            flush=True,
+        )
+    elif nota:
+        print(f"{_adesso()} {F('rilettura partita', 're-read started')}, pid {nota.get('pid')}", flush=True)
+    return nota
 
 
 def _sa_dire_lo_scope(a):
@@ -3026,7 +4647,8 @@ def _scope_da_dire(a, r):
         return False
     try:
         return bool(a.scope_da_dire(r))
-    except Exception:  # noqa: BLE001 an item that can't be read must not stop today's alerts
+
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -3056,7 +4678,8 @@ def _lavoro_da_avvisare(a, r):
         return False
     try:
         return any(chi == "lavoro" for chi, *_ in _avvisi_da_mandare(a, r))
-    except Exception:  # noqa: BLE001 an item that can't be read must not stop the user's gesture
+
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -3098,7 +4721,12 @@ def avvisa(ident):
             and firma is None
             and (_ricordo_del_pannello(ident, chi, handle) or {}).get("file") is True
         ):
-            saltati.append(f"{chi} not notified, its RISPOSTE.json is missing")
+            saltati.append(
+                F(
+                    f"{chi} non avvisata, il suo RISPOSTE.json non c'è",
+                    f"{chi} not notified, its RISPOSTE.json is missing",
+                )
+            )
             continue
 
 
@@ -3109,7 +4737,8 @@ def avvisa(ident):
         conto_rotto = None
         try:
             conti = _conti_di_owner(a, r, chi)
-        except Exception as e:  # noqa: BLE001 a count that can't be computed counts as «send», below
+
+        except Exception as e:  # noqa: BLE001
             conti, conto_rotto = None, e
         try:
             parte, _perche = _decidi_l_avviso(
@@ -3123,22 +4752,35 @@ def avvisa(ident):
                 _parole_dagli_altri(r, chi),
                 conti,
             )
-        except Exception as e:  # noqa: BLE001 never a silence for a rule error
-            parte, _perche = True, f"unreadable rule ({type(e).__name__})"
-            print(f"{_adesso()} {chi}: the rule can't be read ({e!r}), sending", flush=True)
+
+        except Exception as e:  # noqa: BLE001
+            parte, _perche = True, f"regola illeggibile ({type(e).__name__})"
+            print(
+                F(
+                    f"{_adesso()} {chi}: la regola non si legge ({e!r}), si manda",
+                    f"{_adesso()} {chi}: the rule can't be read ({e!r}), sending",
+                ),
+                flush=True,
+            )
         if conto_rotto is not None:
-            parte, _perche = True, "count that can't be computed"
-            print(f"{_adesso()} {chi}: the count can't be computed ({conto_rotto!r}), sending", flush=True)
+            parte, _perche = True, F("conto che non si fa", "count that can't be computed")
+            print(
+                F(
+                    f"{_adesso()} {chi}: il conto non si fa ({conto_rotto!r}), si manda",
+                    f"{_adesso()} {chi}: the count can't be computed ({conto_rotto!r}), sending",
+                ),
+                flush=True,
+            )
         if parte and str(_perche).startswith("conti"):
 
-            print(f"{_adesso()} {chi}: sending, {_perche}", flush=True)
+            print(f"{_adesso()} {chi}: {F('si manda', 'sending')}, {_perche}", flush=True)
         if not parte:
             saltati.append(f"{chi} to notify, nothing new from the user")
             continue
         if not terminale_vivo(handle):
-            fatti.append(f"{chi} is no longer open")
+            fatti.append(F(f"{chi} non è più aperta", f"{chi} is no longer open"))
             continue
-        d = _terminale(
+        d = _terminale_cli(
             "terminal",
             "send",
             "--terminal",
@@ -3149,7 +4791,7 @@ def avvisa(ident):
             timeout=30,
         )
         if d is None:
-            fatti.append(f"{chi} did not receive the notice")
+            fatti.append(F(f"{chi} non ha ricevuto l'avviso", f"{chi} did not receive the notice"))
             continue
         if scope:
             a.segna_scope_detto(r)
@@ -3211,7 +4853,7 @@ def ci_lavoriamo(ident):
                 _riapri_sessione_spunto(a, r)
                 a.salva(note)
             _pannello_segnato(a, ident, "spunto", s["terminale"])
-            _terminale("terminal", "switch", "--terminal", s["terminale"])
+            _terminale_cli("terminal", "switch", "--terminal", s["terminale"])
             return {"gia_aperta": True, "titolo": s.get("titolo") or ""}
         if stato is None:
 
@@ -3237,7 +4879,7 @@ def ci_lavoriamo(ident):
 
         sospeso = _pannello_da_segnare(a, ident, "spunto", s.get("terminale"))
         if sospeso:
-            titolo = sospeso.get("titolo") or _titolo(r, "Idea")
+            titolo = sospeso.get("titolo") or _titolo(r, F("Spunto", "Idea"))
             handle = sospeso["terminale"]
             _segna_sessione_aperta(
                 a,
@@ -3249,7 +4891,7 @@ def ci_lavoriamo(ident):
                 sospeso.get("firma"),
                 int(sospeso.get("letto_ns") or 0),
             )
-            _terminale("terminal", "switch", "--terminal", handle)
+            _terminale_cli("terminal", "switch", "--terminal", handle)
             return {"aperta": True, "titolo": titolo, "terminale": handle, "ritrovata": True}
         cl = a.cartella_lavorazione(ident, crea=True)
         (cl / "SESSIONE.md").write_text(
@@ -3267,7 +4909,7 @@ def ci_lavoriamo(ident):
         (cl / "CONTESTO.json").write_text(
             json.dumps(_contesto(rc), ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
         )
-        titolo = _titolo(r, "Idea")
+        titolo = _titolo(r, F("Spunto", "Idea"))
         handle, foglia = _apri_pannello(
             cl, titolo, ATTREZZI_SPUNTO, _primo_messaggio(cl, "SESSIONE.md")
         )
@@ -3329,7 +4971,8 @@ def _in_pari_dall_apertura(a, r, detto, firma, f):
         return False
     try:
         ora = calcola(r)
-    except Exception:  # noqa: BLE001 an item that can't be read: nothing is assumed as told
+
+    except Exception:  # noqa: BLE001
         return False
     return ora == detto and firma.get("impronta") == detto and _firma_file(f) == firma
 
@@ -3361,7 +5004,8 @@ def _avviso_dopo_l_apertura(a, r, ident, chi):
 
     try:
         resta = any(c == chi for c, *_ in _avvisi_da_mandare(a, r))
-    except Exception:  # noqa: BLE001 an item that can't be read must not stop the opening
+
+    except Exception:  # noqa: BLE001
         resta = False
     if resta:
         _in_sottofondo(ident)
@@ -3507,7 +5151,7 @@ def _pannello_da_segnare(a, ident, chi, registrato=""):
             c, chiuso = _conta_non_visto(c, time.time())
         if stato == "assente" and not chiuso:
             _scrivi_json(f, {**d, "non_visto": c})
-            raise Avviso(FRASI["agente_non_visto_in_terminale"])
+            raise Avviso(FRASI["agente_non_visto_nel_terminale"])
     _pannello_segnato(a, ident, chi, handle, "chiuso_prima_di_segnarlo")
     return None
 
@@ -3596,9 +5240,14 @@ def _comando_scarico(r):
             f"cd {shlex.quote(str(giro))} && python3 -I copia-post-x.py --voci {shlex.quote(ident)}"
             f" && {shlex.quote(py)} -I giro.py --continua --ore 1"
         )
-    if piattaforma == "linkedin":
-        return f"cd {shlex.quote(str(giro))} && SB_SOGLIA_AMMISSIONE=65 {shlex.quote(py)} -I copia-pagina-web.py --social --voci {shlex.quote(ident)}"
-    return f"cd {shlex.quote(str(giro))} && SB_SOGLIA_AMMISSIONE=65 {shlex.quote(py)} -I copia-pagina-web.py --voci {shlex.quote(ident)}"
+
+
+    url = str(r.get("url") or "")
+    if piattaforma == "linkedin" or any(
+        s in url for s in ("facebook.com", "tiktok.com", "threads.net")
+    ):
+        return f"cd {shlex.quote(str(giro))} && SB_SOGLIA_AMMISSIONE={_soglia_ammissione_pct()} {shlex.quote(py)} -I copia-pagina-web.py --social --voci {shlex.quote(ident)}"
+    return f"cd {shlex.quote(str(giro))} && SB_SOGLIA_AMMISSIONE={_soglia_ammissione_pct()} {shlex.quote(py)} -I copia-pagina-web.py --voci {shlex.quote(ident)}"
 
 
 def _ritmo_acceso():
@@ -3673,9 +5322,9 @@ def _scarico_al_lavoro():
     st = _leggi_cfg(SCARICHI_IN_CORSO)
     passi = [str(p) for p in st.get("passi") or []]
     passo = str(st.get("passo") or "")
-    if st.get("finito") or "reels round" not in passi or passo not in passi:
+    if st.get("finito") or "giro dei reel" not in passi or passo not in passi:
         return False
-    if passi.index(passo) > passi.index("reels round"):
+    if passi.index(passo) > passi.index("giro dei reel"):
         return False
     if st.get("pid"):
         return _pid_vivo_fra(st["pid"], ("scarichi",))
@@ -3744,10 +5393,10 @@ def _vuoti_di_prima(r, com):
         cosa = str(e.get("cosa") or "")
         if e.get("evento") != "comprensione":
             continue
-        if "pressed Do it now" in cosa or cosa.startswith("understanding session opened"):
+        if "premuto Fallo adesso" in cosa or cosa.startswith("sessione di comprensione aperta"):
             viste, n = set(), 0
             continue
-        if not cosa.startswith("understanding started in the background"):
+        if not cosa.startswith("comprensione partita in sottofondo"):
             continue
         try:
             t = datetime.datetime.fromisoformat(str(e.get("quando") or ""))
@@ -3917,7 +5566,7 @@ def _capisci_voci(a, note, ids, pannello, avvio, ripresa=False):
         if com.get("aperta_quando") and not com.get("chiusa_quando"):
             if _comprensione_viva(com):
                 if com.get("terminale"):
-                    _terminale("terminal", "switch", "--terminal", com["terminale"])
+                    _terminale_cli("terminal", "switch", "--terminal", com["terminale"])
                 raise Avviso(FRASI["comprensione_in_corso"])
             com["chiusa_quando"] = _adesso()
     if not pannello:
@@ -3956,7 +5605,11 @@ def _capisci_voci(a, note, ids, pannello, avvio, ripresa=False):
     (cl / "CONTESTO.json").write_text(
         json.dumps(contesto, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
     )
-    titolo = _titolo(note[ids[0]], "Understand") if len(ids) == 1 else f"Understand · {len(ids)} ideas"
+    titolo = (
+        _titolo(note[ids[0]], F("Capisco", "Understand"))
+        if len(ids) == 1
+        else F(f"Capisco · {len(ids)} spunti", f"Understand · {len(ids)} ideas")
+    )
     if pannello:
         handle, foglia = _apri_pannello(
             cl,
@@ -3994,17 +5647,17 @@ def _capisci_voci(a, note, ids, pannello, avvio, ripresa=False):
             com["ripresa_a_vuoto"] = True
         note[i].setdefault("lavorazione", {})["comprensione"] = com
         cosa = (
-            f"understanding session opened in the terminal ({titolo})"
+            f"sessione di comprensione aperta in {TERMINALE_STORIA} ({titolo})"
             if pannello
-            else f"understanding started in the background ({titolo}, "
+            else f"comprensione partita in sottofondo ({titolo}, "
             + (
-                "pressed Do it now"
+                "premuto Fallo adesso"
                 if avvio == "fallo_adesso"
-                else f"on its own, attempt {tentativi + 1}"
+                else f"da sola, tentativo {tentativi + 1}"
             )
             + ")"
         )
-        a._segna(note[i], cosa, "comprensione", "SBK")
+        a._segna(note[i], cosa, "comprensione", "SecondBrain")
     a.salva(note)
     return {
         "aperta": True,
@@ -4026,7 +5679,7 @@ def _chiudi_sessione_spunto(a, r, perche, finita=False):
     s = r["lavorazione"]["sessione"]
     if finita and not s.get("finita_quando"):
         s["finita_quando"] = s.get("chiusa_quando") or _adesso()
-    a._segna(r, perche, "sessione", "SBK")
+    a._segna(r, perche, "sessione", "SecondBrain")
     return True
 
 
@@ -4068,7 +5721,7 @@ def avvia(ident, task=False):
 
             _scheda_e_permessi_come_allora(a, r, scheda, cartella, sospeso)
             costruzione = sospeso.get("permessi") == "costruzione"
-            titolo = sospeso.get("titolo") or _titolo(r, "Work")
+            titolo = sospeso.get("titolo") or _titolo(r, "Lavoro")
             handle, foglia, detto, firma = (
                 sospeso["terminale"],
                 sospeso.get("foglia") or "",
@@ -4085,7 +5738,7 @@ def avvia(ident, task=False):
                 (MODELLI / "REGOLE-LAVORO.md").read_text(encoding="utf-8"), encoding="utf-8"
             )
             costruzione = r["lavorazione"]["piano"].get("permessi") == "costruzione"
-            titolo = _titolo(r, "Work")
+            titolo = _titolo(r, "Lavoro")
 
             detto = _risposte_del_lavoro_prima_del_pannello(a, r, cartella, titolo, costruzione)
 
@@ -4108,7 +5761,7 @@ def avvia(ident, task=False):
             a, ident, handle, foglia, cartella, titolo, costruzione, detto, firma, letto_ns
         )
         if sospeso:
-            _terminale("terminal", "switch", "--terminal", handle)
+            _terminale_cli("terminal", "switch", "--terminal", handle)
         esito = {
             "avviata": True,
             "titolo": titolo,
@@ -4175,7 +5828,15 @@ def _task_dell_avvio(a, ident, r, esito):
         )
     except Errore as e:
         note = a.carica()
-        a._segna(note[ident], f"task in your Activities not created ({e})", "avvio", "SBK")
+        a._segna(
+            note[ident],
+            F(
+                f"task nelle tue attività non nata ({e})",
+                f"task in your Activities not created ({e})",
+            ),
+            "avvio",
+            "SecondBrain",
+        )
         a.salva(note)
 
 
@@ -4193,9 +5854,10 @@ def _task_dell_avvio(a, ident, r, esito):
         v.setdefault("attivita", {})["task_url"] = valore
     a._segna(
         v,
-        f"task in your Activities {t['id']}" + (", already existed" if t["c_era"] else ""),
+        F(f"task nelle tue attività {t['id']}", f"task in your Activities {t['id']}")
+        + (F(", c'era già", ", already existed") if t["c_era"] else ""),
         "avvio",
-        "owner",
+        "Owner",
     )
     a.salva(note)
     esito["task"] = {k: t[k] for k in ("dove", "id", "c_era")}
@@ -4206,8 +5868,14 @@ def _task_dell_avvio(a, ident, r, esito):
 
 
 
-MESI_RIPIEGO = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-                "November", "December")
+
+
+
+_MESI_RIPIEGO: Coppie = {
+
+    "voci": tuple(zip(sb_forma.calendario("it")["mesi"], sb_forma.calendario("en")["mesi"])),
+}
+MESI_RIPIEGO = scegli(_MESI_RIPIEGO)["voci"]
 
 
 def _giorno_del_lavoro(giorno=None):
@@ -4303,7 +5971,7 @@ def _segna_lavoro_avviato(
         _chiudi_sessione_spunto(
             a,
             r,
-            "the idea's session finished its task, the card has gone out",
+            "la sessione dello spunto ha finito il suo compito, la scheda è partita",
             finita=True,
         )
         a.salva(note)
@@ -4328,41 +5996,16 @@ def _segna_lavoro_avviato(
 def _cartella_lavoro(org, progetto, cosa):
     ""
 
-    # Working-folder root is configurable via SB_INSPIRATION_LAVORO;
-    # default is <data root>/work. Layout: <root>/<org>/<project>/<date>-<what>.
-    base = os.environ.get("SB_INSPIRATION_LAVORO") or str(
-        Path(os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data").expanduser() / "work"
-    )
-    p = Path(base) / org / progetto / f"{datetime.date.today():%Y-%m-%d}-{cosa}"
+    finta = os.environ.get("SB_INSPIRATION_LAVORO")
+    if finta:
+        p = Path(finta) / org / progetto / f"{datetime.date.today():%Y-%m-%d}-{cosa}"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    radice = Path(os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data")
+    p = radice / "work" / org / progetto / f"{datetime.date.today():%Y-%m-%d}-{cosa}"
     p.mkdir(parents=True, exist_ok=True)
     return p
-
-
-
-
-def _config_testo(chiave):
-    """A text value of sbk.config.json, "" when it is not set."""
-    if str(ROOT / "tools") not in sys.path:
-        sys.path.insert(0, str(ROOT / "tools"))
-    try:
-        from sbk_config import user_cfg
-    except ImportError:
-        return ""
-    v = user_cfg(chiave, "")
-    return str(v).strip() if isinstance(v, str | int) and not isinstance(v, bool) else ""
-
-
-# Where Start creates the idea's ClickUp task: your backlog list, the same "main" list of
-# "inspiration.clickup_lists" in sbk.config.json. No default: unset = no task, Start says so.
-BACKLOG = _config_testo("inspiration.clickup_lists.main")
-# Who the task is assigned to: your ClickUp user id, "clickup": {"user_id": "<id>"}.
-# Unset = the task is created without an assignee.
-OWNER_CLICKUP = os.environ.get("SB_CLICKUP_USER_ID") or _config_testo("clickup.user_id")
-# suggested ClickUp destination per project; load from user config.
-# Default keeps only a generic fallback.
-DESTINAZIONE_SUGGERITA = {
-    "altro": "Backlog",
-}
 
 
 def _giorno_ora(iso):
@@ -4371,15 +6014,18 @@ def _giorno_ora(iso):
         d = datetime.datetime.fromisoformat(str(iso)[:19])
     except ValueError:
         return ""
-    return f"{d:%d/%m/%Y} at {d:%H:%M}"
+    return L(f"{d:%d/%m/%Y} alle {d:%H:%M}", f"{d:%d/%m/%Y} at {d:%H:%M}")
 
 
 def task_proposta(r, cartella):
     ""
 
+
+
+    from titolare import T
+
     pc = r["lavorazione"]["perche"]
     pi = r["lavorazione"]["piano"]
-    progetto = pc.get("progetto") or r["destinazione"].get("progetto") or "altro"
     dove = re.sub(
         r"^\s*vuoi arrivare a\s+",
         "",
@@ -4391,20 +6037,37 @@ def task_proposta(r, cartella):
     if pc.get("confermato"):
         quando = _giorno_ora(pc.get("confermato_quando"))
         conferma_frase = (
-            "The user confirmed it"
-            + (f" on {quando}" if quando else "")
-            + (" with a correction of theirs" if pc.get("correzione") else "")
+            L(f"{T.it.nome} l'ha confermato", f"{T.en.nome} confirmed it")
+            + (L(f" il {quando}", f" on {quando}") if quando else "")
+            + (
+                L(" con una sua correzione", " with a correction of theirs")
+                if pc.get("correzione")
+                else ""
+            )
         )
     else:
-        conferma_frase = "The user hasn't confirmed it yet"
+        conferma_frase = L(
+            f"{T.it.nome} non l'ha ancora confermato", f"{T.en.nome} hasn't confirmed it yet"
+        )
     righe = [
-        f"Inspiration idea started by the user in SBK on {datetime.date.today():%d/%m/%Y}.",
-        f"The reason, as SBK wrote it to the user. {pc.get('testo') or ''} ({conferma_frase}.)",
+        L(
+            f"Spunto di Inspiration avviato {T.it.da} in {SIGLA_APP} il {datetime.date.today():%d/%m/%Y}.",
+            f"Inspiration idea started by {T.en.nome} in {SIGLA_APP} on {datetime.date.today():%d/%m/%Y}.",
+        ),
+        L(
+            f"Il perché, come {SIGLA_APP} l'ha scritto {T.it.a}. {pc.get('testo') or ''} ({conferma_frase}.)",
+            f"The reason, as {SIGLA_APP} wrote it to {T.en.nome}. {pc.get('testo') or ''} ({conferma_frase}.)",
+        ),
     ]
     if pc.get("correzione"):
-        righe.append(f"The user's correction. {pc['correzione']}")
+        righe.append(
+            L(
+                f"La correzione {T.it.di}. {pc['correzione']}",
+                f"{T.en.Di} correction. {pc['correzione']}",
+            )
+        )
     if dove:
-        righe.append(f"Where to get to. {dove}")
+        righe.append(L(f"Dove arrivare. {dove}", f"Where to get to. {dove}"))
     domande = []
     try:
         domande = arch().domande_di(r)
@@ -4414,12 +6077,15 @@ def task_proposta(r, cartella):
             for d in r["lavorazione"].get("domande") or []
         ]
     risposte = [
-        f"Question. {d.get('testo')} User's answer. {d.get('risposta')}"
+        L(
+            f"Domanda. {d.get('testo')} Risposta {T.it.di}. {d.get('risposta')}",
+            f"Question. {d.get('testo')} {T.en.Di} answer. {d.get('risposta')}",
+        )
         for d in domande
         if d.get("chiusa") and d.get("risposta") and not d.get("da_sistema")
     ]
     if risposte:
-        righe.append("The user's answers.\n" + "\n".join(risposte))
+        righe.append(L(f"Le risposte {T.it.di}.\n", f"{T.en.Di} answers.\n") + "\n".join(risposte))
     dettagli = [
         p.get("testo")
         for p in r["pareri"]
@@ -4427,51 +6093,17 @@ def task_proposta(r, cartella):
         and str(p.get("via") or "").startswith("app")
     ]
     if dettagli:
-        righe.append("The details added by the user.\n" + "\n".join(f"«{x}»" for x in dettagli[-5:]))
+        righe.append(
+            L(f"I dettagli aggiunti {T.it.da}.\n", f"The details added by {T.en.nome}.\n")
+            + "\n".join(virgolette(x) for x in dettagli[-5:])
+        )
     righe += [
-        f"Original. {r.get('url') or ''}",
-        f"Working folder. {cartella}",
-        f"Archive item. {r['id']}",
-        f"Suggested destination: {DESTINAZIONE_SUGGERITA.get(progetto, DESTINAZIONE_SUGGERITA['altro'])}",
+        L(f"Originale. {r.get('url') or ''}", f"Original. {r.get('url') or ''}"),
+        L(f"Cartella di lavoro. {cartella}", f"Working folder. {cartella}"),
+        L(f"Voce dell'archivio. {r['id']}", f"Archive item. {r['id']}"),
     ]
     nome = re.sub(r"\s+", " ", f"Inspiration · {r.get('titolo') or r['id']}").strip()[:150]
-    assegnati = [int(OWNER_CLICKUP)] if OWNER_CLICKUP.isdigit() else []
-    return {"name": nome, "description": "\n\n".join(righe), "assignees": assegnati, "priority": 3,
-            "tags": ["backlog", "inspiration"]}
-
-
-def crea_task(r, cartella):
-    ""
-
-
-
-
-    dati = task_proposta(r, cartella)
-    finto = os.environ.get("SB_CLICKUP_FINTO")
-    if finto:
-        if finto == "fallisci":
-            raise Errore(FRASI["task_non_creata_ferma"])
-        Path(finto).write_text(
-            json.dumps({"quando": _adesso(), **dati}, ensure_ascii=False, indent=1) + "\n"
-        )
-        return "https://app.clickup.com/t/finto"
-    if not BACKLOG:
-        raise Errore(FRASI["task_senza_lista"])
-    cs = _clickup()
-    stato, testo = cs.api_post(f"/list/{BACKLOG}/task", dati)
-    try:
-        j = json.loads(testo)
-    except ValueError:
-        j = {}
-    if stato not in (200, 201) or not j.get("id"):
-        raise Errore(FRASI["task_non_creata_ferma"])
-    cs.audit(
-        "create_task",
-        j["id"],
-        dati["name"],
-        {"list": BACKLOG, "da": "SBK, Inspiration Start"},
-    )
-    return j.get("url") or f"https://app.clickup.com/t/{j['id']}"
+    return {"name": nome, "description": "\n\n".join(righe)}
 
 
 LUCCHETTO_SMISTA = CASA_ARCHIVIO / ".smista.lock"
@@ -4499,127 +6131,51 @@ def _progetto_di(r):
     )
 
 
-class _ClickUp:
-    """Minimal ClickUp REST client: your personal API token, GET and POST, a local audit log."""
-
-    API = "https://api.clickup.com/api/v2"
-
-    def __init__(self):
-        if str(ROOT / "tools") not in sys.path:
-            sys.path.insert(0, str(ROOT / "tools"))
-        from secrets_adapter import get_secret
-
-        self.token = get_secret("sbk-clickup", "api-token") or os.environ.get("CLICKUP_API_KEY")
-        if not self.token:
-            raise RuntimeError(
-                "ClickUp API token not found: set CLICKUP_API_KEY in .env "
-                "or the Keychain item sbk-clickup / api-token."
-            )
-        data = Path(os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data").expanduser()
-        self.audit_log = data / "clickup-audit.jsonl"
-
-    def _call(self, path, data=None, method="GET"):
-        import urllib.error
-        import urllib.request
-
-        headers = {"Authorization": self.token}
-        body = None
-        if data is not None:
-            body = json.dumps(data).encode()
-            headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(f"{self.API}{path}", data=body, headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return resp.status, resp.read().decode()
-        except urllib.error.HTTPError as e:
-            return e.code, e.read().decode()
-
-    def api_get(self, path):
-        _stato, testo = self._call(path)
-        return json.loads(testo)
-
-    def api_post(self, path, data):
-        return self._call(path, data, "POST")
-
-    def audit(self, op, target_id, target_name, meta=None):
-        self.audit_log.parent.mkdir(parents=True, exist_ok=True)
-        voce = {
-            "ts": datetime.datetime.now(datetime.UTC).isoformat(),
-            "op": op,
-            "target_id": target_id,
-            "target_name": target_name,
-            "meta": meta or {},
-        }
-        with open(self.audit_log, "a", encoding="utf-8") as f:
-            f.write(json.dumps(voce) + "\n")
-
-
-def _clickup():
-    return _ClickUp()
-
-
-def _task_smistamento(r, d, esito, progetto):
+def _descrizione_smistamento(r, d, esito, progetto):
     ""
+
+
+    from titolare import T
 
     S = _smista_regole()
     prop = (r["lavorazione"].get("smistamento") or {}).get("proposta") or {}
     dati = task_proposta(r, arch().cartella_lavorazione(r["id"]))
     testa = [
-        f"Sorted by the user in SBK on {datetime.date.today():%d/%m/%Y}, {S.ESITI_PAROLE[esito]}, project {progetto}.",
-        "Who does it. " + ("the user" if prop.get("chi_esegue") == "owner" else "the project team"),
+        L(
+            f"Smistato {T.it.da} in {SIGLA_APP} il {datetime.date.today():%d/%m/%Y}, {S.ESITI_PAROLE[esito]}, progetto {progetto}.",
+            f"Sorted by {T.en.nome} in {SIGLA_APP} on {datetime.date.today():%d/%m/%Y}, {S.ESITI_PAROLE[esito]}, project {progetto}.",
+        ),
+        L("Chi esegue. ", "Who does it. ")
+        + (
+            "Owner"
+            if prop.get("chi_esegue") == "owner"
+            else L("il team del progetto", "the project team")
+        ),
     ]
     if d.get("nota"):
         testa.append(d["nota"] + ".")
-    righe = [
-        x for x in dati["description"].split("\n\n") if not x.startswith("Suggested destination")
-    ]
-    righe[0] = righe[0].replace("started by the user", "sent to ClickUp by the user")
-    if d.get("suggerita"):
-        righe.append(f"Suggested destination: {d['suggerita']}")
-    dati.update(
-        description="\n\n".join(testa + righe),
-        tags=list(d["tag"]),
-        priority=2 if esito == "to do" else 3,
+    righe = dati["description"].split("\n\n")
+    righe[0] = righe[0].replace(
+        L(f"avviato {T.it.da}", f"started by {T.en.nome}"),
+        L(f"smistato {T.it.da}", f"sorted by {T.en.nome}"),
     )
-    return dati
+    return "\n\n".join(testa + righe)
 
 
-def _manda_task(dati, lista_id, percorso, da):
+
+
+LISTA_ATTIVITA = "Your Activities"
+
+
+def _task_smistata_in_attivita(a, r, d, esito, progetto):
     ""
 
-    finto = os.environ.get("SB_CLICKUP_FINTO")
-    if finto:
-        if finto == "sparita":
-            raise Errore(FRASI["smista_lista_sparita"].format(lista=percorso))
-        if finto == "fallisci":
-            raise Errore(FRASI["smista_task_no"].format(lista=percorso))
-        Path(finto).write_text(
-            json.dumps(
-                {"quando": _adesso(), "lista": lista_id, **dati}, ensure_ascii=False, indent=1
-            )
-            + "\n"
-        )
-        return "https://app.clickup.com/t/finto"
-    cs = _clickup()
-    try:
-        lista = cs.api_get(f"/list/{lista_id}")
-    except Exception:  # noqa: BLE001 - a list that doesn't respond is a list that doesn't exist, for this gesture
-        lista = {}
-    if (
-        not isinstance(lista, dict)
-        or str(lista.get("id") or "") != str(lista_id)
-        or lista.get("archived")
-    ):
-        raise Errore(FRASI["smista_lista_sparita"].format(lista=percorso))
-    stato, testo = cs.api_post(f"/list/{lista_id}/task", dati)
-    try:
-        j = json.loads(testo)
-    except ValueError:
-        j = {}
-    if stato not in (200, 201) or not j.get("id"):
-        raise Errore(FRASI["smista_task_no"].format(lista=percorso))
-    cs.audit("create_task", j["id"], dati["name"], {"list": lista_id, "da": da})
-    return j.get("url") or f"https://app.clickup.com/t/{j['id']}"
+
+    return _task_in_attivita(
+        r,
+        {**_scope_di(a, r), "progetto": progetto},
+        descrizione=_descrizione_smistamento(r, d, esito, progetto),
+    )
 
 
 def smista(ident, esito="", progetto="", rimetti=False):
@@ -4664,31 +6220,28 @@ def smista(ident, esito="", progetto="", rimetti=False):
             prop.get("chi_esegue") or "team",
             bool(prop.get("delicato")),
         )
-        percorso = " / ".join(d["percorso"])
+        percorso = ""
         task = ""
 
 
         task_spenta = bool(d["crea_task"]) and not _task_accesa("team")
         if d["crea_task"] and not task_spenta:
 
-            gia = next(
-                (t["id"] for t in reversed(_task_esistenti(a, r)) if t["dove"] == "clickup"), ""
-            )
-            task = gia or _manda_task(
-                _task_smistamento(r, d, esito, progetto),
-                d["lista_id"],
-                percorso,
-                "SBK, smistamento di Inspiration",
-            )
-            if not gia:
+            gia = next((t for t in reversed(_task_esistenti(a, r)) if t["dove"] == "clickup"), None)
+            if gia:
+                task, percorso = gia["id"], gia.get("lista") or ""
+            else:
+                t = _task_smistata_in_attivita(a, r, d, esito, progetto)
+                task, percorso = f"attivita:{t['id']}", LISTA_ATTIVITA
+                if not t["c_era"]:
 
-                _segna_task_nata(a, ident, {"dove": "clickup", "id": task, "lista": percorso})
+                    _segna_task_nata(a, ident, t)
         note = a.carica()
         r = note[ident]
         a.conferma_smistamento(r, esito, progetto, percorso, task, via="app")
 
 
-        _scope_coerente(a, r, esito)
+        fermo = _scope_coerente(a, r, esito) == "fermo"
         _salva_e_segna(a, note, ident)
         return {
             "esito": esito,
@@ -4697,6 +6250,12 @@ def smista(ident, esito="", progetto="", rimetti=False):
             "task_spenta": task_spenta,
             "nota": d["nota"],
             "fase": a.fase_di(note[ident]),
+
+            **(
+                {"messaggio": _frase_del_giusto_fermo(a, note, note[ident]), "scope_fermo": True}
+                if fermo
+                else {}
+            ),
         }
 
 
@@ -4717,6 +6276,7 @@ ATTIVITA_MOTORE = Path(os.environ.get("SB_ATTIVITA_MOTORE") or QUI / "sb-motore.
 
 
 
+
 CHIAVE_TASK = {"owner": "task_in_attivita", "team": "task_su_clickup"}
 
 
@@ -4726,7 +6286,8 @@ def _scope_di(a, r):
     f = getattr(a, "scope_di", None)
     try:
         s = f(r) if f else {}
-    except Exception:  # noqa: BLE001 - a scope that can't be read must not turn off today's gesture
+
+    except Exception:  # noqa: BLE001
         s = {}
     return s if isinstance(s, dict) else {}
 
@@ -4814,6 +6375,10 @@ def _scope_coerente(a, r, esito_smista=""):
             sc = _scope_di(a, r)
     if _confermato(sc):
         return False
+    if _parole_da_rileggere(a, {str(r.get("id") or ""): r}, r):
+
+
+        return "fermo"
     try:
         f(r, via="app", solo_segna=True)
     except SystemExit:
@@ -4834,13 +6399,27 @@ STRADA_DA_ESITO = {
 
 def _task_accesa(chi):
     ""
+
     return _leggi_cfg(CAPISCI_DA_SOLO).get(CHIAVE_TASK["owner" if chi == "owner" else "team"]) is True
+
+
+def _attivita_vera_in_prova():
+    ""
+
+
+
+    if not os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("SB_ATTIVITA_DIR"):
+        return False
+    return Path(ATTIVITA_MOTORE).resolve() == (QUI / "sb-motore.py").resolve()
 
 
 def _attivita(*argomenti, tempo=120):
     ""
 
 
+
+    if _attivita_vera_in_prova():
+        return None
     py = str(VENV if VENV.exists() else sys.executable)
     ambiente = {**os.environ, "SB_ATTIVITA_DA": "inspiration"}
     try:
@@ -4897,7 +6476,7 @@ def _descrizione_attivita(r, sc):
         for x in (sc.get("parole_di_owner_accanto") or _parole_di_owner(r))
         if isinstance(x, dict) and x.get("testo")
     ]
-    righe += [f"«{t}»" for t in dict.fromkeys(parole)]
+    righe += [virgolette(t) for t in dict.fromkeys(parole)]
     if sc.get("dove_arrivare"):
         righe.append(str(sc["dove_arrivare"]))
     if r.get("url"):
@@ -4912,9 +6491,72 @@ TITOLO_TASK_VIRGOLA_MIN = 40
 
 
 PAROLE_VUOTE_IN_CODA = frozenset(
-    "il lo la i gli le l' un uno una un' di a da in con su per tra fra e ed o od né ma che "
-    "del dello della dei degli delle dell' al allo alla ai agli alle all' dal dallo dalla dai dagli dalle dall' "
-    "nel nello nella nei negli nelle nell' sul sullo sulla sui sugli sulle sull' col coi".split()
+    [
+        "il",
+        "lo",
+        "la",
+        "i",
+        "gli",
+        "le",
+        "l'",
+        "un",
+        "uno",
+        "una",
+        "un'",
+        "di",
+        "a",
+        "da",
+        "in",
+        "con",
+        "su",
+        "per",
+        "tra",
+        "fra",
+        "e",
+        "ed",
+        "o",
+        "od",
+        "né",
+        "ma",
+        "che",
+        "del",
+        "dello",
+        "della",
+        "dei",
+        "degli",
+        "delle",
+        "dell'",
+        "al",
+        "allo",
+        "alla",
+        "ai",
+        "agli",
+        "alle",
+        "all'",
+        "dal",
+        "dallo",
+        "dalla",
+        "dai",
+        "dagli",
+        "dalle",
+        "dall'",
+        "nel",
+        "nello",
+        "nella",
+        "nei",
+        "negli",
+        "nelle",
+        "nell'",
+        "sul",
+        "sullo",
+        "sulla",
+        "sui",
+        "sugli",
+        "sulle",
+        "sull'",
+        "col",
+        "coi",
+    ]
 )
 
 
@@ -5063,14 +6705,17 @@ def _task_in_attivita(r, sc, titolo=None, descrizione=None, rifai=False):
             with contextlib.suppress(Exception):
                 a = arch()
                 note = a.carica()
-                a._segna(note[r["id"]], STORIA_DESCRIZIONE_NO, "task", "SBK")
+                a._segna(note[r["id"]], STORIA_DESCRIZIONE_NO, "task", "SecondBrain")
                 a.salva(note)
     return out
 
 
 
 
-STORIA_DESCRIZIONE_NO = "the description of the task in Activities wasn't written"
+STORIA_DESCRIZIONE_NO = F(
+    "la descrizione della task in Attività non si è scritta",
+    "the description of the task in Activities wasn't written",
+)
 
 
 def _con_descrizione(messaggio, task):
@@ -5085,24 +6730,20 @@ def _task_al_team(a, r, sc):
     ""
 
 
-    gia = next((t["id"] for t in reversed(_task_esistenti(a, r)) if t["dove"] == "clickup"), "")
+
     S = _smista_regole()
     prop = (r["lavorazione"].get("smistamento") or {}).get("proposta") or {}
     esito = prop.get("esito") if prop.get("esito") in S.CON_TASK else "to do"
     progetto = sc.get("progetto") or _progetto_di(r)
     d = S.destinazione(esito, progetto, sc.get("area") or prop.get("attivita") or "", "team", False)
-    percorso = " / ".join(d["percorso"])
-    if gia:
-        return {"dove": "clickup", "id": gia, "c_era": True, "lista": percorso, "esito": esito}
     if not d["crea_task"]:
         raise Errore(FRASI["scope_delicato"])
-    url = _manda_task(
-        _task_smistamento(r, d, esito, progetto),
-        d["lista_id"],
-        percorso,
-        "SBK, Inspiration scope",
+    t = _task_in_attivita(
+        r,
+        {**sc, "progetto": progetto},
+        descrizione=_descrizione_smistamento(r, d, esito, progetto),
     )
-    return {"dove": "clickup", "id": url, "c_era": False, "lista": percorso, "esito": esito}
+    return {**t, "esito": esito}
 
 
 
@@ -5180,7 +6821,7 @@ def _segna_task_nata(a, ident, task):
         link.setdefault("task_di_prima", []).append(link["task"])
     link["task"] = valore
     r.setdefault("attivita", {})["task_url"] = valore
-    a._segna(r, f"task created, {valore}", "task", "SBK")
+    a._segna(r, f"task nata, {valore}", "task", "SecondBrain")
     a.salva(note)
     return valore
 
@@ -5188,8 +6829,12 @@ def _segna_task_nata(a, ident, task):
 def _dove_frase(task):
     ""
     if task["dove"] == "attivita":
-        return "in Activities"
-    return f"on ClickUp in {task['lista']}" if task.get("lista") else "on ClickUp"
+        return L("in Attività", "in Activities")
+    return (
+        L(f"su ClickUp in {task['lista']}", f"on ClickUp in {task['lista']}")
+        if task.get("lista")
+        else L("su ClickUp", "on ClickUp")
+    )
 
 
 def _forma_di(testo):
@@ -5284,6 +6929,124 @@ def scope(
     domanda="",
     prendi=False,
     versione=None,
+):
+    ""
+
+
+
+    stato = {"scritto": False}
+    try:
+        esito = _scope(
+            ident,
+            giusto=giusto,
+            testo=testo,
+            audio=audio,
+            strada=strada,
+            tipo=tipo,
+            progetto=progetto,
+            area=area,
+            chi=chi,
+            risposte=risposte,
+            tieni=tieni,
+            rifai=rifai,
+            durata=durata,
+            domanda=domanda,
+            prendi=prendi,
+            versione=versione,
+            _stato=stato,
+        )
+    except Errore as e:
+
+
+        if audio and not stato["scritto"] and str(e) != FRASI["smista_in_corso"]:
+
+            e.audio_da_parte = (
+                stato.get("audio_da_parte")
+                or getattr(e, "audio_da_parte", "")
+                or _metti_da_parte(arch(), {"id": ident}, audio, str(e))
+            )
+            if e.audio_da_parte and str(e) in _frasi_del_giusto_fermo():
+
+
+                e.args = (_con_audio_da_parte(str(e)),)
+        elif (
+            audio
+            and not stato["scritto"]
+            and str(e) == FRASI["smista_in_corso"]
+            and _adottabile(ident, audio)
+        ):
+
+
+
+            e.audio_in_attesa = str(audio)
+            e.args = (FRASI["smista_in_corso_audio"],)
+        raise
+    except SystemExit as e:
+
+
+
+        if audio and not stato["scritto"] and not stato.get("salvo"):
+            e.audio_da_parte = _metti_da_parte(
+                arch(), {"id": ident}, audio, str(e.code) if isinstance(e.code, str) else ""
+            )
+        raise
+    if audio and not stato["scritto"] and esito.get("ok") is False:
+        esito["audio_da_parte"] = _metti_da_parte(
+            arch(), {"id": ident}, audio, str(esito.get("messaggio") or "")
+        )
+        if (
+            esito["audio_da_parte"]
+            and str(esito.get("messaggio") or "") in _frasi_del_giusto_fermo()
+        ):
+            esito["messaggio"] = _con_audio_da_parte(str(esito["messaggio"]))
+    return esito
+
+
+def _adottabile(ident, audio):
+    ""
+
+    try:
+        f = Path(str(audio))
+        cartella = arch().cartella_lavorazione(str(ident)) / "audio"
+        return f.is_file() and f.resolve().parent == cartella.resolve()
+    except (OSError, ValueError):
+        return False
+
+
+def _frasi_del_giusto_fermo():
+    ""
+    return (
+        FRASI["scope_parole_da_rileggere"],
+        FRASI["scope_audio_da_rileggere"],
+        FRASI["scope_campi_da_rileggere"],
+    )
+
+
+def _con_audio_da_parte(frase):
+    ""
+
+    piu = str(_parole().TESTI.get("audio_tenuto_da_parte") or "")
+    return f"{frase.rstrip('. ')}. {piu}" if piu else frase
+
+
+def _scope(
+    ident,
+    giusto=False,
+    testo="",
+    audio="",
+    strada="",
+    tipo="",
+    progetto="",
+    area="",
+    chi="",
+    risposte="",
+    tieni=False,
+    rifai=False,
+    durata=None,
+    domanda="",
+    prendi=False,
+    versione=None,
+    _stato=None,
 ):
     ""
 
@@ -5405,7 +7168,9 @@ def scope(
 
 
 
-            _metti_da_parte(a, r, audio, FRASI["scope_agente_aperto"])
+            dove = _metti_da_parte(a, r, audio, FRASI["scope_agente_aperto"])
+            if _stato is not None:
+                _stato["audio_da_parte"] = dove
             raise Avviso(FRASI["scope_agente_aperto"])
         prima = _scope_di(a, r)
         if tipo and not strada and prima.get("strada") not in ("studio", "sviluppo"):
@@ -5436,8 +7201,23 @@ def scope(
         )
         if giusto and not raddrizza and rilegge:
 
+
+
+            if _parole_da_rileggere(a, note, r):
+                raise Avviso(_frase_del_giusto_fermo(a, note, r))
             raise Errore(FRASI["rilettura_risposta_in_corso"])
+        if (
+            giusto
+            and not (_confermato(prima) and not prima.get("proposta_dopo"))
+            and _parole_da_rileggere(a, note, r)
+        ):
+
+
+
+            raise Avviso(_frase_del_giusto_fermo(a, note, r))
         scritto = False
+
+        n_prima = len(r.get("pareri") or [])
 
 
         tradotte = (
@@ -5456,6 +7236,17 @@ def scope(
             else:
                 a.rispondi(r, dom_vera, t, None, via="app", **piu)
             scritto = True
+            if dom == TUTTE and not dom_vera:
+
+
+
+                for p in (r.get("pareri") or [])[n_prima:]:
+                    if (
+                        isinstance(p, dict)
+                        and not (p.get("domanda") or p.get("domande") or p.get("su"))
+                        and str(p.get("via") or "").startswith("app")
+                    ):
+                        p["dallo_scope"] = True
 
 
         if raddrizza:
@@ -5464,8 +7255,30 @@ def scope(
             else:
                 _raddrizza(a, r, campi, testo, audio, durata)
             scritto = True
+        proprio = ""
+        if scritto and (((testo or audio) and not risposta) or dette):
+
+            raddrizza_parole = bool((testo or audio) and not risposta)
+            proprio = _dopo_gesto(
+                a,
+                r,
+                "raddrizza" if raddrizza_parole else "risposta",
+                "scope" if raddrizza_parole else "domanda",
+                audio,
+                primo=n_prima,
+            )["id"]
+        elif scritto and raddrizza and campi and not giusto:
+
+
+
+            _dopo_gesto(a, r, GESTO_CAMPI, "scope", primo=n_prima, senza_parere=True)
         if scritto:
+            if _stato is not None:
+
+                _stato["salvo"] = True
             _salva_e_segna(a, note, ident)
+            if _stato is not None:
+                _stato["scritto"] = True
 
             _in_sottofondo(ident)
 
@@ -5490,15 +7303,30 @@ def scope(
     if not giusto:
         note = a.carica()
         r = note[ident]
+
+
+        if dette and not raddrizza:
+            chiave = (
+                ("scope_risposte_agente_audio" if audio else "scope_risposte_agente")
+                if _agente_aperto(a, r)
+                else "scope_risposte"
+            )
+        elif raddrizza and not (testo or audio) and not dette:
+            chiave = "scope_raddrizzato_campi"
+        else:
+            chiave = "scope_raddrizzato"
         return {
-            "messaggio": FRASI[
-                "scope_risposte" if dette and not raddrizza else "scope_raddrizzato"
-            ],
+            "messaggio": FRASI[chiave],
             "passo": _passo_di(a, r),
             "fase": a.fase_di(r),
             "tocca": a.tocca_a(r),
         }
-    esito = _giusto(a, ident, atteso=versione_dopo if versione is not None else None)
+    esito = _giusto(
+        a,
+        ident,
+        atteso=versione_dopo if versione is not None else None,
+        **({"proprio": proprio} if proprio else {}),
+    )
     gia = esito.pop("gia", False)
     if gia and dette:
         esito["messaggio"] = FRASI["scope_risposte"]
@@ -5535,11 +7363,12 @@ def _spunto_da_avvisare(a, r):
         return _agente_aperto(a, r) and any(
             chi == "sessione" for chi, *_ in _avvisi_da_mandare(a, r)
         )
-    except Exception:  # noqa: BLE001 an item that can't be read must not stop the user's gesture
+
+    except Exception:  # noqa: BLE001
         return False
 
 
-def _giusto(a, ident, atteso=None):
+def _giusto(a, ident, atteso=None, proprio=""):
     ""
 
 
@@ -5552,6 +7381,16 @@ def _giusto(a, ident, atteso=None):
         if atteso is not None and _versione_di(a, r) != atteso:
             return _scope_cambiato(a, r)
         sc = _scope_di(a, r)
+
+
+        if not (_confermato(sc) and not sc.get("proposta_dopo")) and _parole_da_rileggere(
+            a, note, r, proprio
+        ):
+            return {
+                "ok": False,
+                "messaggio": _frase_del_giusto_fermo(a, note, r, proprio),
+                "avviso": True,
+            }
 
         dopo = sc.get("proposta_dopo") if isinstance(sc.get("proposta_dopo"), dict) else None
         prendi = bool(
@@ -5574,7 +7413,8 @@ def _giusto(a, ident, atteso=None):
         eliminata = False
         if strada == "cosa_da_fare":
             chi = "owner" if sc.get("chi") == "owner" else "team"
-            dove = "attivita" if chi == "owner" else "clickup"
+
+            dove = "attivita"
             esistenti = [] if sc.get("delicato") else _task_esistenti(a, r)
             stessa = [t for t in esistenti if t["dove"] == dove]
             altrove = [t for t in esistenti if t["dove"] != dove]
@@ -5614,11 +7454,11 @@ def _giusto(a, ident, atteso=None):
                 (
                     f"task in your Activities, {task['id']}"
                     if task["dove"] == "attivita"
-                    else f"task on ClickUp in {task.get('lista') or ''}, {task['id']}"
+                    else f"task su ClickUp in {task.get('lista') or ''}, {task['id']}"
                 )
-                + (", already existed" if task["c_era"] else ""),
+                + (F(", c'era già", ", already existed") if task["c_era"] else ""),
                 "scope",
-                "owner",
+                "Owner",
             )
         f = a.conferma_scope
         altro = {"prendi_proposta_dopo": True} if prendi else {}
@@ -5691,7 +7531,12 @@ def _segna_task(a, r, valore, lista):
     r["stato"] = "attività"
     if isinstance(r.get("a_mano"), dict):
         r["a_mano"]["stato"] = True
-    a._segna(r, f"task created after going out, {valore}", "scope", "owner")
+    a._segna(
+        r,
+        F(f"task creata dopo l'uscita, {valore}", f"task created after going out, {valore}"),
+        "scope",
+        "Owner",
+    )
     return conf
 
 
@@ -5713,7 +7558,8 @@ def crea_task_uscita(ident, versione=None):
         if not (sc.get("aspetta_task") or _passo_di(a, r) == "cosa_da_fare"):
             raise Errore(FRASI["crea_task_niente"])
         chi = "owner" if sc.get("chi") == "owner" else "team"
-        dove = "attivita" if chi == "owner" else "clickup"
+
+        dove = "attivita"
         esistenti = _task_esistenti(a, r)
         stessa = [t for t in esistenti if t["dove"] == dove]
         altrove = [t for t in esistenti if t["dove"] != dove]
@@ -5827,7 +7673,15 @@ def rifai_task(ident, versione=None):
         conf = ((r.get("lavorazione") or {}).get("smistamento") or {}).get("confermato") or {}
         if str(conf.get("task") or "").startswith("attivita:"):
             _segna_task(a, r, valore, conf.get("lista") or "Your Activities")
-        a._segna(r, f"task recreated in your Activities {task['id']}", "task", "owner")
+        a._segna(
+            r,
+            F(
+                f"task rifatta nelle tue attività {task['id']}",
+                f"task recreated in your Activities {task['id']}",
+            ),
+            "task",
+            "Owner",
+        )
         _salva_e_segna(a, note, ident)
         r = note[ident]
     return {
@@ -5922,6 +7776,72 @@ def riapri(ident, versione=None):
 
 
 
+MOTIVO_TOLTO = "l'hai tolto tu dagli spunti"
+
+
+def _tolto_da_owner(r):
+    ap = r.get("a_parte") or {}
+    return bool(isinstance(ap, dict) and ap.get("si") and ap.get("da") == "Owner")
+
+
+def togli(ident):
+    ""
+
+    a = arch()
+    with _lucchetto_atteso(LUCCHETTO_SMISTA) as mio:
+        if not mio:
+            raise Errore(FRASI["smista_in_corso"])
+        note = a.carica()
+        r = a._prendi(note, ident)
+        if _tolto_da_owner(r):
+            raise Avviso(FRASI["togli_gia"])
+        com = (r.get("lavorazione") or {}).get("comprensione") or {}
+        if com.get("aperta_quando") and not com.get("chiusa_quando") and _comprensione_viva(com):
+            raise Avviso(FRASI["togli_sta_capendo"])
+        if _agente_aperto(a, r) or _lavoro_aperto(r):
+            raise Avviso(FRASI["togli_agente_aperto"])
+        r["a_parte"] = {"si": True, "motivo": MOTIVO_TOLTO, "da": "Owner"}
+        a._segna(r, "tolta dagli spunti, l'hai tolta tu dall'app", "lista a parte", "Owner")
+        _salva_e_segna(a, note, ident)
+    return {"messaggio": FRASI["togli"], "tolto": True}
+
+
+def rimetti(ident):
+    ""
+
+    a = arch()
+    with _lucchetto_atteso(LUCCHETTO_SMISTA) as mio:
+        if not mio:
+            raise Errore(FRASI["smista_in_corso"])
+        note = a.carica()
+        r = a._prendi(note, ident)
+        ap = r.get("a_parte") or {}
+        if not (ap.get("si") if isinstance(ap, dict) else ap):
+            raise Avviso(FRASI["rimetti_niente"])
+        r["a_parte"] = {"si": False, "motivo": "", "da": "Owner"}
+        a._segna(
+            r,
+            F(
+                "rimessa fra gli spunti, l'hai rimessa tu dall'app",
+                "put back among the items, you put it back from the app",
+            ),
+            "lista a parte",
+            "Owner",
+        )
+        _salva_e_segna(a, note, ident)
+        r = note[ident]
+    return {
+        "messaggio": FRASI["rimetti"],
+        "tolto": False,
+        "passo": _passo_di(a, r),
+        "fase": a.fase_di(r),
+    }
+
+
+
+
+
+
 
 
 
@@ -6007,6 +7927,10 @@ def _fuori_dalla_conferma(a, r, versione, strada, P):
         return "rilettura"
     if (L.get("perche") or {}).get("correzione_in_arrivo") or sc.get("proposta_dopo"):
         return "in_arrivo"
+
+
+    if _parole_da_rileggere(a, {str(r.get("id") or ""): r}, r):
+        return "parole"
     if not hasattr(a, "voce_export"):
         return "non_andata"
     _vx, v = _voce_bacheca(a, r, P)
@@ -6045,6 +7969,8 @@ def conferma_lista(coppie, strada=""):
             motivo = "non_c_e" if r is None else _fuori_dalla_conferma(a, r, versione, strada, P)
             if motivo:
                 fuori.append(_uscita_lista(ident, motivo, "lista_fuori_"))
+                if motivo == "parole" and _sospeso_a_voce(a, note, r):
+                    fuori[-1]["frase"] = FRASI["lista_fuori_audio"]
             else:
                 dentro.append(ident)
         gruppo = _id_gruppo(a, note, strada, P) if dentro else ""
@@ -6189,7 +8115,6 @@ def riapri_lista(gruppo):
 
 def _porta_davanti():
     ""
-    subprocess.run(["open", "-a", "the terminal"], capture_output=True, timeout=30)
 
 
 def vai(ident, lavoro=False):
@@ -6204,7 +8129,7 @@ def vai(ident, lavoro=False):
     handle = ag.get("terminale") if lavoro else s.get("terminale")
     stato = terminale_stato(handle)
     if stato == "vivo":
-        _terminale("terminal", "switch", "--terminal", handle)
+        _terminale_cli("terminal", "switch", "--terminal", handle)
         _porta_davanti()
         return {"mostrata": True}
 
@@ -6219,7 +8144,12 @@ def vai(ident, lavoro=False):
             raise Errore(FRASI["lavoro_finito"])
         if str(ag.get("stato") or "") != "chiuso":
             ag["stato"] = "chiuso"
-            a._segna(r, "the work session is no longer open in the terminal", "lavoro", "SBK")
+            a._segna(
+                r,
+                f"la sessione di lavoro non è più aperta in {TERMINALE_STORIA}",
+                "lavoro",
+                "SecondBrain",
+            )
             a.salva(note)
         raise Errore(FRASI["lavoro_chiuso"])
 
@@ -6247,7 +8177,7 @@ def ritorno_letto(ident):
     note = a.carica()
     r = a._prendi(note, ident)
     r["attivita"]["agente"]["ritorno_letto"] = True
-    a._segna(r, "return read by the user", "ritorno", "owner")
+    a._segna(r, f"ritorno letto {T.it.da}", "ritorno", "Owner")
     a.salva(note)
     return {}
 
@@ -6263,6 +8193,86 @@ def _voci_export():
     return [v for v in (d.get("voci") or []) if isinstance(v, dict)]
 
 
+def _file_dell_agente(v):
+    ""
+
+
+    L = v.get("lavorazione") or {}
+    ag = (v.get("attivita") or {}).get("agente") or {}
+    cl = Path(L.get("cartella") or "")
+    prove = [("PERCHE.json", cl / "PERCHE.json"), ("DOMANDE.json", cl / "DOMANDE.json"), ("PIANO.json", cl / "PIANO.json"),
+             ("SCHEDA.md", cl / "SCHEDA.md")]
+
+
+    prove += [
+        ("STATO.json", cl / "STATO.json"),
+        ("SCOPE.json", cl / "SCOPE.json"),
+        ("PERCHE.json:terminale", cl / "PERCHE.json"),
+    ]
+    if ag.get("cartella"):
+        prove += [
+            ("DOMANDE-lavoro.json", Path(ag["cartella"]) / "DOMANDE.json"),
+            ("RITORNO.md", Path(ag["cartella"]) / "RITORNO.md"),
+            ("STATO-lavoro.json", Path(ag["cartella"]) / "STATO.json"),
+
+            ("SCOPE-lavoro.json", Path(ag["cartella"]) / "SCOPE.json"),
+        ]
+    return prove
+
+
+
+SEGNI_MAX = 60
+
+
+def _segni_nuovi(v):
+    ""
+
+    L = v.get("lavorazione") or {}
+    ses = L.get("sessione") or {}
+    ag = (v.get("attivita") or {}).get("agente") or {}
+    imp = L.get("impronte") or {}
+    out = []
+    for chiave, p in _file_dell_agente(v):
+        if chiave.endswith(":terminale"):
+            continue
+        chi = "lavoro" if chiave.endswith("-lavoro.json") or chiave == "RITORNO.md" else "spunto"
+        aperto = str(
+            (ag.get("avviato_quando") if chi == "lavoro" else ses.get("aperta_quando")) or ""
+        )
+        if not aperto:
+            continue
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        if imp.get(chiave) == f"{st.st_mtime_ns}-{st.st_size}":
+            continue
+        quando = datetime.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")
+        if quando >= aperto[:19]:
+            out.append({"quando": quando, "file": p.name, "chi": chi})
+    return out
+
+
+def _aggiungi_segni(r, segni):
+    ""
+
+
+    fatto = False
+    for s in segni:
+        dove = (
+            r.setdefault("attivita", {}).setdefault("agente", {})
+            if s["chi"] == "lavoro"
+            else r.setdefault("lavorazione", {}).setdefault("sessione", {})
+        )
+        elenco = [x for x in dove.get("segni") or [] if isinstance(x, dict)]
+        if any(x.get("quando") == s["quando"] and x.get("file") == s["file"] for x in elenco):
+            continue
+        elenco.append({"quando": s["quando"], "file": s["file"]})
+        dove["segni"] = sorted(elenco, key=lambda x: str(x.get("quando") or ""))[-SEGNI_MAX:]
+        fatto = True
+    return fatto
+
+
 def da_importare(voci=None):
     ""
 
@@ -6275,24 +8285,7 @@ def da_importare(voci=None):
         if not ((L.get("sessione") or {}).get("aperta") or ag.get("avviato_quando")):
             continue
         imp = L.get("impronte") or {}
-        cl = Path(L.get("cartella") or "")
-        prove = [("PERCHE.json", cl / "PERCHE.json"), ("DOMANDE.json", cl / "DOMANDE.json"), ("PIANO.json", cl / "PIANO.json"),
-                 ("SCHEDA.md", cl / "SCHEDA.md")]
-
-
-        prove += [
-            ("STATO.json", cl / "STATO.json"),
-            ("SCOPE.json", cl / "SCOPE.json"),
-            ("PERCHE.json:terminale", cl / "PERCHE.json"),
-        ]
-        if ag.get("cartella"):
-            prove += [
-                ("DOMANDE-lavoro.json", Path(ag["cartella"]) / "DOMANDE.json"),
-                ("RITORNO.md", Path(ag["cartella"]) / "RITORNO.md"),
-                ("STATO-lavoro.json", Path(ag["cartella"]) / "STATO.json"),
-
-                ("SCOPE-lavoro.json", Path(ag["cartella"]) / "SCOPE.json"),
-            ]
+        prove = _file_dell_agente(v)
         for chiave, p in prove:
             try:
                 st = p.stat()
@@ -6433,9 +8426,9 @@ def _riapri_sessione_spunto(a, r):
     s["chiusa_quando"] = ""
     a._segna(
         r,
-        f"the idea's agent is open again in the terminal, it was marked closed since {era[11:16]}",
+        f"l'agente dello spunto è di nuovo aperto in {TERMINALE_STORIA}, risultava chiuso dalle {era[11:16]}",
         "sessione",
-        "SBK",
+        "SecondBrain",
     )
 
 
@@ -6592,6 +8585,40 @@ def _impronta_dei_dati_del_file(dati):
     ).hexdigest()[:16]
 
 
+def _segno_dell_adozione(a, r, n_prima):
+    ""
+
+
+    pareri = r.get("pareri") or []
+    nuovi = [
+        p for p in pareri[n_prima:] if isinstance(p, dict) and p.get("audio") and p.get("adottato")
+    ]
+    if not nuovi or pareri[-1] is not nuovi[-1]:
+        return None
+    p = nuovi[-1]
+    if p.get("su") == "scope":
+        su = "scope"
+    elif p.get("su") == "perche":
+        su = "perche"
+    elif p.get("domanda") or p.get("domande"):
+        su = "domanda"
+    else:
+        su = "dettaglio"
+    try:
+        return _dopo_gesto(a, r, "audio_adottato", su, str(p.get("audio") or ""), primo=n_prima)
+
+    except Exception as e:  # noqa: BLE001
+        print(
+            F(
+                f"{_adesso()} segno dell'audio adottato non scritto ({e!r})",
+                f"{_adesso()} the mark of the adopted audio was not written ({e!r})",
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
+        return None
+
+
 def importa(voci=None):
     ""
 
@@ -6621,8 +8648,12 @@ def importa(voci=None):
             if r and _agente_aperto(a, r) and _avviso_gia_dato(a, r):
                 segna(r, "sessione")
                 esito.setdefault("avvisi_segnati", []).append(i)
+        per_id = {str(v.get("id") or ""): v for v in voci if isinstance(v, dict)}
         for i in ids:
             if i in note:
+
+                if i in per_id and _aggiungi_segni(note[i], _segni_nuovi(per_id[i])):
+                    esito.setdefault("segni", []).append(i)
                 f = a.importa_lavorazione(note[i])
                 if f:
                     esito["cosa"][i] = f
@@ -6631,12 +8662,16 @@ def importa(voci=None):
         if adotta:
             for i in orfani:
                 if i in note:
+                    n_prima = len(note[i].get("pareri") or [])
                     try:
                         f = adotta(note[i])
                     except SystemExit as e:
-                        f = [f"audio not adopted ({e.code})"]
+                        f = [F(f"audio non adottato ({e.code})", f"audio not adopted ({e.code})")]
                     if f:
                         esito["adottati"][i] = f
+
+
+                        _segno_dell_adozione(a, note[i], n_prima)
         else:
             esito["orfani_non_adottati"] = orfani
         for i, chi in morte:
@@ -6646,7 +8681,7 @@ def importa(voci=None):
             if chi == "sessione_viva":
                 if not a.sessione_aperta(r):
                     _riapri_sessione_spunto(a, r)
-                    esito.setdefault("sessioni_riaperte", []).append(f"{i} session")
+                    esito.setdefault("sessioni_riaperte", []).append(f"{i} sessione")
                 continue
             if chi == "lavoro_viva":
                 ag = r["attivita"]["agente"]
@@ -6654,36 +8689,37 @@ def importa(voci=None):
                     ag["stato"] = "avviato"
                     a._segna(
                         r,
-                        "the job is open again in the terminal",
+                        f"il lavoro è di nuovo aperto in {TERMINALE_STORIA}",
                         "lavoro",
-                        "SBK",
+                        "SecondBrain",
                     )
-                    esito.setdefault("sessioni_riaperte", []).append(f"{i} work")
+                    esito.setdefault("sessioni_riaperte", []).append(f"{i} lavoro")
                 continue
             if chi == "sessione":
                 if _chiudi_sessione_spunto(
                     a,
                     r,
-                    "the idea's session is no longer open in the terminal, seen when reading the board",
+                    f"la sessione dello spunto non è più aperta in {TERMINALE_STORIA}, vista alla lettura della bacheca",
                 ):
-                    esito["sessioni_chiuse"].append(f"{i} session")
+                    esito["sessioni_chiuse"].append(f"{i} sessione")
             else:
                 ag = r["attivita"]["agente"]
                 if str(ag.get("stato") or "") != "chiuso" and not ag.get("ritorno"):
                     ag["stato"] = "chiuso"
                     a._segna(
                         r,
-                        "the work session is no longer open in the terminal, seen when reading the board",
+                        f"la sessione di lavoro non è più aperta in {TERMINALE_STORIA}, vista alla lettura della bacheca",
                         "lavoro",
-                        "SBK",
+                        "SecondBrain",
                     )
-                    esito["sessioni_chiuse"].append(f"{i} work")
+                    esito["sessioni_chiuse"].append(f"{i} lavoro")
         if (
             esito["cosa"]
             or esito["adottati"]
             or esito["sessioni_chiuse"]
             or esito.get("sessioni_riaperte")
             or esito.get("avvisi_segnati")
+            or esito.get("segni")
         ):
             a.salva(note)
             esito["scritto"] = True
@@ -6694,10 +8730,34 @@ def importa(voci=None):
                 _in_sottofondo(i)
     esito["rilanciate"] = rilancia_coda(voci if not esito["scritto"] else _voci_export())
     esito["comprensioni"] = _comprensioni_importa()
-    esito["riletture"] = _riletture_importa()
+    global _LANCIATI_IN_LETTURA
+
+    _LANCIATI_IN_LETTURA = set()
+    try:
+        esito["riletture"] = _riletture_importa()
+        lanciati = set(_LANCIATI_IN_LETTURA)
+    finally:
+        _LANCIATI_IN_LETTURA = None
+
+    try:
+        esito["gesti"] = _rete_dei_gesti(
+            voci if not (esito["scritto"] or esito["riletture"]) else _voci_export(),
+            lanciati=lanciati,
+        )
+
+    except Exception as e:  # noqa: BLE001
+        esito["gesti"] = []
+        print(
+            F(
+                f"{_adesso()} la rete dei gesti non ha girato ({e!r})",
+                f"{_adesso()} the gesture safety net didn't run ({e!r})",
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
     esito["capiti_da_soli"] = _capisci_da_solo()
 
-    if esito["comprensioni"] or esito["riletture"] or esito["capiti_da_soli"]:
+    if esito["comprensioni"] or esito["riletture"] or esito["capiti_da_soli"] or esito["gesti"]:
         esito["scritto"] = True
     return esito
 
@@ -6963,7 +9023,7 @@ def _capisci_da_solo(da="bacheca"):
 
                 fresche = a.carica()
                 if any(_comprensione_aperta(fresche[i]) for i in _da_capire_visti(fresche)):
-                    lancio, motivo = [], "another pass just launched"
+                    lancio, motivo = [], F("un altro passaggio ha appena lanciato", "another pass just launched")
                 lancio = [
                     i
                     for i in lancio
@@ -6986,7 +9046,10 @@ def _capisci_da_solo(da="bacheca"):
                     if not (ora is True or uno_solo):
                         lancio, motivo = (
                             [],
-                            "the restart of empty-run stuck items was turned off in the meantime",
+                            F(
+                                "la ripartenza dei fermi a vuoto è stata spenta intanto",
+                                "the restart of empty-run stuck items was turned off in the meantime",
+                            ),
                         )
                 if lancio:
                     partite = _capisci_voci(
@@ -6997,30 +9060,67 @@ def _capisci_da_solo(da="bacheca"):
                         _spegni_ripartenza(ripartito_uno={"voce": partite[0], "quando": _adesso()})
         except Errore as e:
             cfg["ultimo_errore"] = str(e)
-            motivo = f"didn't start ({e})"
+            motivo = F(f"non partita ({e})", f"didn't start ({e})")
             if da != "tick" and str(e) != errore_prima:
-                _al_registro_del_giro(f"understand from {da}: didn't start for {', '.join(lancio)} ({e})")
+                _al_registro_del_giro(
+                    F(
+                        f"capire da {da}: non partita per {', '.join(lancio)} ({e})",
+                        f"understanding from {da}: didn't start for {', '.join(lancio)} ({e})",
+                    )
+                )
     if not partite and not motivo and da_capire:
         pezzi = []
         if in_corso:
-            pezzi.append(f"an understanding is working on {len(in_corso)}")
+            pezzi.append(
+                F(
+                    f"una comprensione è al lavoro su {len(in_corso)}",
+                    f"understanding is already running for {len(in_corso)}",
+                )
+            )
         if lancio:
-            pezzi.append(f"{len(lancio)} ready are waiting for it to finish")
+            pezzi.append(
+                F(
+                    f"{len(lancio)} pronti aspettano che finisca",
+                    f"{len(lancio)} ready ones are waiting for it to finish",
+                )
+            )
         if in_fila:
-            pezzi.append(f"{len(in_fila)} with the yes to open one at a time")
+            pezzi.append(
+                F(
+                    f"{len(in_fila)} col sì da aprire uno alla volta",
+                    f"{len(in_fila)} approved and waiting to be opened one at a time",
+                )
+            )
         if scendono:
-            pezzi.append(f"{len(scendono)} are waiting for the download")
+            pezzi.append(
+                F(
+                    f"{len(scendono)} aspettano lo scarico",
+                    f"{len(scendono)} are waiting for the download",
+                )
+            )
         if piu_tardi:
-            pezzi.append(f"{len(piu_tardi)} will be retried later")
+            pezzi.append(
+                F(
+                    f"{len(piu_tardi)} si riprovano più tardi",
+                    f"{len(piu_tardi)} will be retried later",
+                )
+            )
         if senza:
             pezzi.append(f"{len(senza)} are waiting for the user's yes")
         if senza_accesso:
-            pezzi.append(f"{len(senza_accesso)} without access")
+            pezzi.append(
+                F(f"{len(senza_accesso)} senza accesso", f"{len(senza_accesso)} without access")
+            )
         if fermi:
-            pezzi.append(f"{len(fermi)} stuck")
+            pezzi.append(F(f"{len(fermi)} fermi", f"{len(fermi)} stuck"))
         if fermi_a_vuoto and not riparti:
-            pezzi.append(f"{len(fermi_a_vuoto)} stuck on empty runs with riparti_fermi_a_vuoto off")
-        motivo = ", ".join(pezzi) or "nothing ready"
+            pezzi.append(
+                F(
+                    f"{len(fermi_a_vuoto)} fermi a vuoto con riparti_fermi_a_vuoto spento",
+                    f"{len(fermi_a_vuoto)} stuck on empty runs with riparti_fermi_a_vuoto off",
+                )
+            )
+        motivo = ", ".join(pezzi) or F("niente di pronto", "nothing ready")
     _PERCHE_NIENTE[da] = motivo
     piano = cosa_scaricare(note)
     try:
@@ -7080,17 +9180,18 @@ def _leggi_dm_dal_giro():
     try:
         esito = rileggi(da="giro")
     except Errore as e:
-        return f"not read ({e})"
-    except Exception as e:  # noqa: BLE001 - the round doesn't die for reading the DM
-        return f"not read ({e!r})"
+        return F(f"non letto ({e})", f"not read ({e})")
+
+    except Exception as e:  # noqa: BLE001
+        return F(f"non letto ({e!r})", f"not read ({e!r})")
     cosa = []
     if esito.get("nuove"):
-        cosa.append(f"{len(esito['nuove'])} new")
+        cosa.append(F(f"{len(esito['nuove'])} nuovi", f"{len(esito['nuove'])} new"))
     if esito.get("parole_nuove"):
-        cosa.append(f"new words on {len(esito['parole_nuove'])}")
+        cosa.append(F(f"parole nuove su {len(esito['parole_nuove'])}", f"new words on {len(esito['parole_nuove'])}"))
     if esito.get("a_parte"):
-        cosa.append(f"{len(esito['a_parte'])} set aside")
-    return "read, " + (", ".join(cosa) if cosa else "nothing new")
+        cosa.append(F(f"{len(esito['a_parte'])} a parte", f"{len(esito['a_parte'])} set aside"))
+    return F("letto, ", "read, ") + (", ".join(cosa) if cosa else F("niente di nuovo", "nothing new"))
 
 
 def giro():
@@ -7102,7 +9203,13 @@ def giro():
 
     with _lucchetto(LUCCHETTO_GIRO, aspetta=False) as mio:
         if not mio:
-            print(f"{_adesso()} round: another round is working", flush=True)
+            print(
+                F(
+                    f"{_adesso()} giro: un altro giro è al lavoro",
+                    f"{_adesso()} round: another round is running",
+                ),
+                flush=True,
+            )
             return {"giro": "occupato"}
         dm = _leggi_dm_dal_giro()
         esito = {
@@ -7113,8 +9220,9 @@ def giro():
 
         try:
             pi = "" if esito["capiti_da_soli"] else _passaggio_intero()
-        except Exception as e:  # noqa: BLE001 - the understanding round doesn't die for the pass
-            pi = f"full pass failed ({e!r})"
+
+        except Exception as e:  # noqa: BLE001
+            pi = F(f"passaggio intero non riuscito ({e!r})", f"full pass failed ({e!r})")
         if pi:
             esito["passaggio"] = [pi]
             if "stopped after" in pi:
@@ -7134,25 +9242,27 @@ def giro():
             esito = {"dm": [dm], **esito}
         try:
             sm = smistamento_giro()
-        except Exception as e:  # noqa: BLE001 - the understanding round doesn't die for sorting
-            sm = f"didn't start ({e!r})"
+
+        except Exception as e:  # noqa: BLE001
+            sm = F(f"non partito ({e!r})", f"didn't start ({e!r})")
         if sm:
             esito["smistamento"] = [sm]
 
         try:
             ar = arretrati_giro()
-        except Exception as e:  # noqa: BLE001 - the understanding round doesn't die for the backlog
-            ar = f"didn't start ({e!r})"
+
+        except Exception as e:  # noqa: BLE001
+            ar = F(f"non partito ({e!r})", f"didn't start ({e!r})")
         if ar:
             esito["arretrati"] = [ar]
     pezzi = [
-        f"nothing started ({v[0]})"
+        F(f"niente partito ({v[0]})", f"nothing started ({v[0]})")
         if k == "niente_partito"
         else (", ".join(v) if k in ("passaggio", "arretrati") else f"{k} {', '.join(v)}")
         for k, v in esito.items()
         if v
     ]
-    print(f"{_adesso()} round: {'; '.join(pezzi) if pezzi else 'nothing to do'}", flush=True)
+    print(f"{_adesso()} {F('giro', 'round')}: {'; '.join(pezzi) if pezzi else F('niente da fare', 'nothing to do')}", flush=True)
     return esito
 
 
@@ -7241,7 +9351,10 @@ def smistamento_giro(cosa="adesso"):
         cfg["acceso"] = cosa == "accendi"
         cfg["interruttore"] = {"quando": _adesso(), "cosa": cosa}
         _scrivi_json(SMISTAMENTO_GIRO, cfg)
-        return f"sorting {'on' if cfg['acceso'] else 'off'}"
+        return F(
+            f"smistamento {'acceso' if cfg['acceso'] else 'spento'}",
+            f"sorting {'on' if cfg['acceso'] else 'off'}",
+        )
     if cosa == "stato" or not cfg.get("acceso"):
         return "" if cosa != "stato" else json.dumps(cfg, ensure_ascii=False)
     corso = cfg.get("in_corso") or {}
@@ -7266,7 +9379,8 @@ def smistamento_giro(cosa="adesso"):
         (MODELLI / "SESSIONE-SMISTAMENTO.md").read_text(encoding="utf-8"), encoding="utf-8"
     )
     _scrivi_json(cl / "CONTESTO.json", _contesto_smistamento(a, note, ids, cl))
-    log = open(cl / "processo.log", "a")  # noqa: SIM115 stays open in the child process
+
+    log = open(cl / "processo.log", "a")  # noqa: SIM115
     proc = subprocess.Popen(
         [
             str(VENV if VENV.exists() else sys.executable),
@@ -7287,7 +9401,10 @@ def smistamento_giro(cosa="adesso"):
     cfg.pop("finito", None)
     cfg["in_corso"] = {"pid": proc.pid, "cartella": str(cl), "voci": ids, "quando": _adesso()}
     _scrivi_json(SMISTAMENTO_GIRO, cfg)
-    return f"sorting started for {len(ids)} ideas ({cl.name})"
+    return F(
+        f"smistamento partito per {len(ids)} spunti ({cl.name})",
+        f"sorting started for {len(ids)} ideas ({cl.name})",
+    )
 
 
 def _importa_smistamento(cartella, voci):
@@ -7324,7 +9441,7 @@ def smistamento_sottofondo(cartella, voci):
     cartella = Path(cartella)
     uscita = _sessione_sottofondo(
         cartella,
-        f"Sort · {len(voci)} ideas",
+        f"Smisto · {len(voci)} spunti",
         "SESSIONE-SMISTAMENTO.md",
         ATTREZZI_SMISTAMENTO,
         "",
@@ -7333,8 +9450,15 @@ def smistamento_sottofondo(cartella, voci):
     )
     prese, saltate = _importa_smistamento(cartella, voci)
     print(
-        f"{_adesso()} sorting: exit {uscita}, proposals taken {prese}"
-        + (f", not taken {len(saltate)} ({'; '.join(saltate[:5])})" if saltate else ""),
+        f"{_adesso()} smistamento: uscita {uscita}, proposte prese {prese}"
+        + (
+            F(
+                f", non prese {len(saltate)} ({'; '.join(saltate[:5])})",
+                f", not taken {len(saltate)} ({'; '.join(saltate[:5])})",
+            )
+            if saltate
+            else ""
+        ),
         flush=True,
     )
     cfg = _leggi_cfg(SMISTAMENTO_GIRO)
@@ -7403,7 +9527,8 @@ def _arretrati_audio_in_coda(a, note):
     f = getattr(a, "coda_audio", None)
     try:
         return {str(x.get("voce")) for x in (f(note) if f else []) if isinstance(x, dict)}
-    except Exception:  # noqa: BLE001 - a queue that can't be read doesn't stop the round: look at the next idea
+
+    except Exception:  # noqa: BLE001
         return set()
 
 
@@ -7412,30 +9537,32 @@ def _arretrato_fuori(a, r, in_coda=()):
 
 
 
+    from titolare import T
+
     ap = r.get("a_parte") or {}
     if ap.get("si") if isinstance(ap, dict) else ap:
-        return "set aside"
+        return L("a parte", "set aside")
     if _passo_di(a, r) != "scope":
-        return "not at the Scope"
+        return L("non è allo Scope", "not at the Scope")
     sc = _scope_di(a, r)
     if _confermato(sc):
-        return "scope confirmed"
+        return L("scope confermato", "scope confirmed")
     if sc.get("da") == "owner" or sc.get("campi_di_owner"):
-        return "scope written by the user"
+        return L(f"scope scritto {T.it.da}", f"scope written by {T.en.nome}")
     if _agente_sulla_voce(a, r):
-        return "agent or re-read open"
+        return L("agente o rilettura aperta", "agent or re-read open")
     if sc.get("delicato"):
-        return "sensitive"
+        return L("delicato", "sensitive")
     if int(sc.get("versione") or 0) >= 1 or sc.get("da") != "derivato":
-        return "scope already written by a session"
+        return L("scope già scritto da una sessione", "scope already written by a session")
     pc = (r.get("lavorazione") or {}).get("perche") or {}
     if r.get("id") in in_coda or pc.get("correzione_in_arrivo"):
-        return "user's words incoming"
+        return L(f"parole {T.it.di} in arrivo", f"{T.en.di} words incoming")
     assoluto = getattr(a, "_assoluto", None)
     dossier = ((r.get("link") or {}).get("dossier")) or ""
     p = assoluto(dossier) if assoluto else (Path(dossier) if dossier else None)
     if not p or not Path(p).is_file():
-        return "without a dossier"
+        return L("senza dossier", "without a dossier")
     return ""
 
 
@@ -7503,19 +9630,21 @@ def _altro_in_moto(a, note):
 
 
     if any(_comprensione_aperta(r) or _rilettura_aperta_voce(r) for r in note.values()):
-        return "an understanding or a re-read is open"
+        return F("una comprensione o una rilettura è aperta", "an understanding or a re-read is open")
     sm = (_leggi_cfg(SMISTAMENTO_GIRO).get("in_corso") or {}).get("pid")
     if sm and _processo_vivo(sm):
-        return "sorting is working"
+        return F("lo smistamento è al lavoro", "sorting is working")
     if not _lucchetto_libero(LUCCHETTO_COMPRENSIONE) or not _lucchetto_libero(LUCCHETTO_RILETTURA):
-        return "another session has the turn"
+        return F("un'altra sessione ha il turno", "another session has the turn")
     cfg = _leggi_cfg(CAPISCI_DA_SOLO)
     if cfg.get("acceso") and (
         cfg.get("in_corso") or cfg.get("pronti_in_fila") or cfg.get("in_fila_col_si")
     ):
-        return "there are ideas queued for understanding"
+        return F(
+            "ci sono spunti in fila per la comprensione", "there are ideas queued for understanding"
+        )
     if _gesto_recente_di_owner(a):
-        return "The user is working on the ideas"
+        return f"{T.it.Nome} sta lavorando sugli spunti"
     return ""
 
 
@@ -7529,7 +9658,11 @@ def _arretrati_prossima(a, note, g, imp):
             if i in esiti:
                 continue
             r = note.get(i)
-            motivo = "not in the archive" if r is None else _arretrato_fuori(a, r, in_coda)
+            motivo = (
+                L("non è nell'archivio", "not in the archive")
+                if r is None
+                else _arretrato_fuori(a, r, in_coda)
+            )
             if motivo:
                 esiti[i] = {"esito": "fuori", "motivo": motivo, "quando": _adesso()}
                 continue
@@ -7602,7 +9735,8 @@ def _arretrati_prepara(a, r, cl):
 
 
 def _arretrati_lancia(cl, voce):
-    log = open(cl / "processo.log", "a")  # noqa: SIM115 stays open in the child process
+
+    log = open(cl / "processo.log", "a")  # noqa: SIM115
     proc = subprocess.Popen(
         [
             str(VENV if VENV.exists() else sys.executable),
@@ -7625,7 +9759,7 @@ def _arretrati_lancia(cl, voce):
 
 def _arretrati_accendi(cfg):
     if cfg.get("acceso"):
-        return "backlog re-read already on"
+        return F("rilettura degli arretrati già accesa", "backlog re-read already on")
     imp = _impostazioni_arretrati(cfg)
     if imp is None:
         motivo = FRASI["arretrati_senza_impostazioni"].format(
@@ -7670,7 +9804,7 @@ def _arretrati_ferma(cfg, motivo, codice):
     else:
         cfg.update(acceso=False, fermo={"quando": _adesso(), "codice": codice, "motivo": motivo})
     _scrivi_json(ARRETRATI_GIRO, cfg)
-    return f"backlog stopped, {motivo}"
+    return F(f"arretrati fermi, {motivo}", f"backlog stopped, {motivo}")
 
 
 def _arretrati_adesso(cfg):
@@ -7711,16 +9845,19 @@ def _arretrati_adesso(cfg):
         return _arretrati_ferma(cfg, spento, "senza-consenso")
     seg, ok, _warn = _pressione()
     if seg >= ok:
-        cfg["attesa"] = {"quando": _adesso(), "perche": f"memory at {seg * 100:.0f}%"}
+        cfg["attesa"] = {"quando": _adesso(), "perche": f"memoria al {seg * 100:.0f}%"}
         _scrivi_json(ARRETRATI_GIRO, cfg)
-        return f"backlog later, memory at {seg * 100:.0f}%, they start below {ok * 100:.0f}%"
+        return F(
+            f"arretrati più tardi, memoria al {seg * 100:.0f}%, partono sotto il {ok * 100:.0f}%",
+            f"backlog later, memory at {seg * 100:.0f}%, they start below {ok * 100:.0f}%",
+        )
     a = arch()
     note = a.carica()
     perche = _altro_in_moto(a, note)
     if perche:
         cfg["attesa"] = {"quando": _adesso(), "perche": perche}
         _scrivi_json(ARRETRATI_GIRO, cfg)
-        return f"backlog later, {perche}"
+        return F(f"arretrati più tardi, {perche}", f"backlog later, {perche}")
     voce = _arretrati_prossima(a, note, g, imp)
     if voce is None:
         n = sum(1 for e in (g.get("esiti") or {}).values() if e.get("esito") != "fuori")
@@ -7747,7 +9884,7 @@ def _arretrati_adesso(cfg):
     cfg.pop("attesa", None)
     cfg["in_corso"] = {"pid": pid, "cartella": str(cl), "voce": voce, "inizio": _adesso()}
     _scrivi_json(ARRETRATI_GIRO, cfg)
-    return f"backlog started for {voce} ({cl.name})"
+    return F(f"arretrati partito per {voce} ({cl.name})", f"backlog started for {voce} ({cl.name})")
 
 
 def arretrati_giro(cosa="adesso"):
@@ -7760,7 +9897,10 @@ def arretrati_giro(cosa="adesso"):
     if cosa in ("accendi", "spegni"):
         with _lucchetto_atteso(LUCCHETTO_ARRETRATI) as mio:
             if not mio:
-                return "another backlog round is working, try again shortly"
+                return F(
+                    "un altro giro degli arretrati è al lavoro, riprova fra poco",
+                    "another backlog round is working, try again shortly",
+                )
             cfg = _leggi_cfg(ARRETRATI_GIRO)
             if cosa == "accendi":
                 return _arretrati_accendi(cfg)
@@ -7837,13 +9977,15 @@ def _porta_arretrato(cartella, voce):
             if r is None:
                 return (
                     "cambiata",
-                    FRASI["arretrati_cambiato"].format(cosa="no longer in the archive"),
+                    FRASI["arretrati_cambiato"].format(
+                        cosa=L("non è più nell'archivio", "no longer in the archive")
+                    ),
                     {},
                 )
             ora = _impronta_arretrato(a, r)
             cambi = [k for k in ora if ingresso.get(k) != ora[k]]
             if _agente_sulla_voce(a, r):
-                cambi.append("agent or re-read open")
+                cambi.append("agente o rilettura aperta")
             if cambi:
                 return "cambiata", FRASI["arretrati_cambiato"].format(cosa=", ".join(cambi)), {}
             dati = {
@@ -7864,7 +10006,11 @@ def _porta_arretrato(cartella, voce):
         return "scritta", FRASI["arretrati_scritto"], applicato
     if motivo == "uguale a prima":
         return "uguale", FRASI["arretrati_uguale"], applicato
-    return "storta", FRASI["arretrati_non_presa"].format(motivo=motivo or "no reason"), applicato
+    return (
+        "storta",
+        FRASI["arretrati_non_presa"].format(motivo=motivo or L("senza motivo", "no reason given")),
+        applicato,
+    )
 
 
 def _numero_o_niente(x):
@@ -7898,7 +10044,7 @@ def arretrati_sottofondo(cartella, voce):
     cartella = Path(cartella)
     uscita = _sessione_sottofondo(
         cartella,
-        f"Backlog item · {voce}",
+        f"Arretrato · {voce}",
         "SESSIONE-ARRETRATI.md",
         ATTREZZI_ARRETRATI,
         f"{VIETATI_COSTRUZIONE} {VIETATO_ARCHIVIO}",
@@ -7940,7 +10086,13 @@ def arretrati_sottofondo(cartella, voce):
     esito_claude = _esito_claude(cartella)
     riga["claude_esito"] = bool(esito_claude)
     riga["costo_usd"] = _numero_o_niente(esito_claude.get("total_cost_usd"))
-    print(f"{_adesso()} backlog: {voce} {tipo}, {motivo}", flush=True)
+    print(
+        F(
+            f"{_adesso()} arretrati: {voce} {tipo}, {motivo}",
+            f"{_adesso()} backlog: {voce} {tipo}, {motivo}",
+        ),
+        flush=True,
+    )
     avanti = False
     with _lucchetto(LUCCHETTO_ARRETRATI):
         cfg = _leggi_cfg(ARRETRATI_GIRO)
@@ -8072,23 +10224,61 @@ def impostazioni(chiave="", valore="", da="secondbrain"):
 
 
 
-FRASI_FILTRI = {
-    "filtro_cosa": "Here you save or remove a filter, I didn't change anything",
-    "filtro_nome_vuoto": "Give it a name, I didn't save anything",
-    "filtro_nome_lungo": "The name is too long, at most {n} letters. I didn't save anything",
-    "filtro_forma": "I don't understand this filter, I didn't save anything",
 
-    "filtro_dimensione": "This filter selects on something I don't know, I didn't save anything",
-    "filtro_voce": "This filter selects an item I don't know, I didn't save anything",
-    "filtro_ordine": "I don't know this ordering, I didn't save anything",
-    "filtro_gruppo": "I don't know this grouping, I didn't save anything",
-    "filtro_non_c_e": "There's no saved filter with this name, I didn't remove anything",
-    "filtri_illeggibili": "I can't read the saved filters, I didn't change anything so I don't lose them",
 
-    "filtro_salvato": "I saved «{nome}»",
-    "filtro_sostituito": "I updated «{nome}»",
-    "filtro_tolto": "I removed «{nome}»",
+_FRASI_FILTRI: Coppie = {
+    "filtro_cosa": (
+        "Qui si salva o si toglie un filtro, non ho cambiato niente",
+        "This is for saving or removing a filter. I didn't change anything",
+    ),
+    "filtro_nome_vuoto": (
+        "Dagli un nome, non ho salvato niente",
+        "Give it a name. I didn't save anything",
+    ),
+    "filtro_nome_lungo": (
+        "Il nome è troppo lungo, al massimo {n} lettere. Non ho salvato niente",
+        "The name is too long, {n} characters at most. I didn't save anything",
+    ),
+    "filtro_forma": (
+        "Questo filtro non lo capisco, non ho salvato niente",
+        "I don't understand this filter. I didn't save anything",
+    ),
+
+    "filtro_dimensione": (
+        "Questo filtro sceglie su qualcosa che non conosco, non ho salvato niente",
+        "This filter uses a field I don't recognize. I didn't save anything",
+    ),
+    "filtro_voce": (
+        "Questo filtro sceglie una voce che non conosco, non ho salvato niente",
+        "This filter uses an option I don't recognize. I didn't save anything",
+    ),
+    "filtro_ordine": (
+        "Questo ordine non lo conosco, non ho salvato niente",
+        "I don't recognize this sort order. I didn't save anything",
+    ),
+    "filtro_gruppo": (
+        "Questo raggruppamento non lo conosco, non ho salvato niente",
+        "I don't recognize this grouping. I didn't save anything",
+    ),
+    "filtro_non_c_e": (
+        "Non c'è un filtro salvato con questo nome, non ho tolto niente",
+        "There's no saved filter with this name. I didn't remove anything",
+    ),
+    "filtri_illeggibili": (
+        "Non riesco a leggere i filtri salvati, non ho cambiato niente per non perderli",
+        "I can't read the saved filters. I didn't change anything, so none are lost",
+    ),
+
+    "filtro_salvato": ("Ho salvato «{nome}»", "I saved “{nome}”"),
+    "filtro_sostituito": ("Ho aggiornato «{nome}»", "I updated “{nome}”"),
+    "filtro_tolto": ("Ho tolto «{nome}»", "I removed “{nome}”"),
 }
+FRASI_FILTRI = scegli(_FRASI_FILTRI)
+
+
+
+
+
 FRASI.update(FRASI_FILTRI)
 
 
@@ -8298,8 +10488,8 @@ def _comprensioni_importa():
             motivo = (
                 com["esito"].get("motivo") or motivo
             )
-            cosa = f"understanding {stato_voce}" + (f", {motivo}" if motivo else "")
-            a._segna(r, cosa, "comprensione", "SBK")
+            cosa = f"comprensione {stato_voce}" + (f", {motivo}" if motivo else "")
+            a._segna(r, cosa, "comprensione", "SecondBrain")
             cambiate.append(i)
             continue
         if com.get("pid"):
@@ -8313,7 +10503,7 @@ def _comprensioni_importa():
                 com["esito"] = {"stato": "fatto", "motivo": "", "quando": quando}
                 _conta_chiusura(com, False)
                 com["chiusa_quando"] = quando
-                a._segna(r, "understanding fatto", "comprensione", "SBK")
+                a._segna(r, "comprensione fatto", "comprensione", "SecondBrain")
                 cambiate.append(i)
                 dovuto.append(i)
                 continue
@@ -8327,7 +10517,7 @@ def _comprensioni_importa():
             _conta_chiusura(com, vuoto)
             com["chiusa_quando"] = com["esito"]["quando"]
             motivo = com["esito"].get("motivo") or motivo
-            a._segna(r, f"understanding stopped, {motivo}", "comprensione", "SBK")
+            a._segna(r, f"comprensione ferma, {motivo}", "comprensione", "SecondBrain")
             cambiate.append(i)
             continue
         h = com.get("terminale") or ""
@@ -8337,9 +10527,9 @@ def _comprensioni_importa():
             com["chiusa_quando"] = _adesso()
             a._segna(
                 r,
-                "the understanding session is no longer open in the terminal, seen when reading the board",
+                f"la sessione di comprensione non è più aperta in {TERMINALE_STORIA}, vista alla lettura della bacheca",
                 "comprensione",
-                "SBK",
+                "SecondBrain",
             )
             cambiate.append(i)
     if cambiate:
@@ -8415,16 +10605,21 @@ def _passaggio_intero():
     except ValueError:
         ultimo = None
     if ultimo and (adesso - ultimo).total_seconds() < _minuti_passaggio(cfg) * 60:
-        return f"full pass later, the last one started at {ultimo:%H:%M}"
+        return F(
+            f"passaggio intero più tardi, l'ultimo è partito alle {ultimo:%H:%M}",
+            f"full pass later, the last one started at {ultimo:%H:%M}",
+        )
     if int(pi.get("falliti_di_fila") or 0) >= PASSAGGI_FALLITI_DI_FILA:
-        return (
+        return F(
+            f"passaggio intero fermo dopo {pi['falliti_di_fila']} uscite non riuscite di fila "
+            f"(l'ultima {pi.get('ultima_uscita')}), riparte quando una comprensione capisce qualcosa di nuovo",
             f"full pass stopped after {pi['falliti_di_fila']} failed exits in a row "
-            f"(the last one {pi.get('ultima_uscita')}), it restarts when an understanding grasps something new"
+            f"(the last one {pi.get('ultima_uscita')}), it restarts when an understanding grasps something new",
         )
     if cfg.get("acceso") and (
         cfg.get("in_corso") or cfg.get("pronti_in_fila") or cfg.get("in_fila_col_si")
     ):
-        return "full pass after the queued ideas"
+        return F("passaggio intero dopo gli spunti in fila", "full pass after the queued ideas")
     a = arch()
     if _gesto_recente_di_owner(a):
         return "full pass later, the user is working on the ideas"
@@ -8442,10 +10637,15 @@ def _passaggio_intero():
         ]
 
     if aperte():
-        return "full pass after the open understanding"
+        return F(
+            "passaggio intero dopo la comprensione aperta", "full pass after the open understanding"
+        )
     with _lucchetto(LUCCHETTO_COMPRENSIONE, aspetta=False) as mio:
         if not mio or aperte():
-            return "full pass after the open understanding"
+            return F(
+                "passaggio intero dopo la comprensione aperta",
+                "full pass after the open understanding",
+            )
         inizio = _adesso()
         with _lucchetto(LUCCHETTO_CFG):
             disco = _leggi_cfg(CAPISCI_DA_SOLO)
@@ -8510,10 +10710,13 @@ def _passaggio_intero():
             disco["passaggio_intero"] = d
             _scrivi_json(CAPISCI_DA_SOLO, disco)
     if uscita == 0:
-        return "full pass done"
+        return F("passaggio intero fatto", "full pass done")
     if uscita == "memoria":
-        return "full pass later, the Mac's memory is high"
-    return f"full pass failed, exit {uscita}"
+        return F(
+            "passaggio intero più tardi, la memoria del Mac è alta",
+            "full pass later, the Mac's memory is high",
+        )
+    return F(f"passaggio intero non riuscito, uscita {uscita}", f"full pass failed, exit {uscita}")
 
 
 def _gesto_recente_di_owner(a):
@@ -8536,7 +10739,7 @@ def _gesto_recente_di_owner(a):
                 continue
             if str(x.get("quando") or "") <= soglia:
                 break
-            if x.get("da") == "owner":
+            if x.get("da") == "Owner":
                 return True
     return False
 
@@ -8546,7 +10749,8 @@ def _passaggio_staccato():
 
     if os.environ.get("SB_PASSAGGIO_STACCATO") == "0":
         return False
-    log = open(CASA_ARCHIVIO / "passaggio-intero.log", "a")  # noqa: SIM115 stays open in the child process
+
+    log = open(CASA_ARCHIVIO / "passaggio-intero.log", "a")  # noqa: SIM115
     subprocess.Popen(
         [
             str(VENV if VENV.exists() else sys.executable),
@@ -8568,14 +10772,17 @@ def passaggio_intero_staccato():
 
     with _lucchetto(CASA_ARCHIVIO / ".passaggio-staccato.lock", aspetta=False) as mio:
         if not mio:
-            return "another detached pass is already working"
+            return F(
+                "un altro passaggio staccato è già al lavoro",
+                "another detached pass is already working",
+            )
         riga = ""
         for volta in range(PASSAGGIO_STACCATO_VOLTE):
             if volta:
                 time.sleep(PASSAGGIO_STACCATO_PAUSA_S)
             riga = _passaggio_intero()
-            print(f"{_adesso()} {riga or 'full pass not due'}", flush=True)
-            if not riga or not ("after" in riga or "later" in riga):
+            print(f"{_adesso()} {riga or F('passaggio intero non dovuto', 'full pass not due')}", flush=True)
+            if not riga or not ("dopo" in riga or "later" in riga):
                 break
         return riga
 
@@ -8602,6 +10809,15 @@ def _titolo_voce(r):
 
 def _conta(n, uno, tanti):
     return uno if n == 1 else tanti.format(n=n)
+
+
+def _cosa_scaricata(pezzi: list[str]) -> str:
+    ""
+
+
+    if len(pezzi) < 2:
+        return pezzi[0] if pezzi else ""
+    return L(" e ".join(pezzi), ", ".join(pezzi[:-1]) + " and " + pezzi[-1])
 
 
 def cosa_scaricare(note):
@@ -8652,7 +10868,8 @@ def _scarichi_in_sottofondo(piano):
 
     if not any(piano.values()) or not _lucchetto_libero(LUCCHETTO_SCARICHI):
         return False
-    log = open(RILEGGI_LOG, "a")  # noqa: SIM115 resta aperto nel processo figlio
+
+    log = open(RILEGGI_LOG, "a")  # noqa: SIM115
     subprocess.Popen(
         [
             str(VENV if VENV.exists() else sys.executable),
@@ -8671,6 +10888,65 @@ def _scarichi_in_sottofondo(piano):
     return True
 
 
+def _trascrivi_voci_dello_scarico(cmd, cwd, env):
+    ""
+
+
+
+
+
+    a = arch()
+    fatte = []
+    for ident in sorted({v for v, _ in _audio_in_coda()}):
+        posto = _posto_del_giro(a.cartella_lavorazione(ident), crea=True)
+        with (
+            _lucchetto(posto / ".dopo-risposta.lock", aspetta=False)
+            if posto is not None
+            else contextlib.nullcontext(True)
+        ) as mio:
+            if not mio:
+                print(
+                    F(
+                        f"{_adesso()} trascrizione di {ident}: la sta già facendo il suo sottofondo, salto",
+                        f"{_adesso()} transcription of {ident}: its background job is already on it, skipping",
+                    ),
+                    flush=True,
+                )
+                continue
+            print(
+                F(
+                    f"{_adesso()} trascrizione degli audio di {ident}: parte",
+                    f"{_adesso()} audio transcription for {ident}: starting",
+                ),
+                flush=True,
+            )
+            try:
+                r = subprocess.run(
+                    [*cmd[:3], "--solo", ident, *cmd[3:]],
+                    cwd=str(cwd),
+                    stdin=subprocess.DEVNULL,
+                    env=env,
+                    timeout=4 * 3600,
+                )
+                print(
+                    F(
+                        f"{_adesso()} trascrizione di {ident}: uscita {r.returncode}",
+                        f"{_adesso()} transcription of {ident}: exit {r.returncode}",
+                    ),
+                    flush=True,
+                )
+            except subprocess.TimeoutExpired:
+                print(
+                    F(
+                        f"{_adesso()} trascrizione di {ident}: fermata dopo quattro ore",
+                        f"{_adesso()} transcription of {ident}: stopped after four hours",
+                    ),
+                    flush=True,
+                )
+            fatte.append(ident)
+    return fatte
+
+
 def scarichi(piano):
     ""
 
@@ -8681,26 +10957,36 @@ def scarichi(piano):
     passi = []
 
     if piano.get("x"):
-        passi.append(("copy X posts", [py, "-I", str(giro / "copia-post-x.py")], giro))
+        passi.append(
+            (
+                F("copia dei post di X", "copy X posts"),
+                [py, "-I", str(giro / "copia-post-x.py")],
+                giro,
+            )
+        )
     if piano.get("reel") or piano.get("x"):
         passi.append(
-            ("reels round", [py, "-I", str(giro / "giro.py"), "--continua", "--ore", "2"], giro)
+            ("giro dei reel", [py, "-I", str(giro / "giro.py"), "--continua", "--ore", "2"], giro)
         )
     if piano.get("pagine"):
         passi.append(
-            ("copy web pages", [py, "-I", str(giro / "copia-pagina-web.py")], giro)
+            (
+                F("copia delle pagine web", "copy web pages"),
+                [py, "-I", str(giro / "copia-pagina-web.py")],
+                giro,
+            )
         )
     if piano.get("audio"):
         passi.append(
             (
-                "audio transcription",
+                F("trascrizione degli audio", "audio transcription"),
                 [py, "-I", str(TRASCRIVI), "--attendi-memoria", "900"],
                 CASA_ARCHIVIO,
             )
         )
     passi.append(
         (
-            "archive updated from files",
+            F("archivio aggiornato dai file", "archive updated from files"),
             [py, "-I", str(CASA_ARCHIVIO / "archivio.py"), "aggiorna"],
             CASA_ARCHIVIO,
         )
@@ -8708,12 +10994,16 @@ def scarichi(piano):
     with _lucchetto(LUCCHETTO_SCARICHI, aspetta=False) as mio:
         if not mio:
             print(
-                f"{_adesso()} downloads: another background is working, leaving it to them", flush=True
+                F(
+                    f"{_adesso()} scarichi: un altro sottofondo è al lavoro, lascio a lui",
+                    f"{_adesso()} downloads: another background job is running, leaving it to that one",
+                ),
+                flush=True,
             )
             return 1
 
 
-        env = {**os.environ, "SB_SOGLIA_AMMISSIONE": os.environ.get("SB_SOGLIA_AMMISSIONE") or "65"}
+        env = {**os.environ, "SB_SOGLIA_AMMISSIONE": _soglia_ammissione_pct()}
 
         stato = {
             "pid": os.getpid(),
@@ -8728,18 +11018,31 @@ def scarichi(piano):
             _scrivi_json(SCARICHI_IN_CORSO, {**stato, "passo": nome, "aggiornato": _adesso()})
             if not Path(cmd[2]).is_file():
                 print(
-                    f"{_adesso()} {nome}: skipped. {sb_inspiration_root.needs_archive(cmd[2])}",
+                    F(
+                        f"{_adesso()} {nome}: {cmd[2]} non c'è, salto",
+                        f"{_adesso()} {nome}: skipped. {sb_inspiration_root.needs_archive(cmd[2])}",
+                    ),
                     flush=True,
                 )
                 continue
-            print(f"{_adesso()} {nome}: starting", flush=True)
+            if nome == "audio transcription":
+
+                _trascrivi_voci_dello_scarico(cmd, cwd, env)
+                continue
+            print(F(f"{_adesso()} {nome}: parte", f"{_adesso()} {nome}: starting"), flush=True)
             try:
                 r = subprocess.run(
                     cmd, cwd=str(cwd), stdin=subprocess.DEVNULL, env=env, timeout=4 * 3600
                 )
-                print(f"{_adesso()} {nome}: exit {r.returncode}", flush=True)
+                print(F(f"{_adesso()} {nome}: uscita {r.returncode}", f"{_adesso()} {nome}: exit {r.returncode}"), flush=True)
             except subprocess.TimeoutExpired:
-                print(f"{_adesso()} {nome}: stopped after four hours", flush=True)
+                print(
+                    F(
+                        f"{_adesso()} {nome}: fermato dopo quattro ore",
+                        f"{_adesso()} {nome}: stopped after four hours",
+                    ),
+                    flush=True,
+                )
         if coda_prima:
             trascritte = sorted({v for v, _ in coda_prima - _audio_in_coda()})
             for ident in trascritte:
@@ -8747,31 +11050,47 @@ def scarichi(piano):
                     _avviso_in_sottofondo(ident)
                 except OSError as e:
                     print(
-                        f"{_adesso()} alert after transcription of {ident} didn't start ({e!r})",
+                        F(
+                            f"{_adesso()} avviso dopo la trascrizione di {ident} non partito ({e!r})",
+                            f"{_adesso()} alert after transcription of {ident} didn't start ({e!r})",
+                        ),
                         flush=True,
                     )
             if trascritte:
                 print(
-                    f"{_adesso()} alert after transcription for {', '.join(trascritte)}",
+                    F(
+                        f"{_adesso()} avviso dopo la trascrizione per {', '.join(trascritte)}",
+                        f"{_adesso()} alert after transcription for {', '.join(trascritte)}",
+                    ),
                     flush=True,
                 )
 
 
-        _scrivi_json(SCARICHI_IN_CORSO, {**stato, "passo": "understanding", "aggiornato": _adesso()})
+        _scrivi_json(SCARICHI_IN_CORSO, {**stato, "passo": "comprensione", "aggiornato": _adesso()})
         try:
             partite = _capisci_da_solo(da="scarichi")
             if partite:
                 print(
-                    f"{_adesso()} background understanding started for {', '.join(partite)}",
+                    f"{_adesso()} comprensione in sottofondo partita per {', '.join(partite)}",
                     flush=True,
                 )
             elif _PERCHE_NIENTE.get("scarichi"):
                 print(
-                    f"{_adesso()} understanding on its own didn't start: {_PERCHE_NIENTE['scarichi']}",
+                    F(
+                        f"{_adesso()} comprensione da sola non partita: {_PERCHE_NIENTE['scarichi']}",
+                        f"{_adesso()} understanding on its own didn't start: {_PERCHE_NIENTE['scarichi']}",
+                    ),
                     flush=True,
                 )
-        except Exception as e:  # noqa: BLE001 - the downloads background doesn't die for this
-            print(f"{_adesso()} understanding on its own didn't start: {e}", flush=True)
+
+        except Exception as e:  # noqa: BLE001
+            print(
+                F(
+                    f"{_adesso()} comprensione da sola non partita: {e}",
+                    f"{_adesso()} understanding on its own didn't start: {e}",
+                ),
+                flush=True,
+            )
         _scrivi_json(SCARICHI_IN_CORSO, {**stato, "passo": "", "finito": _adesso()})
     return 0
 
@@ -8854,7 +11173,12 @@ def rileggi(intera=False, da="clic"):
             )
         except subprocess.TimeoutExpired:
             with open(RILEGGI_LOG, "a") as fh:
-                fh.write(f"{_adesso()} reread: the reader did not finish in 150 s\n")
+                fh.write(
+                    F(
+                        f"{_adesso()} rileggi: il lettore non ha finito in 150 s\n",
+                        f"{_adesso()} reread: the reader did not finish in 150 s\n",
+                    )
+                )
             raise Errore(FRASI["rilettura_non_riuscita"]) from None
         durata = time.monotonic() - via
         chi = "rileggi dal giro" if dal_giro else "rileggi"
@@ -8874,7 +11198,12 @@ def rileggi(intera=False, da="clic"):
     if dal_giro and not (nuove or parole or a_parte):
 
         with open(RILEGGI_LOG, "a") as fh:
-            fh.write(f"{_adesso()} {chi}: exit 0 in {durata:.1f} s, nothing new\n")
+            fh.write(
+                F(
+                    f"{_adesso()} {chi}: uscita 0 in {durata:.1f} s, niente di nuovo\n",
+                    f"{_adesso()} {chi}: exit 0 in {durata:.1f} s, nothing new\n",
+                )
+            )
         try:
             esito = json.loads(ULTIMA_RILETTURA.read_text(encoding="utf-8"))
             esito = esito if isinstance(esito, dict) else {}
@@ -8925,7 +11254,7 @@ def rileggi(intera=False, da="clic"):
             pezzi.append(_conta(piano["x"], T["un_post_x"], T["n_post_x"]))
         if piano["audio"]:
             pezzi.append(_conta(piano["audio"], T["un_audio"], T["n_audio"]))
-        frase += ". " + T["scarichi_partiti"].format(cosa=" e ".join(pezzi))
+        frase += ". " + T["scarichi_partiti"].format(cosa=_cosa_scaricata(pezzi))
     dettaglio = [_titolo_voce(note[i]) for i in nuove] + [
         T["parole_su"].format(titolo=_titolo_voce(note[i])) for i in parole
     ]
@@ -8974,15 +11303,17 @@ def parser():
     s.add_argument("id")
 
     s.add_argument("--solo-avviso", action="store_true", dest="solo_avviso")
+
+    s.add_argument("--forza", action="store_true")
     s = sub.add_parser("capisci")
     s.add_argument("id")
     s.add_argument("--pannello", action="store_true")
     s = sub.add_parser("comprensione-sottofondo")
     s.add_argument("--cartella", required=True)
-    s.add_argument("--titolo", default="Understand")
+    s.add_argument("--titolo", default="Capisco")
     s = sub.add_parser("rilettura-sottofondo")
     s.add_argument("--cartella", required=True)
-    s.add_argument("--titolo", default="Re-read")
+    s.add_argument("--titolo", default="Rileggo")
     s.add_argument("--voce", required=True)
     sub.add_parser("rileggi-risposta").add_argument("id")
     s = sub.add_parser("avvia")
@@ -9012,7 +11343,12 @@ def parser():
     s.add_argument("--progetto", default="")
     s.add_argument("--rimetti", action="store_true")
     s.add_argument(
-        "--si", action="store_true", help="the yes on the proposal (it's the behavior without --esito)"
+        "--si",
+        action="store_true",
+        help=F(
+            "il sì sulla proposta (è il comportamento senza --esito)",
+            "the yes on the proposal (it's the behavior without --esito)",
+        ),
     )
 
     s = sub.add_parser("scope")
@@ -9033,6 +11369,9 @@ def parser():
     s.add_argument("--versione", default="")
     s.add_argument("--tieni", action="store_true")
     s.add_argument("--rifai", action="store_true")
+
+    for v in ("togli", "rimetti"):
+        sub.add_parser(v).add_argument("id")
     for v in ("riapri", "crea-task", "letto"):
         s = sub.add_parser(v)
         s.add_argument("id")
@@ -9110,17 +11449,30 @@ def _registra_esito(argv, out=None, errore=None):
         if len(argv) > 1 and verbo not in VERBI_SENZA_VOCE and not str(argv[1]).startswith("-")
         else ""
     )
-    testa = f"{_adesso()} gesture {verbo or '?'}" + (f" item={ident}" if ident else "")
+    testa = F(f"{_adesso()} gesto {verbo or '?'}", f"{_adesso()} gesture {verbo or '?'}") + (
+        F(f" voce={ident}", f" item={ident}") if ident else ""
+    )
     if errore is not None:
         detto = " ".join(f"{type(errore).__name__}: {errore}".split())[:300]
-        riga = f"{testa}, exception, {detto}, the app gets no response"
+        riga = F(
+            f"{testa}, eccezione, {detto}, all'app non arriva una risposta",
+            f"{testa}, exception, {detto}, the app gets no response",
+        )
     else:
         frase = " ".join(str(out.get("messaggio") or "").split())
         riga = (
-            f"{testa}, failed"
-            + (", warning" if out.get("avviso") else "")
-            + (f", code {out['codice']}" if out.get("codice") else "")
-            + (f", «{frase}»" if frase else ", no message")
+            F(f"{testa}, non riuscito", f"{testa}, failed")
+            + (F(", avviso", ", notice") if out.get("avviso") else "")
+            + (
+                F(f", codice {out['codice']}", f", code {out['codice']}")
+                if out.get("codice")
+                else ""
+            )
+            + (
+                f", {virgolette(frase, lingua_dell_edizione())}"
+                if frase
+                else F(", senza frase", ", no message")
+            )
         )
     with (
         contextlib.suppress(OSError),
@@ -9142,7 +11494,7 @@ def esegui(argv):
         _registra_esito(argv, errore=e)
         raise
     if a.verbo == "dopo-risposta":
-        return {"ok": dopo_risposta(a.id, solo_avviso=a.solo_avviso) == 0}
+        return {"ok": dopo_risposta(a.id, solo_avviso=a.solo_avviso, forza=a.forza) == 0}
     if a.verbo == "scarichi":
         return {"ok": scarichi(json.loads(a.piano)) == 0}
     if a.verbo == "comprensione-sottofondo":
@@ -9205,6 +11557,8 @@ def esegui(argv):
                 rifai_task(a.id, a.versione) if a.rifai else crea_task_uscita(a.id, a.versione)
             ),
             "letto": lambda: letto(a.id, a.versione),
+            "togli": lambda: togli(a.id),
+            "rimetti": lambda: rimetti(a.id),
             "conferma-lista": lambda: conferma_lista(a.coppie, a.strada),
             "riapri-lista": lambda: riapri_lista(a.gruppo),
         }[a.verbo]()
@@ -9223,6 +11577,10 @@ def esegui(argv):
             "ok": False,
             "messaggio": str(e),
             **({"avviso": True} if isinstance(e, Avviso) else {}),
+
+            **({"audio_da_parte": e.audio_da_parte} if getattr(e, "audio_da_parte", "") else {}),
+
+            **({"audio_in_attesa": e.audio_in_attesa} if getattr(e, "audio_in_attesa", "") else {}),
         }
         _registra_esito(argv, out)
         return out
@@ -9231,6 +11589,8 @@ def esegui(argv):
         out = {
             "ok": False,
             "messaggio": str(e.code) if isinstance(e.code, str) else FRASI["non_andata"],
+
+            **({"audio_da_parte": e.audio_da_parte} if getattr(e, "audio_da_parte", "") else {}),
         }
         _registra_esito(argv, out)
         return out

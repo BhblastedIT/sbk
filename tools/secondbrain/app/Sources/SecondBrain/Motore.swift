@@ -17,6 +17,15 @@ struct Motore {
         let errori: String
         let codice: Int32
         let scaduto: Bool
+
+
+
+        var rifiutataNelBanco = false
+
+
+
+
+        var lingua: String? = nil
     }
 
     private static let coda = DispatchQueue(label: "local.sbk.secondbrain.motore", qos: .userInitiated,
@@ -26,14 +35,112 @@ struct Motore {
     private static let fatte = OSAllocatedUnfairLock(initialState: [String]())
     static var chiamate: [String] { fatte.withLock { $0 } }
 
+
+
+
+
+
+
+
+
+
+
+
+    static var segno: String? { segnoPronto() }
+
+
+    private static let cartellaDeiSegni: URL? = {
+        var buf = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard confstr(_CS_DARWIN_USER_TEMP_DIR, &buf, buf.count) > 0 else { return nil }
+        return URL(fileURLWithPath: String(cString: buf)).appendingPathComponent("secondbrain-segni")
+    }()
+
+
+    private static let valoreDelSegno: String? = {
+        guard let cartella = cartellaDeiSegni else { return nil }
+        let fm = FileManager.default
+        let pid = ProcessInfo.processInfo.processIdentifier
+
+        for nome in (try? fm.contentsOfDirectory(atPath: cartella.path)) ?? [] {
+            if let altro = Int32(nome), altro != pid, kill(altro, 0) != 0, errno == ESRCH {
+                try? fm.removeItem(at: cartella.appendingPathComponent(nome))
+            }
+        }
+        return (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
+    }()
+
+
+    static var fileDelSegno: String? {
+        cartellaDeiSegni?.appendingPathComponent("\(ProcessInfo.processInfo.processIdentifier)").path
+    }
+
+
+    private static let scritturaSegno = OSAllocatedUnfairLock()
+
+
+
+    static func segnoPronto() -> String? {
+        guard let cartella = cartellaDeiSegni, let valore = valoreDelSegno else { return nil }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let ok = scritturaSegno.withLock { () -> Bool in
+            if fileDelSegnoGiusto(cartella: cartella, pid: pid, valore: valore) { return true }
+            return scriviSegno(cartella: cartella, pid: pid, valore: valore)
+        }
+        return ok ? "\(pid):\(valore)" : nil
+    }
+
+
+    private static func fileDelSegnoGiusto(cartella: URL, pid: Int32, valore: String) -> Bool {
+        var sc = stat()
+        guard lstat(cartella.path, &sc) == 0, (sc.st_mode & S_IFMT) == S_IFDIR, sc.st_uid == getuid(),
+              (sc.st_mode & 0o077) == 0 else { return false }
+        let percorso = cartella.appendingPathComponent("\(pid)").path
+        var sf = stat()
+        guard lstat(percorso, &sf) == 0, (sf.st_mode & S_IFMT) == S_IFREG, sf.st_uid == getuid(),
+              (sf.st_mode & 0o777) == 0o600,
+              let dati = FileManager.default.contents(atPath: percorso) else { return false }
+        return String(decoding: dati, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == valore
+    }
+
+
+
+    private static func scriviSegno(cartella: URL, pid: Int32, valore: String) -> Bool {
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: cartella, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        } catch {
+            return false
+        }
+        var sc = stat()
+        guard lstat(cartella.path, &sc) == 0, (sc.st_mode & S_IFMT) == S_IFDIR, sc.st_uid == getuid() else { return false }
+        if (sc.st_mode & 0o077) != 0, chmod(cartella.path, 0o700) != 0 { return false }
+        let finale = cartella.appendingPathComponent("\(pid)").path
+        let accanto = cartella.appendingPathComponent(".\(pid).nuovo").path
+        unlink(accanto)
+        let fd = open(accanto, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return false }
+        let byte = Array(valore.utf8)
+        let scritti = byte.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+
+        let ok = scritti == byte.count && fchmod(fd, 0o600) == 0
+        close(fd)
+        guard ok, rename(accanto, finale) == 0 else {
+            unlink(accanto)
+            return false
+        }
+        return true
+    }
+
     var esiste: Bool {
         FileManager.default.fileExists(atPath: radice + "/tools/secondbrain/sb-app.py")
     }
 
     func chiedi(_ argomenti: [String], scadenza: TimeInterval = 60) async -> Risposta {
-        await withCheckedContinuation { cont in
+
+        let chiesta = ContinuousClock.now
+        return await withCheckedContinuation { cont in
             Motore.coda.async {
-                cont.resume(returning: esegui(argomenti, scadenza: scadenza))
+                cont.resume(returning: esegui(argomenti, scadenza: scadenza, chiesta: chiesta))
             }
         }
     }
@@ -41,17 +148,92 @@ struct Motore {
 
 
     func chiediSubito(_ argomenti: [String], scadenza: TimeInterval = 8) -> Risposta {
-        esegui(argomenti, scadenza: scadenza)
+        esegui(argomenti, scadenza: scadenza, chiesta: ContinuousClock.now)
     }
 
-    private func esegui(_ argomenti: [String], scadenza: TimeInterval) -> Risposta {
+
+
+
+
+
+    nonisolated(unsafe) static var finto: (@Sendable ([String]) -> Risposta?)?
+
+
+
+
+
+
+
+
+
+
+    static let verbiAmmessiNelBanco: Set<String> = []
+
+
+    private static let scenaInCorso = OSAllocatedUnfairLock(initialState: "before the scenes")
+    static func scenaDelBanco(_ nome: String) { scenaInCorso.withLock { $0 = nome } }
+
+
+    static let cartellaDelBanco: String? = {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: "--istantanea"), i + 1 < a.count else { return nil }
+        return a[i + 1]
+    }()
+
+
+
+
+
+    static func rifiutoNelBanco(_ argomenti: [String]) -> Risposta? {
+        guard Store.bancoConStatoFinto, !verbiAmmessiNelBanco.contains(argomenti.first ?? "") else { return nil }
+        let verbo = argomenti.prefix(2).joined(separator: " ")
+        if let cartella = cartellaDelBanco {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm:ss"
+            f.locale = Locale(identifier: "en_US_POSIX")
+            scenaInCorso.withLock { scena in
+                let riga = Data("\(f.string(from: Date()))\t\(verbo)\t\(scena)\n".utf8)
+                let url = URL(fileURLWithPath: cartella).appendingPathComponent("verbi-rifiutati.txt")
+                if let h = try? FileHandle(forWritingTo: url) {
+                    _ = try? h.seekToEnd()
+                    try? h.write(contentsOf: riga)
+                    try? h.close()
+                } else {
+                    try? riga.write(to: url)
+                }
+            }
+        }
+        return Risposta(dati: Data(), errori: "bench: \(verbo) doesn't go to the engine", codice: 75, scaduto: false,
+                        rifiutataNelBanco: true)
+    }
+
+    private func esegui(_ argomenti: [String], scadenza: TimeInterval, chiesta: ContinuousClock.Instant) -> Risposta {
+        if let rifiuto = Motore.rifiutoNelBanco(argomenti) { return rifiuto }
         Motore.fatte.withLock { $0.append(argomenti.prefix(2).joined(separator: " ")) }
+
+
+        let verbo = Lentezza.verbo(argomenti)
+        let partenza = ContinuousClock.now
+        let idFirma = Lentezza.firma.makeSignpostID()
+        let intervallo = Lentezza.firma.beginInterval("motore", id: idFirma, "\(verbo, privacy: .public)")
+        func misura(_ r: Risposta) -> Risposta {
+            Lentezza.firma.endInterval("motore", intervallo)
+            Lentezza.riga("motore \(verbo) attesa_coda_ms=\(Lentezza.ms(partenza - chiesta)) durata_ms=\(Lentezza.ms(da: partenza)) "
+                + "byte=\(r.dati.count) codice=\(r.codice) scaduto=\(r.scaduto ? "si" : "no")")
+            return r
+        }
+        if let finto = Motore.finto, let r = finto(argomenti) { return misura(r) }
+        return misura(lancia(argomenti, scadenza: scadenza))
+    }
+
+    private func lancia(_ argomenti: [String], scadenza: TimeInterval) -> Risposta {
         let p = Process()
         let venv = radice + "/.venv/bin/python"
 
         let script = FileManager.default.fileExists(atPath: radice + "/tools/secondbrain/sb-motore.py")
             ? "tools/secondbrain/sb-motore.py" : "tools/secondbrain/sb-app.py"
-        if FileManager.default.isExecutableFile(atPath: venv) {
+        let conVenv = FileManager.default.isExecutableFile(atPath: venv)
+        if conVenv {
             p.executableURL = URL(fileURLWithPath: venv)
             p.arguments = [script] + argomenti
         } else {
@@ -64,6 +246,22 @@ struct Motore {
 
         env["PATH"] = "\(casa)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
+
+
+
+        let lingua = L.corrente
+
+        env["SB_LINGUA"] = L.corrente
+
+
+        env["SB_APP_RUN_UNICO"] = "1"
+
+
+        env["SB_APP_FRASE_CODICE"] = "1"
+
+
+
+        if conVenv, let segno = Motore.segno { env["SB_APP_SEGNO"] = segno } else { env.removeValue(forKey: "SB_APP_SEGNO") }
         p.environment = env
         let out = Pipe()
         let err = Pipe()
@@ -73,7 +271,9 @@ struct Motore {
         do {
             try p.run()
         } catch {
-            return Risposta(dati: Data(), errori: "the engine does not start: \(error.localizedDescription)", codice: -1,
+
+            let perche = error.localizedDescription
+            return Risposta(dati: Data(), errori: L.l("il motore non parte: \(perche)", "the engine does not start: \(perche)"), codice: -1,
                             scaduto: false)
         }
         var dati = Data()
@@ -96,7 +296,7 @@ struct Motore {
         }
         p.waitUntilExit()
         return Risposta(dati: dati, errori: String(data: errori, encoding: .utf8) ?? "", codice: p.terminationStatus,
-                        scaduto: scaduto)
+                        scaduto: scaduto, lingua: lingua)
     }
 }
 
@@ -195,7 +395,7 @@ enum Pulizia {
         (#"(gh[pousr]_|github_pat_)[A-Za-z0-9_]+"#, "<gh-token>"),
         (#"sk-[A-Za-z0-9_\-]{10,}"#, "<sk-key>"),
         (#"(?i)(token|key|secret|password|cookie|authorization|api[_-]?key)(\s*[=:]\s*)(["']?)[^\s"',;}]{8,}"#, "$1$2$3<x>"),
-        (#"\b[A-Za-z0-9_\-]{40,}\b"#, "<long>"),
+        (#"\b[A-Za-z0-9_\-]{40,}\b"#, L.l("<lungo>", "<long>")),
     ].compactMap { modello, sost in
         (try? NSRegularExpression(pattern: modello)).map { ($0, sost) }
     }

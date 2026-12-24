@@ -14,9 +14,8 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "dashboard"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app.core.plaud_engine_adapter import _get_name_index, _load_raw_segments  # noqa: E402
 from pl_calendar import (  # noqa: E402
     attendee_persons,
     emit_calendar_evidence,
@@ -24,6 +23,8 @@ from pl_calendar import (  # noqa: E402
     load_email_index,
     load_events,
 )
+from pl_raw import get_name_index as _get_name_index  # noqa: E402
+from pl_raw import load_raw_segments as _load_raw_segments  # noqa: E402
 from pl_resolver import _independent_support_groups, resolve_speakers  # noqa: E402
 from pl_voice_match import build_clean_registry, emit_voice_evidence, match_speakers  # noqa: E402
 from pl_write import _http, get_auth  # noqa: E402
@@ -276,13 +277,35 @@ def render_html(reports: list[dict], n_ok: int, n_rev: int) -> str:
     return "\n".join(parts)
 
 
+
+
+def _out_predefinito(run=None) -> Path:
+    ""
+
+    via = globals().get("_out_da_sb_place")
+    if via is not None:
+        return via(run)
+    return _RAW.parent / "plaud-revisione.html"
+
+
 def main() -> int:
     import argparse
 
+
+
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    aiuto_out = F(
+        "file HTML del report (predefinito: plaud-revisione.html nella cartella di Plaud dei dati)",
+        "HTML file of the report (default: plaud-revisione.html in the Plaud folder of the data)",
+    )
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=10)
-    ap.add_argument("--out", default=str(Path.home() / "plaud-review.html"))
+    ap.add_argument("--out", default=None, help=aiuto_out)
     args = ap.parse_args()
+    if args.out is None:
+        args.out = str(_out_predefinito())
 
     files = sorted(
         (f for f in os.listdir(_RAW) if f.endswith(".json") and f[:4].isdigit()), reverse=True

@@ -1,0 +1,161 @@
+{
+ "status": 0,
+ "msg": "success",
+ "data": {
+  "node": {
+   "node_id": "n_00000000000000000000000000000000",
+   "name": "finto",
+   "type": 2
+  },
+  "meta": {
+   "file_id": "of_7a7a7a7a000000000000000000000001",
+   "file_type": "REC",
+   "status": 1,
+   "duration": 4830000,
+   "size_bytes": 0,
+   "timezone_iana": "Europe/Rome",
+   "start_time": 1,
+   "scene_source": 881,
+   "serial_number": "0",
+   "keywords": [],
+   "task_status": null,
+   "task_status_reason": null,
+   "file_info": null,
+   "created_at": 1,
+   "updated_at": 1,
+   "version_ms": 1,
+   "extra": {}
+  },
+  "objects": [
+   {
+    "object_id": "oc_at_1",
+    "object_type": "AUDIO_TRANSCODED",
+    "language": null,
+    "content_id": "oc_at_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/a.mp3?X-Amz-Expires=3600&firma=finta",
+    "mime_type": "audio/mpeg",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": null,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   },
+   {
+    "object_id": "oc_au_1",
+    "object_type": "AUDIO",
+    "language": null,
+    "content_id": "oc_au_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/audio/of_7a7a7a7a000000000000000000000001.ogg?X-Amz-Expires=3600&firma=finta",
+    "mime_type": "audio/ogg",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 20610560,
+    "task_id": null,
+    "task_type": null,
+    "task_status": null,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   },
+   {
+    "object_id": "oc_tr_1",
+    "object_type": "TRANSCRIPT",
+    "language": null,
+    "content_id": "oc_tr_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/file_transcript/trans_result.json.gz?firma=finta",
+    "mime_type": "text/vnd.plaud.transcript+json",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": 1,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   },
+   {
+    "object_id": "oc_sc_1",
+    "object_type": "POLISHED_TRANSCRIPT",
+    "language": null,
+    "content_id": "oc_sc_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/p.json.gz?firma=finta",
+    "mime_type": "text/vnd.plaud.polished_transcript+json",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": 1,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   },
+   {
+    "object_id": "oc_su_1",
+    "object_type": "SUMMARY",
+    "language": null,
+    "content_id": "oc_su_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/s.md.gz?firma=finta",
+    "mime_type": "text/vnd.plaud.summary+markdown",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": 1,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   }
+  ],
+  "task": {
+   "in_progress_tasks": [],
+   "finished_unread_tasks": []
+  },
+  "note_tasks": [],
+  "instruction_prefill": {
+   "mode": "default"
+  },
+  "relation_content_mapping": {}
+ }
+}

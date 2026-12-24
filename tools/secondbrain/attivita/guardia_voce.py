@@ -20,9 +20,35 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
+
+
+
+try:
+    sys.path.append(str(Path(__file__).resolve().parents[2]))
+    from titolare import T
+except Exception:  # noqa: BLE001
+    T = None
+
+
+
+try:
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
+    from sb_lingua import L
+except Exception:  # noqa: BLE001
+
+
+    def _solo_italiano(it: str, en: str) -> str:
+        return it
+
+    L = _solo_italiano
+
+
 ROOT = Path(__file__).resolve().parents[3]
 PYTHON = {".venv/bin/python", str(ROOT / ".venv" / "bin" / "python")}
 MOTORE = {"tools/secondbrain/sb-motore.py", str(ROOT / "tools" / "secondbrain" / "sb-motore.py")}
+
+
+_COMANDO_COSE = ".venv/bin/python tools/secondbrain/sb-motore.py cose"
 
 
 ARGOMENTI = {
@@ -173,11 +199,19 @@ def _leggi(comando: str) -> list[str]:
 
 
     if not isinstance(comando, str):
-        raise Fermo("The command cannot be read.")
+        raise Fermo(
+            L(
+                "Il comando non si legge.",
+                "The command can't be read.",
+            )
+        )
     for c in comando:
         if _vietato_ovunque(c):
             raise Fermo(
-                "One command at a time, on a single line, with no line breaks, tabs or control characters."
+                L(
+                    "Un comando alla volta, su una riga sola, senza a capo, tabulazioni o caratteri di controllo.",
+                    "One command at a time, on a single line, with no line breaks, tabs or control characters.",
+                )
             )
     parole: list[str] = []
     i, n = 0, len(comando)
@@ -192,12 +226,20 @@ def _leggi(comando: str) -> list[str]:
             if c == '"':
                 fine = comando.find('"', i + 1)
                 if fine < 0:
-                    raise Fermo("The command cannot be read, check the double quotes.")
+                    raise Fermo(
+                        L(
+                            "Il comando non si legge, controlla le virgolette.",
+                            "The command can't be read; check the double quotes.",
+                        )
+                    )
                 pezzo = comando[i + 1 : fine]
                 if any(x in SPECIALI_DOPPIE for x in pezzo):
                     raise Fermo(
-                        "Inside double quotes do not put $, backticks, backslashes or exclamation marks. "
-                        "Write them out in words, or put that piece inside single quotes."
+                        L(
+                            "Fra virgolette doppie non mettere $, apici rovesciati, barre rovesciate o punti esclamativi. "
+                            "Scrivili a parole, oppure metti quel pezzo fra apici singoli.",
+                            "Inside double quotes don't use $, backticks, backslashes or exclamation marks. Write them out in words, or put that part in single quotes.",
+                        )
                     )
                 parola.append(pezzo)
                 i = fine + 1
@@ -205,27 +247,41 @@ def _leggi(comando: str) -> list[str]:
             if c == "'":
                 fine = comando.find("'", i + 1)
                 if fine < 0:
-                    raise Fermo("The command cannot be read, check the single quotes.")
+                    raise Fermo(
+                        L(
+                            "Il comando non si legge, controlla gli apici.",
+                            "The command can't be read; check the single quotes.",
+                        )
+                    )
                 pezzo = comando[i + 1 : fine]
                 if not pezzo or (fine + 1 < n and comando[fine + 1] == "'"):
 
                     raise Fermo(
-                        "Two single quotes in a row are not read the same everywhere. Rewrite it."
+                        L(
+                            "Due apici singoli di fila non si leggono uguali dappertutto. Riscrivilo.",
+                            "Two single quotes in a row are not read the same everywhere. Rewrite it.",
+                        )
                     )
                 parola.append(pezzo)
                 i = fine + 1
                 continue
             if _vietato_fuori(c):
                 raise Fermo(
-                    "One command at a time, without ; & | redirect, $, backticks, # or other shell characters "
-                    "outside the quotes. Texts go inside quotes."
+                    L(
+                        "Un comando alla volta, senza ; & | redirect, $, apici rovesciati, # o altri segni della shell "
+                        "fuori dalle virgolette. I testi vanno fra virgolette.",
+                        "One command at a time, without ; & | redirects, $, backticks, # or other shell signs outside the quotes. Texts go in quotes.",
+                    )
                 )
             if c == "=":
 
                 prima = "".join(dentro_parola)
                 if uguali or len(parola) != len(dentro_parola) or not CHIAVE.fullmatch(prima):
                     raise Fermo(
-                        "An equals sign outside quotes is used only as key=value. Rewrite it."
+                        L(
+                            "Un uguale fuori dalle virgolette si usa solo come chiave=valore. Riscrivilo.",
+                            "An equals sign outside quotes is only used as key=value. Rewrite it.",
+                        )
                     )
                 uguali += 1
             parola.append(c)
@@ -274,7 +330,8 @@ def _task(eventi: list[dict]) -> dict:
     for e in eventi:
         try:
             _applica(task, e)
-        except Exception:  # noqa: BLE001 like the engine, a bad row is skipped
+
+        except Exception:  # noqa: BLE001
             continue
     return task
 
@@ -330,10 +387,11 @@ def _permessi(si: dict) -> tuple[dict[str, set], dict[str, set]]:
 
 
 def _da_proporre(n: int) -> str:
-    return (
-        f"This request would touch {n} tasks, more than {_soglia()}. Do not act. Write ESITO.json with status "
-        "«da_confermare», in «proposta» one row per task with what you would change and the verb you will use, and in «risposta» "
-        "the question for the user. It restarts on its own after their yes."
+    return L(
+        f"Questa richiesta toccherebbe {n} task, più di {_soglia()}. Non agire. Scrivi ESITO.json con stato "
+        "«da_confermare», in «proposta» una riga per task con cosa cambieresti e il verbo che userai, e in «risposta» "
+        f"la domanda per {T.it.nome}. Riparte da sola dopo il suo sì.",
+        f"This request would touch {n} tasks, more than {_soglia()}. Don't act. Write ESITO.json with “stato” set to “da_confermare”, one row per task in “proposta” with what you would change and the verb you will use, and the question for {T.en.nome} in “risposta”. It starts again by itself after their yes.",
     )
 
 
@@ -358,9 +416,12 @@ def _giudica_esito(dentro: dict) -> int | None:
         )
         if not giusta:
             return _no(
-                "Each proposal row states «verbo», the engine verb you will use on that task (for example "
-                "«data», «fatta», «elimina», «descrizione-aggiungi», or «nuova» with an empty id), and «id», the id of a "
-                "single task. After the user's yes only that verb goes through. Rewrite ESITO.json."
+                L(
+                    "Ogni riga della proposta dice «verbo», il verbo del motore che userai su quella task (per esempio "
+                    "«data», «fatta», «elimina», «descrizione-aggiungi», o «nuova» con l'id vuoto), e «id», l'id di una "
+                    f"task sola. Dopo il sì {T.it.di} passa solo quel verbo. Riscrivi ESITO.json.",
+                    f"Every row of the proposal says “verbo”, the engine verb you will use on that task (for example “data”, “fatta”, “elimina”, “descrizione-aggiungi”, or “nuova” with an empty id), and “id”, the id of a single task. After {T.en.di} yes only that verb goes through. Rewrite ESITO.json.",
+                )
             )
     return None
 
@@ -374,25 +435,48 @@ def _giudica_write(dentro: dict, cartella: Path) -> int:
         if uguale and risolto and not os.path.islink(giusto):
             esito = _giudica_esito(dentro)
             return 0 if esito is None else esito
-    return _no(f"You can only write {giusto}.")
+    return _no(
+        L(
+            f"Puoi scrivere solo {giusto}.",
+            f"You can only write {giusto}.",
+        )
+    )
 
 
 def giudica(evento: dict, cartella: Path, richiesta: str, attivita: Path) -> int:
     if not isinstance(evento, dict):
-        return _no("The guard did not understand the gesture.")
+        return _no(
+            L(
+                "Il guardiano non ha capito il gesto.",
+                "The guard did not understand the gesture.",
+            )
+        )
     attrezzo = evento.get("tool_name") or ""
     dentro = evento.get("tool_input")
     if not isinstance(dentro, dict):
-        return _no("The guard did not understand the gesture.")
+        return _no(
+            L(
+                "Il guardiano non ha capito il gesto.",
+                "The guard did not understand the gesture.",
+            )
+        )
     if attrezzo == "Write":
         return _giudica_write(dentro, cartella)
     if attrezzo != "Bash":
         return _no(
-            f"Here {attrezzo} is not used. You only have the task engine command and ESITO.json."
+            L(
+                f"Qui {attrezzo} non si usa. Hai solo il comando del motore delle task e ESITO.json.",
+                f"{attrezzo} is not used here. You only have the task engine command and ESITO.json.",
+            )
         )
     comando = dentro.get("command")
     if not isinstance(comando, str):
-        return _no("The command cannot be read.")
+        return _no(
+            L(
+                "Il comando non si legge.",
+                "The command can't be read.",
+            )
+        )
     try:
         pezzi = _leggi(comando)
     except Fermo as e:
@@ -403,7 +487,10 @@ def giudica(evento: dict, cartella: Path, richiesta: str, attivita: Path) -> int
     )
     if len(pezzi) < 3 or pezzi[0] not in PYTHON or pezzi[1] not in MOTORE or pezzi[2] != "cose":
         return _no(
-            "You can only use .venv/bin/python tools/secondbrain/sb-motore.py cose <verb> from the repo folder."
+            L(
+                f"Puoi usare solo {_COMANDO_COSE} <verbo> dalla cartella del repo.",
+                f"You can only use {_COMANDO_COSE} <verb> from the repo folder.",
+            )
         )
     resto = pezzi[3:]
     if not resto or resto == ["--rileggi"]:
@@ -411,21 +498,42 @@ def giudica(evento: dict, cartella: Path, richiesta: str, attivita: Path) -> int
     verbo, argomenti = resto[0], resto[1:]
     if isinstance(verbo, str) and verbo.startswith(IMPOSTAZIONI):
         return _no(
-            "Statuses, areas and settings are not changed by voice; the user changes them from the settings sheet. Say so in the "
-            "reply."
+            L(
+                f"Stati, aree e impostazioni non si cambiano a voce, {T.it.nome} li cambia dal foglio delle impostazioni. Dillo nella "
+                "risposta.",
+                f"States, areas and settings are not changed by voice; {T.en.nome} changes them from the settings sheet. Say so in the answer.",
+            )
         )
     if verbo not in SU_TASK and verbo != "nuova" and verbo not in LETTURE and verbo not in VISTE:
-        return _no(f"The verb «{verbo}» is not used here.")
+        return _no(
+            L(
+                f"Il verbo «{verbo}» qui non si usa.",
+                f"The verb “{verbo}” is not used here.",
+            )
+        )
     if "--testo-file" in argomenti or "--era-file" in argomenti:
 
-        return _no("Texts are written in the command, not from a file.")
+        return _no(
+            L(
+                "I testi si scrivono nel comando, non da un file.",
+                "Texts are written in the command, not taken from a file.",
+            )
+        )
     argomenti = _togli_in_fondo(verbo, argomenti)
     if argomenti is None:
-        return _no("An option at the end of the command is written only once, with its value.")
+        return _no(
+            L(
+                "Un'opzione in fondo al comando si scrive una volta sola, col suo valore.",
+                "An option at the end of the command is written only once, with its value.",
+            )
+        )
     if any(OPZIONI.match(a) for a in argomenti):
         return _no(
-            "The engine options are not used here. Write only the verb, the ids and the value. Rewrite a text that "
-            "starts with two dashes."
+            L(
+                "Le opzioni del motore qui non si usano. Scrivi solo il verbo, gli id e il valore. Un testo che comincia "
+                "con due trattini riscrivilo.",
+                "The engine options are not used here. Write only the verb, the ids and the value. Rewrite a text that starts with two dashes.",
+            )
         )
     if verbo in LETTURE or verbo in VISTE:
         esito = _giudica_altro(verbo, argomenti)
@@ -435,21 +543,39 @@ def giudica(evento: dict, cartella: Path, richiesta: str, attivita: Path) -> int
     ids: set[str] = set()
     if verbo == "nuova":
         if not argomenti:
-            return _no("A new task needs the title in quotes.")
+            return _no(
+                L(
+                    "Una task nuova vuole il titolo fra virgolette.",
+                    "A new task needs its title in quotes.",
+                )
+            )
         if any(a.partition("=")[0] not in CHIAVI_NUOVA or "=" not in a for a in argomenti[1:]):
             return _no(
-                "A new task is written with the title in quotes and then only key=value, with the keys stato, "
-                "area, priorita, scadenza, stima, pianificata. A title with spaces all in quotes."
+                L(
+                    "Una task nuova si scrive col titolo fra virgolette e poi solo chiave=valore, con le chiavi stato, "
+                    "area, priorita, scadenza, stima, pianificata. Un titolo con gli spazi tutto fra virgolette.",
+                    "A new task is written with the title in quotes and then only key=value, with the keys stato, area, priorita, scadenza, stima, pianificata. A title with spaces goes entirely in quotes.",
+                )
             )
     else:
         if len(argomenti) != ARGOMENTI[verbo]:
-            quanti = "the id" if ARGOMENTI[verbo] == 1 else "the id and a value"
+            quanti = (
+                L("l'id", "the id")
+                if ARGOMENTI[verbo] == 1
+                else L("l'id e un valore", "the id and a value")
+            )
             return _no(
-                f"With «{verbo}» you write {quanti}, nothing else. A text with spaces goes in quotes."
+                L(
+                    f"Con «{verbo}» si scrive {quanti}, niente altro. Un testo con gli spazi va fra virgolette.",
+                    f"With “{verbo}” you write {quanti}, nothing else. A text with spaces goes in quotes.",
+                )
             )
         if not ID.fullmatch(argomenti[0]):
             return _no(
-                "In place of the id go only task ids, separated by commas, with no spaces or other characters."
+                L(
+                    "Al posto dell'id vanno solo gli id delle task, separati da virgole, senza spazi né altri segni.",
+                    "Where the id goes, only task ids, separated by commas, with no spaces or other signs.",
+                )
             )
         ids = set(argomenti[0].split(","))
     eventi = _eventi(attivita)
@@ -464,13 +590,19 @@ def giudica(evento: dict, cartella: Path, richiesta: str, attivita: Path) -> int
         return _no(_da_proporre(dopo))
     if verbo == "elimina" and eliminate + len(ids) > elimina_max:
         return _no(
-            f"In a single request you cannot delete more than {elimina_max} tasks without the user's yes."
+            L(
+                f"In una richiesta sola non si eliminano più di {elimina_max} task senza il sì {T.it.di}.",
+                f"In a single request no more than {elimina_max} tasks are deleted without {T.en.di} yes.",
+            )
         )
     if verbo == "descrizione" and any(_piena(task, tid) for tid in ids):
         return _no(
-            "This description already exists and you would replace it. To add, use descrizione-aggiungi, which "
-            "appends. To really replace it, propose it in ESITO.json with status «da_confermare» and verb «descrizione», "
-            "so the user sees what is lost and decides."
+            L(
+                "Questa descrizione c'è già e la sostituiresti. Per aggiungere usa descrizione-aggiungi, che mette in "
+                "fondo. Per sostituirla davvero proponilo in ESITO.json con stato «da_confermare» e verbo «descrizione», "
+                f"così {T.it.nome} vede cosa si perde e decide.",
+                f"This description already exists and you would replace it. To add, use descrizione-aggiungi, which appends at the end. To really replace it, propose it in ESITO.json with “stato” set to “da_confermare” and “verbo” set to “descrizione”, so {T.en.nome} sees what would be lost and decides.",
+            )
         )
     return 0
 
@@ -500,25 +632,44 @@ def _giudica_altro(verbo: str, argomenti: list[str]) -> int:
     poco, tanto = LETTURE.get(verbo) or VISTE[verbo]
     if not poco <= len(argomenti) <= tanto:
         return _no(
-            f"With «{verbo}» the arguments are not right. A text with spaces goes in quotes."
+            L(
+                f"Con «{verbo}» gli argomenti non sono giusti. Un testo con gli spazi va fra virgolette.",
+                f"With “{verbo}” the arguments are not right. A text with spaces goes in quotes.",
+            )
         )
     if verbo in ("commenti", "storia", "buchi", "descrizione-leggi") and not (
         ID.fullmatch(argomenti[0]) and "," not in argomenti[0]
     ):
-        return _no("In place of the id goes the id of a single task, with no spaces or other characters.")
+        return _no(
+            L(
+                "Al posto dell'id va l'id di una task sola, senza spazi né altri segni.",
+                "Where the id goes, the id of a single task, with no spaces or other signs.",
+            )
+        )
     if verbo == "vista-nuova" and argomenti[0] not in MODI:
-        return _no("A new view is a tabella, foglio, bacheca or calendario.")
+        return _no(
+            L(
+                "Una vista nuova è una tabella, un foglio, una bacheca o un calendario.",
+                "A new view is a “tabella”, a “foglio”, a “bacheca” or a “calendario” (table, sheet, board, calendar).",
+            )
+        )
     if verbo == "vista-imposta":
         if argomenti[1] not in CAMPI_VISTA:
             return _no(
-                "By voice, only filters, groups, order, done and display of a view can be changed."
+                L(
+                    "Di una vista a voce si cambiano solo filtri, gruppi, ordine, fatte e visualizzazione.",
+                    "By voice, only a view's filters, groups, order, done tasks and display are changed.",
+                )
             )
         try:
 
             json.loads(argomenti[2])
         except (ValueError, RecursionError):
             return _no(
-                "A view's value is JSON, all in single quotes. For example '[\"scadenza\"]'."
+                L(
+                    "Il valore di una vista è un JSON, tutto fra apici singoli. Per esempio '[\"scadenza\"]'.",
+                    "The value of a view is JSON, all in single quotes. For example '[\"scadenza\"]'.",
+                )
             )
     return 0
 
@@ -560,7 +711,10 @@ def _giudica_vista(verbo: str, argomenti: list[str], cartella: Path) -> int:
         nuove = sum(r["gesto"][0] == "vista-nuova" for r in righe)
         if nuove >= _viste_nuove_max():
             return _no(
-                "In one request you make at most one new view. If the user needs more, tell them in the reply."
+                L(
+                    f"In una richiesta si fa al più una vista nuova. Se {T.it.a} ne servono altre, diglielo nella risposta.",
+                    f"In a request at most one new view is made. If {T.en.nome} needs more, say so in the answer.",
+                )
             )
         return 0
     vid = argomenti[0]
@@ -579,15 +733,21 @@ def _giudica_vista(verbo: str, argomenti: list[str], cartella: Path) -> int:
     sue.discard("")
     if vid not in sue:
         return _no(
-            "This view is not the one the user has open nor one you made in this request. To change it, "
-            "propose it in ESITO.json with status «da_confermare» and a row with verb «vista-imposta» and the view id, "
-            "so the user decides."
+            L(
+                f"Questa vista non è quella che {T.it.nome} ha aperta né una che hai fatto tu in questa richiesta. Per cambiarla "
+                "proponilo in ESITO.json con stato «da_confermare» e una riga con verbo «vista-imposta» e l'id della vista, "
+                f"così {T.it.nome} decide.",
+                f"This view is neither the one {T.en.nome} has open nor one you made in this request. To change it, propose it in ESITO.json with “stato” set to “da_confermare” and a row with “verbo” set to “vista-imposta” and the id of the view, so {T.en.nome} decides.",
+            )
         )
     cambi = sum(r["gesto"][0] == "vista-imposta" and r.get("id") not in confermate for r in righe)
     if cambi >= _viste_cambi_max():
         return _no(
-            f"In one request you make at most {_viste_cambi_max()} changes to views without the user's yes. Propose the rest "
-            "in ESITO.json with status «da_confermare»."
+            L(
+                f"In una richiesta si fanno al più {_viste_cambi_max()} cambi alle viste senza il sì {T.it.di}. Proponi il resto "
+                "in ESITO.json con stato «da_confermare».",
+                f"In a request at most {_viste_cambi_max()} changes are made to the views without {T.en.di} yes. Propose the rest in ESITO.json with “stato” set to “da_confermare”.",
+            )
         )
     return 0
 
@@ -597,20 +757,31 @@ def _col_si(si: dict, verbo: str, ids: set, create: int, task: dict) -> int:
     nuove = si.get("nuove")
     if verbo == "nuova":
         if not isinstance(nuove, int) or create >= nuove:
-            return _no("The user confirmed a specific proposal and this new task was not in it.")
+            return _no(
+                L(
+                    f"{T.it.Nome} ha confermato una proposta precisa e questa task nuova non c'era.",
+                    f"{T.en.Nome} confirmed a precise proposal and this new task was not in it.",
+                )
+            )
         return 0
     campi, verbi = _permessi(si)
     fuori = [tid for tid in ids if CAMPO[verbo] not in campi.get(tid, set())]
     if fuori:
         return _no(
-            "The user confirmed a specific proposal and for these tasks it did not say this gesture. Do only what "
-            "it said, write the rest in ESITO.json as a question."
+            L(
+                f"{T.it.Nome} ha confermato una proposta precisa e per queste task non diceva questo gesto. Fai solo quello che "
+                "diceva, il resto scrivilo in ESITO.json come domanda.",
+                f"{T.en.Nome} confirmed a precise proposal and for these tasks it did not include this gesture. Do only what it said, and write the rest in ESITO.json as a question.",
+            )
         )
     if verbo == "descrizione" and any(
         _piena(task, tid) and "descrizione" not in verbi.get(tid, set()) for tid in ids
     ):
         return _no(
-            "The user confirmed adding, not replacing. Use descrizione-aggiungi, which removes nothing."
+            L(
+                f"{T.it.Nome} ha confermato di aggiungere, non di sostituire. Usa descrizione-aggiungi, che non toglie niente.",
+                f"{T.en.Nome} confirmed adding, not replacing. Use descrizione-aggiungi, which removes nothing.",
+            )
         )
     return 0
 
@@ -630,7 +801,8 @@ def _registra(cartella: Path, evento, esito: int, perche: str) -> None:
         }
         with open(cartella / "guardia.log", "a", encoding="utf-8", errors="replace") as fh:
             fh.write(json.dumps(riga, ensure_ascii=False, default=str) + "\n")
-    except Exception:  # noqa: BLE001 the log decides nothing
+
+    except Exception:  # noqa: BLE001
         pass
 
 
@@ -665,7 +837,12 @@ def _decidi(argv: list[str]) -> int:
     sys.stderr = _Raccogli()
     try:
         if evento is None:
-            esito = _no("The guard did not understand the gesture.")
+            esito = _no(
+                L(
+                    "Il guardiano non ha capito il gesto.",
+                    "The guard did not understand the gesture.",
+                )
+            )
         else:
             esito = giudica(evento, cartella, a["richiesta"], Path(a["attivita"]))
     finally:
@@ -683,10 +860,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         return _decidi(sys.argv[1:] if argv is None else argv)
-    except BaseException:  # noqa: BLE001 whatever goes wrong, the gesture does not start
+
+    except BaseException:  # noqa: BLE001
         try:
             print(
-                "The guard could not decide and the gesture does not start. Write in ESITO.json what you wanted to do.",
+                L(
+                    "Il guardiano non è riuscito a decidere e il gesto non parte. Scrivi in ESITO.json cosa volevi fare.",
+                    "The guard could not decide and the gesture does not go ahead. Write in ESITO.json what you wanted to do.",
+                ),
                 file=sys.stderr,
             )
         except BaseException:  # noqa: BLE001

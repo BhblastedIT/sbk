@@ -25,9 +25,27 @@ from xs_l3_common import (
     setup_logging,
 )
 
-from sbk_config import OWN_EMAILS, VECTOR_DB_DIR, user_cfg
+from sbk_config import OWN_EMAILS, OWNER_NAME, VECTOR_DB_DIR, user_cfg
+
+import dati_propri  # noqa: E402
 
 log = logging.getLogger("sbk-l3-draft")
+
+
+def _text(value: object) -> str:
+    """A text value, stripped; anything that is not text gives ""."""
+    return value.strip() if isinstance(value, str) else ""
+
+
+# Who the draft writes as. Your own data first (NOME_DI_BATTESIMO and DA_TITOLARE of xs-l3-draft, written by the
+# first run: your first name, and "by <first name>"), then the first word of "owner" in sbk.config.json. Empty keeps
+# the generic "the user".
+NOME_DI_BATTESIMO: str = _text(
+    dati_propri.carica("xs-l3-draft", "NOME_DI_BATTESIMO", "", facoltativa=True)
+) or (OWNER_NAME.split()[0] if OWNER_NAME else "")
+DA_TITOLARE: str = _text(dati_propri.carica("xs-l3-draft", "DA_TITOLARE", "", facoltativa=True)) or (
+    f"by {NOME_DI_BATTESIMO}" if NOME_DI_BATTESIMO else "by the user"
+)
 
 
 # Segments a recipient can fall in, and the level-4 header that holds the rules for
@@ -75,23 +93,10 @@ INVESTOR_KEYWORDS = {
     "capital",
 }
 
-INVESTOR_DOMAINS = {
-    "a16z.com",
-    "sequoia.com",
-    "accel.com",
-    "indexventures.com",
-    "balderton.com",
-    "atomico.com",
-    "northzone.com",
-    "creandum.com",
-    "generalcatalyst.com",
-    "lightspeed.com",
-    "insight-partners.com",
-    "tigerglobal.com",
-    "partner-ventures.example",
-    "northstar-vc.example",
-    "beacon-capital.example",
-}
+INVESTOR_DOMAINS = set(dati_propri.carica("xs-l3-draft", "INVESTOR_DOMAINS", []))
+
+
+_GRUPPO_INTERNO = dati_propri.carica("xs-l3-draft", "GRUPPO_INTERNO", "", facoltativa=True)
 
 
 def classify_segment(
@@ -261,6 +266,7 @@ def build_draft_prompt(
     playbook = identity.get("communication_playbook", "")
     playbook_section = _extract_playbook_section(playbook, segment)
 
+
     system_prompt = f"""You are drafting a message on behalf of the user. Produce a draft that matches their voice.
 
 ## Writing style
@@ -294,7 +300,10 @@ def build_draft_prompt(
         if recipient_ctx.get("score"):
             user_parts.append(f"- Relationship score: {recipient_ctx['score']}")
         if recipient_ctx.get("is_internal"):
-            user_parts.append("- Internal (your organisation)")
+            user_parts.append(
+                "- Internal"
+                + (f" ({_GRUPPO_INTERNO} group)" if _GRUPPO_INTERNO else " (your organisation)")
+            )
         if recipient_ctx.get("email_total_msgs"):
             user_parts.append(f"- Emails exchanged: {recipient_ctx['email_total_msgs']}")
         if recipient_ctx.get("last_contact"):
@@ -325,7 +334,7 @@ def build_draft_prompt(
 
 
     if similar_emails:
-        user_parts.append("\n## Examples of similar emails sent by the user (style reference)")
+        user_parts.append(f"\n## Examples of similar emails sent {DA_TITOLARE} (style reference)")
         for i, ex in enumerate(similar_emails, 1):
             user_parts.append(f"\n### Example {i}")
             if ex.get("subject"):
@@ -337,9 +346,10 @@ def build_draft_prompt(
                 text = text[:500] + "..."
             user_parts.append(f"```\n{text}\n```")
 
+    writer = f"as {NOME_DI_BATTESIMO} would write it" if NOME_DI_BATTESIMO else "following the user's style"
     user_parts.append(
         "\n## Instruction\n"
-        "Write the draft of the message following the user's style. "
+        f"Write the draft of the message {writer}. "
         "Use the tone and language mix of the loaded style guide. "
         "Adapt to the indicated segment and channel. "
         "Produce ONLY the message text, no meta-comments."

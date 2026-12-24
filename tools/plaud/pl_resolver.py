@@ -42,15 +42,20 @@ except ImportError:  # pragma: no cover
 
 
 try:
-    from tools.plaud.pl_context_emit import OWNER_CLAIM_NAME
     from tools.plaud.pl_context_emit import emit_all as context_emit_all
     from tools.plaud.pl_context_emit import group_by_speaker as context_group_by_speaker
 except ImportError:  # pragma: no cover
-    from pl_context_emit import OWNER_CLAIM_NAME  # type: ignore[no-redef]
     from pl_context_emit import emit_all as context_emit_all  # type: ignore[no-redef]
     from pl_context_emit import (
         group_by_speaker as context_group_by_speaker,  # type: ignore[no-redef]
     )
+
+
+import dati_propri  # noqa: E402
+
+
+
+_ETICHETTA_TITOLARE = (dati_propri.carica("sb_plaud", "OWNER", "") or "owner").split()[0]
 
 
 
@@ -575,7 +580,7 @@ def _extract_mentioned_names(
                 if n and len(n) >= 2:
                     names.add(n)
 
-            if ev.claim.startswith("e' ") and ev.claim != f"e' {OWNER_CLAIM_NAME}":
+            if ev.claim.startswith("e' ") and ev.claim != f"e' {_ETICHETTA_TITOLARE}":
                 names.add(ev.claim[3:].lower())
 
     for evs in plaud_evidence.values():
@@ -810,7 +815,9 @@ def _main() -> int:
             raw_dir = PLAUD_DIR
         except Exception:
             raw_dir = (
-                Path(os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data").expanduser()
+                Path(
+                    os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data"
+                ).expanduser()
                 / "plaud"
                 / "raw"
             )

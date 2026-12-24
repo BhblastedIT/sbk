@@ -3,6 +3,7 @@
 model (Anthropic by default). --dry-run estimates the cost; text about your people is sent to the model.
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -24,6 +25,7 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import dati_propri  # noqa: E402
 import pandas as pd
 from xs_l3_common import PRICING, PROVIDER_PRICING, call_claude, setup_logging
 
@@ -31,7 +33,6 @@ from sbk_config import (
     DECAY_DIR,
     ENRICHED_DIR,
     GRAPH_DIR,
-    OWNER_LABEL,
     PERSON_CONTEXT_DIR,
     RELATIONSHIP_FACTS_FILE,
 )
@@ -63,7 +64,14 @@ Do NOT invent information. Do NOT hallucinate details.
 
 Output ONLY valid JSON, no markdown, no commentary."""
 
-USER_PROMPT_TEMPLATE = """\
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "xs-context-enricher", "NOME_DI_BATTESIMO", "the owner", facoltativa=True
+)
+
+USER_PROMPT_TEMPLATE = (
+    """\
 Person: {canonical_name} (ID: {person_id})
 
 === SEED DATA (from knowledge graph) ===
@@ -102,13 +110,18 @@ Categorize the facts above into this JSON structure:
 }}
 
 Rules:
-- "from_person" = promise made BY this person TO {owner}
-- "to_person" = promise made BY {owner} TO this person
+- "from_person" = promise made BY this person TO """
+    + _NOME_DI_BATTESIMO
+    + """
+- "to_person" = promise made BY """
+    + _NOME_DI_BATTESIMO
+    + """ TO this person
 - "mutual" = shared commitment
 - Include max 10 key_moments (most significant)
 - Include max 10 promises (most recent or important)
 - For changes, only include actual transitions, not current state
 - Output ONLY the JSON object, nothing else"""
+)
 
 
 
@@ -399,7 +412,6 @@ def process_person(
         seed_data=seed_data,
         fact_count=fact_count,
         facts_text=facts_text,
-        owner=OWNER_LABEL,
     )
 
     try:
@@ -547,7 +559,7 @@ def main():
         "--person",
         type=str,
         default=None,
-        help="Process a single person by person_id (e.g. p_abc123)",
+        help="Process a single person by person_id (e.g. p_esempio_1)",
     )
     parser.add_argument(
         "--min-facts",
@@ -563,9 +575,10 @@ def main():
     )
     parser.add_argument(
         "--provider",
-        choices=["anthropic", "gemini", "deepseek", "openai"],
+
+        choices=["anthropic"],
         default="anthropic",
-        help="LLM provider (default: anthropic)",
+        help="LLM provider (only anthropic since 3/12/2026)",
     )
     parser.add_argument(
         "--model",

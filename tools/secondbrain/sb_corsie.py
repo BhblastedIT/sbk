@@ -51,6 +51,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager, suppress
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -61,7 +62,18 @@ for _p in (TOOLS, TOOLS / "cross-source"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import copia_ferma  # noqa: E402
+import sorgenti  # noqa: E402
+import un_run_alla_volta as U  # noqa: E402
+
 from sbk_config import DATA_ROOT  # noqa: E402
+
+
+
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from sb_lingua import F  # noqa: E402
 
 
 def _accanto(nome: str):
@@ -87,11 +99,6 @@ LOCK_RILETTURA = LOCK_DIR / "l0-rilettura.lock"
 
 
 
-CORSIE_IN_PIU: dict[str, tuple[str, ...]] = {
-    "drive": ("gdrive",),
-    "slack": ("slack-index", "slack-canali", "slack-dm"),
-    "clickup": ("clickup",),
-}
 
 PAUSE_S = {"lock": 120.0, "altro": 60.0}
 
@@ -177,25 +184,23 @@ def _script_vivo(script: str) -> bool:
 
 
 
-    if not script:
-        return False
+    return bool(script) and U.script_vivo(script)
+
+
+def fonti_in_scarico(L0R) -> set[str]:
+    ""
+
+
     try:
-        out = subprocess.run(
-            ["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=10
-        ).stdout
-    except (subprocess.SubprocessError, OSError):
-        return False
-    for riga in out.splitlines():
-        parti = riga.split(None, 1)
-        if len(parti) < 2 or not parti[0].isdigit():
-            continue
-        argv = parti[1].split()
-        if not argv or not Path(argv[0]).name.lower().startswith(("python", "zsh", "bash", "sh")):
-            continue
-        primo = next((t for t in argv[1:] if not t.startswith("-")), "")
-        if Path(primo).name == script:
-            return True
-    return False
+        vivi = U.processi_vivi(piano=L0R.PIANO)
+
+    except Exception:  # noqa: BLE001
+        return set()
+    return {
+        p.fonte
+        for p in vivi
+        if p.fonte and p.genere in ("scarico", "laterale") and p.letto_dalla_catena
+    }
 
 
 
@@ -308,7 +313,12 @@ def _chiudi_gruppo(proc: subprocess.Popen, scala) -> None:
 
 
 def _lancia(
-    cmd: list[str], f, timeout_s: int, stop: threading.Event, cwd: Path
+    cmd: list[str],
+    f,
+    timeout_s: int,
+    stop: threading.Event,
+    cwd: Path,
+    ambiente: dict[str, str] | None = None,
 ) -> tuple[int | None, float]:
     ""
 
@@ -316,7 +326,16 @@ def _lancia(
 
 
     proc = subprocess.Popen(
-        cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, start_new_session=True
+        cmd,
+        cwd=cwd,
+        stdout=f,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+        env={
+            **os.environ,
+            "SBK_PASSO_LOG": str(getattr(f, "name", "")),
+            **(ambiente or {}),
+        },
     )
     fine = time.monotonic() + timeout_s
     prossimo = 0.0
@@ -400,61 +419,109 @@ def esegui_in_corsia(
             detto = True
         if stop.wait(ATTESA_FONTE_S):
             raise Fermato
-    try:
-        for tentativo in (1, 2, 3):
-            if stop.is_set():
-                raise Fermato
 
-            if tentativo > 1 and RIPRESA.aspetta_se_in_pausa(
-                cartella, nome, _esito_sicuro, stop=stop
-            ):
-                raise Fermato
-            t0 = time.time()
-            inizio = log.stat().st_size if log.exists() else 0
-            with log.open("a", encoding="utf-8") as f:
-                f.write(
-                    f"── attempt {tentativo} · {datetime.now():%d/%m %H:%M:%S} · {' '.join(cmd)}\n"
-                )
-                f.flush()
-                try:
-                    rc, picco = _lancia(cmd, f, passo.timeout_s, stop, cwd)
-                except BaseException:
-                    _esito_sicuro(
-                        esiti,
-                        nome,
-                        f"attempt.{tentativo}",
-                        L0R.DIARIO_INTERROTTO,
-                        f"{int(time.time() - t0)}s",
-                    )
-                    raise
-            durata = f"{int(time.time() - t0)}s"
-            if rc is None:
-                _esito_sicuro(esiti, nome, f"attempt.{tentativo}", L0R.DIARIO_INTERROTTO, durata)
-                _riga_corsia(
-                    cartella,
-                    corsia,
+
+    ambiente_di = getattr(L0R, "ambiente_del_passo", None)
+    ambiente = ambiente_di(cartella, nome) if callable(ambiente_di) else None
+    inizio_passo = time.time()
+
+    prima = getattr(L0R, "prima_del_passo", None)
+    if callable(prima):
+        prima(cartella, nome)
+    try:
+        return _tentativi_in_corsia(
+            L0R, passo, cartella, corsia, stop, cmd, log, esiti, rc_ok, pause, ambiente, cwd
+        )
+    finally:
+        os.close(fd)
+        dopo = getattr(L0R, "dopo_il_passo", None)
+        if callable(dopo):
+            dopo(esiti, nome, cartella, inizio_passo)
+
+
+def _tentativi_in_corsia(
+    L0R,
+    passo,
+    cartella: Path,
+    corsia: str,
+    stop: threading.Event,
+    cmd: list[str],
+    log: Path,
+    esiti: Path,
+    rc_ok: tuple[int, ...],
+    pause: dict[str, float],
+    ambiente: dict[str, str] | None,
+    cwd: Path,
+) -> bool:
+    ""
+    nome = passo.nome
+    saltato_nel_log = getattr(L0R, "saltato_nel_log", None)
+    for tentativo in (1, 2, 3):
+        if stop.is_set():
+            raise Fermato
+
+        if tentativo > 1 and RIPRESA.aspetta_se_in_pausa(cartella, nome, _esito_sicuro, stop=stop):
+            raise Fermato
+        t0 = time.time()
+        inizio = log.stat().st_size if log.exists() else 0
+        with log.open("a", encoding="utf-8") as f:
+            f.write(
+                f"── attempt {tentativo} · {datetime.now():%d/%m %H:%M:%S} · {' '.join(cmd)}\n"
+            )
+            f.flush()
+            try:
+                rc, picco = _lancia(cmd, f, passo.timeout_s, stop, cwd, ambiente)
+            except BaseException:
+                _esito_sicuro(
+                    esiti,
                     nome,
                     f"attempt.{tentativo}",
                     L0R.DIARIO_INTERROTTO,
-                    durata,
-                    f"{picco:.0f}",
+                    f"{int(time.time() - t0)}s",
                 )
-                raise Fermato
-            nota = ""
-            if rc == 2 and 2 in rc_ok and not L0R._ingest_chiuso(log, inizio):
-                nota = "rc 2 but the outcome is not only warnings (stages vanished or seriously skipped)"
-            _esito_sicuro(esiti, nome, f"attempt.{tentativo}", f"rc={rc}", durata, nota)
+                raise
+        durata = f"{int(time.time() - t0)}s"
+        if rc is None:
+            _esito_sicuro(esiti, nome, f"attempt.{tentativo}", L0R.DIARIO_INTERROTTO, durata)
             _riga_corsia(
-                cartella, corsia, nome, f"attempt.{tentativo}", f"rc={rc}", durata, f"{picco:.0f}"
+                cartella,
+                corsia,
+                nome,
+                f"attempt.{tentativo}",
+                L0R.DIARIO_INTERROTTO,
+                durata,
+                f"{picco:.0f}",
             )
-            if rc in rc_ok and not nota:
-                return True
-            if tentativo < 3 and stop.wait(pause["lock"] if rc == 75 else pause["altro"]):
-                raise Fermato
-        _esito_sicuro(esiti, nome, "NOT CLOSED AFTER 3 ATTEMPTS")
-        return False
-    finally:
-        os.close(fd)
+            raise Fermato
+        nota = ""
+        if rc == 2 and 2 in rc_ok and not L0R._ingest_chiuso(log, inizio):
+            nota = "rc 2 but the outcome is not only warnings (stages vanished or seriously skipped)"
+        _esito_sicuro(esiti, nome, f"attempt.{tentativo}", f"rc={rc}", durata, nota)
+        _riga_corsia(
+            cartella, corsia, nome, f"attempt.{tentativo}", f"rc={rc}", durata, f"{picco:.0f}"
+        )
+        if rc in rc_ok and not nota:
+            return True
+        if rc == 75 and callable(saltato_nel_log) and (perche := saltato_nel_log(log, inizio)):
+
+
+            _esito_sicuro(esiti, nome, L0R.RIGA_DIARIO_SALTATO, perche)
+            return True
+        if tentativo < 3 and stop.wait(pause["lock"] if rc == 75 else pause["altro"]):
+            raise Fermato
+    _esito_sicuro(esiti, nome, "NOT CLOSED AFTER 3 ATTEMPTS")
+    return False
+
+
+def campi_fine_saltati(L0R, esiti: Path) -> list[str]:
+    ""
+
+    leggi = getattr(L0R, "campi_fine_saltati", None)
+    try:
+        return list(leggi(esiti)) if callable(leggi) else []
+
+    except Exception:  # noqa: BLE001
+        return []
 
 
 
@@ -462,12 +529,246 @@ def esegui_in_corsia(
 
 def corsie_del_piano(piano: list) -> tuple[list, dict[str, list]]:
     ""
-    assegnati = {n: c for c, passi in CORSIE_IN_PIU.items() for n in passi}
-    extra: dict[str, list] = {c: [] for c in CORSIE_IN_PIU}
+
+
+
+
+    extra: dict[str, list] = {}
     base = []
     for p in piano:
-        (extra[assegnati[p.nome]] if p.nome in assegnati else base).append(p)
-    return base, {c: ps for c, ps in extra.items() if ps}
+        c = getattr(p, "corsia", "base") or "base"
+        (base if c == "base" else extra.setdefault(c, [])).append(p)
+    return base, extra
+
+
+
+
+TENUTE = 30
+
+
+def durate_della_stima() -> dict[str, list[float]]:
+    ""
+
+
+
+    try:
+        import stima_run
+
+
+        return {
+            k: v
+            for k, v in stima_run.durate_in_liste(stima_run.misure_dello_scarico()).items()
+            if k.startswith("l0:") and v
+        }
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _stima_passo(durate: dict[str, list[float]], nome: str) -> float | None:
+    ""
+    import statistics
+
+    mis = [float(x) for x in (durate or {}).get(f"l0:{nome}") or [] if x is not None]
+    return round(statistics.median(mis[-TENUTE:]), 1) if mis else None
+
+
+def stima_corsia(passi: list, durate: dict[str, list[float]]) -> float | None:
+    ""
+    stime = [_stima_passo(durate, p.nome) for p in passi]
+    noti = [s for s in stime if s is not None]
+    return sum(noti) if noti else None
+
+
+def ordina_per_durata(extra: dict[str, list], durate: dict[str, list[float]] | None) -> list[str]:
+    ""
+
+    nomi = list(extra)
+    if not durate:
+        return nomi
+    stime = {c: stima_corsia(extra[c], durate) for c in nomi}
+    return sorted(nomi, key=lambda c: (-(stime[c] or 0.0), nomi.index(c)))
+
+
+def controlla_corsie(piano: list, durate: dict[str, list[float]] | None = None) -> list[str]:
+    ""
+
+
+
+
+
+
+    L0R = sys.modules.get("xs_l0_refresh")
+    conosciute = tuple(getattr(L0R, "CORSIE", ("base", "drive", "slack", "clickup")))
+    problemi: list[str] = []
+    corsie_di: dict[str, set[str]] = {}
+    for p in piano:
+        c = getattr(p, "corsia", "base") or "base"
+        corsie_di.setdefault(p.sorgente, set()).add(c)
+        if c not in conosciute:
+            problemi.append(
+                F(
+                    f"{p.nome}: corsia sconosciuta {c!r} (l'app conosce {', '.join(conosciute)})",
+                    f"{p.nome}: unknown lane {c!r} (the app knows {', '.join(conosciute)})",
+                )
+            )
+    for sid, cs in corsie_di.items():
+        if len(cs) > 1:
+            problemi.append(
+                F(
+                    f"{sid}: la stessa fonte in piu' corsie ({', '.join(sorted(cs))})",
+                    f"{sid}: the same source in more than one lane ({', '.join(sorted(cs))})",
+                )
+            )
+    if durate:
+        base, extra = corsie_del_piano(piano)
+        gruppi = {"base": base, **extra}
+        stime = {c: stima_corsia(ps, durate) for c, ps in gruppi.items()}
+        note = {c: s for c, s in stime.items() if s is not None}
+        passi_noti = [s for p in piano if (s := _stima_passo(durate, p.nome)) is not None]
+        if note and passi_noti:
+            somma = sum(note.values())
+            limite = max(max(passi_noti), somma / len(gruppi))
+            lunga = max(note, key=note.__getitem__)
+            if note[lunga] > 1.25 * limite:
+                somme = ", ".join(f"{c} {int(s)} s" for c, s in note.items())
+                problemi.append(
+                    F(
+                        f"si puo' ribilanciare: la corsia {lunga} fa {int(note[lunga])} s contro un limite di "
+                        f"{int(limite)} s ({somme}; calcolo sulle mediane, non misura)",
+                        f"it can be rebalanced: lane {lunga} takes {int(note[lunga])} s against a limit of "
+                        f"{int(limite)} s ({somme}; computed from the medians, not measured)",
+                    )
+                )
+    return problemi
+
+
+
+
+
+def _parole():
+    return _accanto("sb_parole")
+
+
+def _sorgente_che_da_il_nome(passi: list) -> str:
+    ""
+
+
+
+
+    conti: dict[str, int] = {}
+    for p in passi:
+        conti[p.sorgente] = conti.get(p.sorgente, 0) + 1
+    return max(conti, key=lambda s: (conti[s], -list(conti).index(s))) if conti else ""
+
+
+def _nomi_fonti(passi: list) -> list[str]:
+    P = _parole()
+    return list(dict.fromkeys(P.nome_fonte(p.sorgente) for p in passi))
+
+
+def nome_vista(passi: list) -> str:
+    ""
+    P = _parole()
+    if not passi:
+        return ""
+    primo = P.nome_fonte(_sorgente_che_da_il_nome(passi))
+    altre = len(_nomi_fonti(passi)) - 1
+    if altre <= 0:
+        return primo
+    return P.K1_CORSIE["nome_e_altre"].format(fonte=primo, n=altre)
+
+
+def _in_fila(nomi: list[str]) -> str:
+    P = _parole()
+    if len(nomi) < 2:
+        return "".join(nomi)
+    return P.K1_CORSIE["in_fila"].format(prima=", ".join(nomi[:-1]), ultima=nomi[-1])
+
+
+def aiuto_vista(passi: list) -> str:
+    ""
+    P = _parole()
+    nomi = _nomi_fonti(passi)
+    if not nomi:
+        return ""
+    return P.K1_CORSIE["aiuto"].format(fonti=_in_fila(nomi))
+
+
+def corsia_vista(sid: str, piano: list) -> dict | None:
+    ""
+
+
+
+
+    P = _parole()
+    passi = [p for p in piano if p.sorgente == sid]
+    if not passi:
+        return None
+    c = getattr(passi[0], "corsia", "base") or "base"
+    W = P.K1_CORSIE
+    if c == "base":
+        return {"distintivo": "", "aiuto": "", "valore": W["in_fila_valore"]}
+    _base, extra = corsie_del_piano(piano)
+    altre = [n for n in _nomi_fonti(extra.get(c, [])) if n != P.nome_fonte(sid)]
+    if not altre:
+        return {"distintivo": W["sua"], "aiuto": W["sua_aiuto"], "valore": W["sua_valore"]}
+    fonti = _in_fila(altre)
+    return {
+        "distintivo": W["divisa"],
+        "aiuto": W["divisa_aiuto"].format(fonti=fonti),
+        "valore": W["divisa_valore"].format(fonti=fonti),
+    }
+
+
+def arricchisci_avanzamento(
+    av: dict, piano: list, durate: dict[str, list[float]] | None, adesso: float | None = None
+) -> dict:
+    ""
+
+
+
+
+
+
+    if not isinstance(av, dict) or not av.get("corsie"):
+        return av
+    adesso = time.time() if adesso is None else adesso
+    per_nome = {p.nome: p for p in piano}
+    stato = {p.get("id"): p.get("stato") for p in av.get("passi") or [] if isinstance(p, dict)}
+    da_s = {c.get("id"): c.get("da_s") for c in av.get("correnti") or [] if isinstance(c, dict)}
+    finite_al = {}
+    for c in av["corsie"]:
+        passi = [per_nome[i] for i in c.get("passi") or [] if i in per_nome]
+        c["nome_vista"] = nome_vista(passi) or c.get("nome", "")
+        c["aiuto_vista"] = aiuto_vista(passi)
+        resta = 0.0
+        ignoto = False
+        aperta = False
+        for i in c.get("passi") or []:
+            if stato.get(i) in ("fatto", "fallito", "saltato", "interrotto"):
+                continue
+            aperta = True
+            attesa = _stima_passo(durate or {}, i)
+            if attesa is None:
+                ignoto = True
+                break
+            resta += max(0.0, attesa - float(da_s.get(i) or 0)) if i in da_s else attesa
+        if not aperta or ignoto or av.get("fine") is not None:
+            c["fine_stimata"] = None
+        else:
+            c["fine_stimata"] = datetime.fromtimestamp(adesso + resta).strftime("%Y-%m-%dT%H:%M:%S")
+            finite_al[id(c)] = adesso + resta
+        c["decide"] = False
+    if finite_al:
+        ultima = max(finite_al, key=finite_al.__getitem__)
+        for c in av["corsie"]:
+            c["decide"] = id(c) == ultima
+    non_partite = av.get("corsie_non_partite") or []
+    av["corsie_non_partite_nomi"] = [
+        nome_vista([p for p in piano if (getattr(p, "corsia", "base") or "base") == c]) or c
+        for c in non_partite
+    ]
+    return av
 
 
 def scarica(
@@ -480,6 +781,7 @@ def scarica(
     cwd: Path | None = None,
     ammetti: Callable[[str, float], object | None] = ammetti_lease_o_pressione,
     pause: dict[str, float] | None = None,
+    durate: dict[str, list[float]] | None = None,
 ) -> list[str]:
     ""
 
@@ -495,10 +797,15 @@ def scarica(
     ordine = {p.nome: i for i, p in enumerate(piano)}
     base, extra = corsie_del_piano(piano)
     picchi = _misure_picchi(sorted(cartella.parent.iterdir()) if cartella.parent.exists() else [])
+    if durate is None:
+
+        durate = durate_della_stima()
 
     leases: list = []
     corsie: list[tuple[str, list]] = []
-    for nome, passi in extra.items():
+
+    for nome in ordina_per_durata(extra, durate):
+        passi = extra[nome]
         lz = ammetti(nome, bisogno([p.nome for p in passi], picchi))
         if lz is None:
             base.extend(passi)
@@ -543,6 +850,7 @@ def scarica(
             except Fermato:
                 with mutex:
                     non_chiusi.extend(p.nome for p in passi[fatti:])
+
             except Exception as e:  # noqa: BLE001 — a broken lane declares itself, the others go on
                 _esito_sicuro(
                     esiti, f"corsia:{nome}", "ERRORE", f"{type(e).__name__}: {str(e)[:200]}"
@@ -602,9 +910,15 @@ def fonti_ferme(L0R, cartella: Path, stop: threading.Event | None = None):
     presi: list[int] = []
     try:
         presi.append(_prendi(LOCK_RILETTURA, aspetta=True))
-        for sid in sorted({p.sorgente for p in L0R.PIANO}):
+        piano = {p.sorgente for p in L0R.PIANO}
+        for sid in sorted(piano | (fonti_in_scarico(L0R) - piano)):
             detto = False
-            while (fd := _prendi(lock_fonte(sid), aspetta=False)) is None:
+            while True:
+                fd = _prendi(lock_fonte(sid), aspetta=False)
+                if fd is not None and sid not in fonti_in_scarico(L0R):
+                    break
+                if fd is not None:
+                    os.close(fd)
                 if not detto:
                     _esito_sicuro(
                         cartella / "esiti.tsv", "rilettura", "attesa", f"{sid} is being downloaded"
@@ -625,37 +939,54 @@ def fonti_ferme(L0R, cartella: Path, stop: threading.Event | None = None):
 
 
 
-LEGGERE = frozenset(
-    {
-        "calendar",
-        "email",
-        "personio",
-        "whoop",
-        "plaud",
-        "tactiq",
-        "docusign",
-        "github",
-        "gsc",
-        "analytics",
-    }
-)
+
+LEGGERE = sorgenti.da_sole()
 
 
 def scarica_fonte(
     L0R, sid: str, cartella: Path, *, stop: threading.Event | None = None, ammetti=ammetti_lease_o_pressione,
     py: list[str] | None = None, cwd: Path | None = None, piano: list | None = None,
+    passi: tuple[str, ...] | None = None, argomenti: dict[str, tuple[str, ...]] | None = None,
+    da_controllo: bool = False,
 ) -> int:
     ""
 
     stop = stop or threading.Event()
-    passi = [p for p in (piano or L0R.PIANO) if p.sorgente == sid]
-    if not passi or sid not in LEGGERE:
-        print(f"⛔ {sid}: not a lightweight source of the run (LEGGERE)")
+    tutti = [p for p in (piano or L0R.PIANO) if p.sorgente == sid]
+    if da_controllo:
+        noti = {p.nome for p in tutti}
+        if not passi or any(n not in noti for n in passi):
+            print(
+                F(
+                    f"⛔ {sid}: il controllo chiede passi che il giro della fonte non ha",
+                    f"⛔ {sid}: the check asks for steps that the source's run does not have",
+                )
+            )
+            return 2
+        argomenti = argomenti or {}
+        tutti = [
+            replace(p, args=(p.args[0], *argomenti[p.nome])) if p.nome in argomenti else p
+            for p in tutti
+            if p.nome in passi
+        ]
+    passi = tutti
+    if not passi or (sid not in LEGGERE and not da_controllo):
+        print(
+            F(
+                f"⛔ {sid}: non e' una fonte leggera del giro (LEGGERE)",
+                f"⛔ {sid}: not a lightweight source of the run (LEGGERE)",
+            )
+        )
         return 2
     esiti = cartella / "esiti.tsv"
     ril = _prendi(LOCK_RILETTURA, aspetta=False)
     if ril is None:
-        print("⛔ the full run is re-reading: the source downloads when it has finished")
+        print(
+            F(
+                "⛔ il full run sta rileggendo: la fonte si scarica quando ha finito",
+                "⛔ the full run is re-reading: the source can be downloaded once it finishes",
+            )
+        )
         return 75
     os.close(
         ril
@@ -663,7 +994,10 @@ def scarica_fonte(
     lz = ammetti(f"fonte-{sid}", bisogno([p.nome for p in passi], _misure_picchi([cartella])))
     if lz is None:
         print(
-            "⛔ no memory for another job right now (shared budget): try again later"
+            F(
+                "⛔ adesso non c'e' memoria per un altro lavoro (budget condiviso): riprova piu' tardi",
+                "⛔ no memory for another job right now (shared budget): try again later",
+            )
         )
         return 75
     try:
@@ -684,19 +1018,29 @@ def scarica_fonte(
                     )
                 )
         except FonteOccupata:
+
+
+            restano = [p.nome for p in passi[len(chiusi) :]]
             _esito_sicuro(
                 esiti,
                 L0R.DIARIO_FINE,
-                L0R.DIARIO_NON_PARTITO,
+                ("not closed: " + ", ".join(restano)) if chiusi else L0R.DIARIO_NON_PARTITO,
                 f"{sid} is already being downloaded by another process",
             )
-            print(f"⛔ {sid} is already being downloaded by the full run or another process")
+            print(
+                F(
+                    f"⛔ {sid} la sta gia' scaricando il full run o un altro processo",
+                    f"⛔ {sid} is already being downloaded by the full run or another process",
+                )
+            )
             return 75
         except (Fermato, KeyboardInterrupt):
             _esito_sicuro(esiti, L0R.DIARIO_FINE, L0R.DIARIO_FERMATO, "not closed: " + sid)
             return 130
         non = [p.nome for p, ok in zip(passi, chiusi, strict=False) if not ok]
-        _esito_sicuro(esiti, "END", "not closed: " + (", ".join(non) or "none"))
+        _esito_sicuro(
+            esiti, "END", "not closed: " + (", ".join(non) or "none"), *campi_fine_saltati(L0R, esiti)
+        )
         return 1 if non else 0
     finally:
         with suppress(Exception):
@@ -708,10 +1052,23 @@ def main() -> int:
         description=((__doc__ or "").strip().splitlines() or ["Download one lightweight source"])[0]
     )
     ap.add_argument(
-        "--fonte", required=True, help="registry id (tools/sorgenti.py), a lightweight source"
+        "--fonte",
+        required=True,
+        help=F(
+            "id del registro (tools/sorgenti.py), una fonte leggera",
+            "registry id (tools/sorgenti.py), a lightweight source",
+        ),
     )
-    ap.add_argument("--dir", type=Path, required=True, help="diary folder for this download")
+    ap.add_argument(
+        "--dir",
+        type=Path,
+        required=True,
+        help=F("cartella del diario di questo scarico", "diary folder for this download"),
+    )
     a = ap.parse_args()
+
+    if riga_codice := copia_ferma.riga_del_diario():
+        print("impostazioni · " + " · ".join(riga_codice), flush=True)
 
     signal.signal(signal.SIGTERM, lambda _s, _f: (_ for _ in ()).throw(KeyboardInterrupt()))
     stop = threading.Event()
@@ -722,5 +1079,16 @@ def main() -> int:
         return 130
 
 
+def __getattr__(nome: str):
+    ""
+
+    if nome == "CORSIE_IN_PIU":
+        return carica_giro().corsie_in_piu()
+    raise AttributeError(f"module {__name__!r} has no attribute {nome!r}")
+
+
 if __name__ == "__main__":
+
+
+    copia_ferma.rilancia(__file__, sys.argv[1:])
     sys.exit(main())

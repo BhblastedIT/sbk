@@ -9,7 +9,11 @@ enum Selezione: Hashable {
 }
 
 
-enum Sezione: String, CaseIterable, Identifiable, Hashable {
+
+
+
+
+struct Sezione: RawRepresentable, Hashable, Identifiable {
 
 
 
@@ -19,73 +23,82 @@ enum Sezione: String, CaseIterable, Identifiable, Hashable {
 
 
 
-    //: (Data section) the six engine views are no longer top-level: they live inside «Data» as sheets. They stay in the
-    //: enum for the badges, the shortcuts and the saved state, they just no longer appear on their own in the sidebar.
-    case cose, panoramica, fonti, pipeline, run, spesa, regole, strumenti, posta, firme, pagine, inspiration, plaud, dati
+
+
+
+
+
+
+
+
+    static let cose = Sezione(nuova: "cose")
+
+
+    static let progetti = Sezione(nuova: "progetti")
+    static let panoramica = Sezione(nuova: "panoramica")
+    static let fonti = Sezione(nuova: "fonti")
+    static let pipeline = Sezione(nuova: "pipeline")
+    static let run = Sezione(nuova: "run")
+    static let spesa = Sezione(nuova: "spesa")
+    static let regole = Sezione(nuova: "regole")
+    static let strumenti = Sezione(nuova: "strumenti")
+    static let posta = Sezione(nuova: "posta")
+    static let firme = Sezione(nuova: "firme")
+    static let pagine = Sezione(nuova: "pagine")
+    static let inspiration = Sezione(nuova: "inspiration")
+    static let plaud = Sezione(nuova: "plaud")
+    static let dati = Sezione(nuova: "dati")
+    static let generale = Sezione(nuova: "generale")
+
+    let rawValue: String
+
+
+
+    init?(rawValue: String) {
+        guard RegistroSezioni.conosce(rawValue) else { return nil }
+        self.rawValue = rawValue
+    }
+
+
+    init(nuova rawValue: String) { self.rawValue = rawValue }
+
+
+    static var allCases: [Sezione] { RegistroSezioni.tutte }
 
     /// The six engine views that «Data» gathers, in the order of the sheets.
     static let motore: [Sezione] = [.panoramica, .fonti, .pipeline, .run, .regole, .spesa]
 
+
+
+
+
+    static let nonAncoraInBarra: Set<Sezione> = []
+
+
+
+    @MainActor static var inOrdine: [Sezione] {
+
+        let elenco = BarraLaterale.cima + BarraLaterale.barraB + motore
+        return (elenco + allCases.filter { !elenco.contains($0) }).filter { !nonAncoraInBarra.contains($0) }
+    }
+
     var id: String { rawValue }
 
-    var nome: String {
-        switch self {
-        case .cose: "Tasks"
-        case .panoramica: "Overview"
-        case .fonti: "Sources"
-        case .pipeline: "Pipeline"
-        case .run: "Run"
-        case .spesa: "Cost and API key"
-        case .regole: "Rules"
-        case .strumenti: "Mac status"
-        case .posta: "Mail"
-        case .firme: "To sign"
-        case .pagine: "Pages"
-        case .inspiration: "Inspiration"
-        case .plaud: "Plaud"
-        case .dati: "Data"
-        }
-    }
 
-    var simbolo: String {
-        switch self {
-        case .cose: "checklist"
-        case .panoramica: "gauge.with.dots.needle.67percent"
-        case .fonti: "tray.and.arrow.down.fill"
-        case .pipeline: "point.3.filled.connected.trianglepath.dotted"
-        case .run: "play.circle.fill"
-        case .spesa: "creditcard.fill"
-        case .regole: "book.closed.fill"
-        case .strumenti: "desktopcomputer"
-        case .posta: "envelope.fill"
-        case .firme: "signature"
-        case .pagine: "books.vertical.fill"
-        case .inspiration: "sparkles"
-        case .plaud: "waveform"
-        case .dati: "cylinder.split.1x2.fill"
-        }
-    }
+    var nome: String { ParoleCornice.sezione(self, "nome") ?? nomeDiRipiego }
+
+
+    var aiuto: String { ParoleCornice.sezione(self, "aiuto") ?? aiutoDiRipiego }
 
 
 
-    var aiuto: String {
-        switch self {
-        case .cose: "The tasks you have to do, from your list on ClickUp. The number says how many are in front of you right now (⌘T)."
-        case .panoramica: "Whether you can trust the data and what needs fixing."
-        case .fonti: "Where the data comes from and how fresh it is. The number says how many sources need a look."
-        case .pipeline: "All the steps, phase by phase, with the last time of each. The number says how many failed."
-        case .run: "What is running now, with the lanes and the log, and the earlier runs."
-        case .spesa: "The estimate of the paid steps and whether your ANTHROPIC_API_KEY is set."
-        case .regole: "How each source downloads and what each step does, with your rules and whether the code respects them."
-        case .strumenti: "The Mac's memory, the disk and what starts on its own."
-        case .posta: "The rules of your mailboxes, who stays in Primary and who goes to a label. From here you move a sender and carry the rules over to Gmail."
-        case .firme: "The contracts waiting for your signature, even if you archived the email. They open from here."
-        case .pagine: "The pages I prepared for you, online on your Claude account. In here they are read without sign-in (⇧⌘P)."
-        case .inspiration: "The things you save because they inspire you, reels, posts and sites, on a board. They open here, with the video when there is one (⌘0)."
-        case .plaud: "The names of who speaks in your Plaud recordings, how solid they are and what is left to name."
-        case .dati: "The data engine in one place. Trust, sources, pipeline, run, rules and cost, each in its own sheet. The number says how many things need a look (⌘1)."
-        }
-    }
+    private var nomeDiRipiego: String { RegistroSezioni.scheda(self)?.nome() ?? rawValue }
+
+    var simbolo: String { RegistroSezioni.scheda(self)?.simbolo ?? "square" }
+
+
+
+    private var aiutoDiRipiego: String { RegistroSezioni.scheda(self)?.aiuto() ?? "" }
 }
 
 enum Foglio: Identifiable {
@@ -130,11 +143,81 @@ struct NotiziaTask: Equatable {
 }
 
 
+
+
+struct ParoleInViaggio: Equatable {
+    let voce: String
+    let audio: Bool
+    let testo: String
+    let secondi: Int
+
+    var quando: String
+
+    var dopoLettura = 0
+
+    let file: String
+
+
+    var confermato = false
+
+
+    var inAttesa = false
+
+    var frase = ""
+
+
+    let partito: Date
+
+
+    @MainActor
+    init?(_ a: [String], quando: Date) {
+        guard a.count >= 2 else { return nil }
+        func dopo(_ f: String) -> String? { a.firstIndex(of: f).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
+        let audio = dopo("--audio")
+        let testo = dopo("--testo")
+        guard audio != nil || testo != nil else { return nil }
+        voce = a[1]
+        self.audio = audio != nil
+        self.testo = testo ?? ""
+        file = audio ?? ""
+        secondi = dopo("--durata").flatMap { Int($0) } ?? 0
+        self.quando = Registratore.iso(quando)
+        partito = quando
+    }
+
+
+    @MainActor
+    func mostrate(_ i: Inspiration) -> Bool {
+        guard let L = (i.voci + i.a_parte).first(where: { $0.id == voce })?.lavorazione else { return false }
+        if audio {
+            let nome = URL(fileURLWithPath: file).lastPathComponent
+            return !nome.isEmpty && L.vociFila.contains { URL(fileURLWithPath: $0.audio?.file ?? "").lastPathComponent == nome }
+        }
+        let t = testo.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !t.isEmpty && L.vociFila.contains { ($0.parole?.testo ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == t }
+    }
+}
+
+
+
+struct AudioDaParte: Equatable {
+    let voce: String
+    let file: String
+    let frase: String
+    let secondi: Int
+    let quando: String
+}
+
+
 @MainActor
 @Observable
 final class Store {
 
-    var stato: Stato?
+
+
+    var stato: Stato? {
+        didSet { if let p = stato?.parole_app { ParoleCornice.parole = p } }
+    }
     var lettoAlle: Date?
 
     var daCache = false
@@ -152,9 +235,20 @@ final class Store {
     //: them in sheets. The right sheet is restored by `tabDati`. The saved rawValue stays their own, as before.
     var sezione: Sezione = {
         let salvata = Sezione(rawValue: UserDefaults.standard.string(forKey: "sezione") ?? "") ?? .panoramica
+        if Sezione.nonAncoraInBarra.contains(salvata) { return .cose }
         return Sezione.motore.contains(salvata) ? .dati : salvata
     }() {
-        didSet { UserDefaults.standard.set(sezione.rawValue, forKey: "sezione") }
+        didSet {
+            UserDefaults.standard.set(sezione.rawValue, forKey: "sezione")
+
+            if sezione != oldValue {
+
+                if sezione == .progetti { MisuraProgetti.entra() }
+                guardaSpuntoAperto()
+
+                fermaORiprendiRiprova()
+            }
+        }
     }
     //: (Data section) which engine sheet is open inside «Data». Remembered on its own; if the previous save was one of the
     //: six, it resumes that one, so ⌘3 returns to Pipeline even on first launch.
@@ -176,6 +270,15 @@ final class Store {
 
     var spesaScelta: Set<String> = []
     var avviso: String?
+
+    static let avvisoDellaScena: String? = ProcessInfo.processInfo.environment["SB_AVVISO"]
+
+
+
+    var avvisoAVista: String? {
+        guard Store.bancoConStatoFinto else { return avviso }
+        return avviso != nil && avviso == Store.avvisoDellaScena ? avviso : nil
+    }
 
     var notizia: String?
 
@@ -228,6 +331,9 @@ final class Store {
 
     func aggiornaApp() async {
         guard !aggiornando else { return }
+
+
+        togliVersioneFissata()
         aggiornando = true
         aggiornandoDa = Date()
         let r = await motore.chiedi(["aggiorna"])
@@ -236,7 +342,7 @@ final class Store {
         } else {
             aggiornando = false
             aggiornandoDa = nil
-            avviso = "The update did not start. The engine did not respond."
+            avviso = L.l("L'aggiornamento non è partito. Il motore non ha risposto.", "The update did not start. The engine did not respond.")
         }
     }
 
@@ -247,13 +353,69 @@ final class Store {
 
 
     func autoAggiornaSeServe() async {
+
+        if aggiornando, let da = aggiornandoDa, let e = esitoAggiornamento, !e.riuscito, e.quando > da {
+            aggiornando = false
+            aggiornandoDa = nil
+        }
         if aggiornando, let da = aggiornandoDa, Date().timeIntervalSince(da) > scadenzaAggiornamento {
 
             aggiornando = false
             aggiornandoDa = nil
         }
-        guard aggiornamentoDisponibile, !aggiornando, !modoIstantanea else { return }
+
+
+        guard aggiornamentoDisponibile, !aggiornando, !modoIstantanea, aggiornamentoNonRiuscito == nil, versioneFissata == nil,
+              momentoLibero else { return }
         await aggiornaApp()
+    }
+
+
+
+    var momentoLibero: Bool {
+        Registratore.condiviso.stato == .fermo && foglio == nil && !lanciando && !apriAgenteInCorso
+    }
+
+
+    struct EsitoAggiornamento { let contenuto: String; let riuscito: Bool; let errore: String; let quando: Date }
+    var esitoAggiornamento: EsitoAggiornamento? {
+
+        guard !Store.bancoConStatoFinto else { return nil }
+        let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("local.sbk.secondbrain/aggiornamento-esito.json")
+        guard let d = try? Data(contentsOf: url),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return EsitoAggiornamento(contenuto: j["contenuto"] as? String ?? "", riuscito: j["riuscito"] as? Bool ?? true,
+                                  errore: j["errore"] as? String ?? "",
+                                  quando: (j["quando"] as? String).flatMap { f.date(from: $0) } ?? .distantPast)
+    }
+
+
+
+    struct VersioneFissata { let versione: String; let contenuto: String }
+    private var urlVersioneFissata: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("local.sbk.secondbrain/versione-fissata.json")
+    }
+    var versioneFissata: VersioneFissata? {
+
+        guard !Store.bancoConStatoFinto, let d = try? Data(contentsOf: urlVersioneFissata),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let v = j["versione"] as? String, !v.isEmpty else { return nil }
+        return VersioneFissata(versione: v, contenuto: j["contenuto"] as? String ?? "")
+    }
+    func togliVersioneFissata() {
+        try? FileManager.default.removeItem(at: urlVersioneFissata)
+    }
+
+
+    var aggiornamentoNonRiuscito: String? {
+        guard let attesa = stato?.impronta?.contenuto, !attesa.isEmpty, let e = esitoAggiornamento,
+              !e.riuscito, e.contenuto == attesa else { return nil }
+        return e.errore
     }
 
 
@@ -275,9 +437,37 @@ final class Store {
 
     var strumenti: Strumenti?
     var erroreStrumenti: String?
+
+
+    var statoMac: StatoMac?
+    var erroreStatoMac: String?
+
+
+    let guidaPermessi = GuidaPermessi()
+    var statoMacLettoAlle: Date?
+
+    var vistaStatoMac: VistaStatoMac = .dashboard
+
+    var memoriaSetteGiorni = false
+
+    @ObservationIgnored var statoMacChiestoAlle: Date?
+    @ObservationIgnored var statoMacFisso = false
     var drive: SchedaDriveDati?
     var erroreDrive: String?
     var soglie: [Soglia] = []
+
+
+
+    @ObservationIgnored private var estensioni: [String: AnyObject] = [:]
+
+
+
+    func estensione<T: AnyObject>(_ chiave: String, crea: () -> T) -> T {
+        if let e = estensioni[chiave] as? T { return e }
+        let e = crea()
+        estensioni[chiave] = e
+        return e
+    }
 
 
     var posta: Posta?
@@ -289,8 +479,10 @@ final class Store {
     var contoPosta: ContoPosta?
     var contoInLettura = false
 
+    var vistaPosta: VistaPosta = .dashboard
 
-    var cose: Cose? { didSet { coseIndice = cose?.indice ?? [:]; coseGiro &+= 1 } }
+
+    var cose: Cose? { didSet { coseIndice = cose?.indice ?? [:]; coseGiro &+= 1; coseDispGiro &+= 1 } }
 
     @ObservationIgnored var coseGiro = 0
 
@@ -300,13 +492,21 @@ final class Store {
 
     var coseDaRileggere = false
     var coseLetteAlle: Date?
-    var coseCerca = "" { didSet { if oldValue != coseCerca { coseTenute = [] } } }
+
+
+
+    @ObservationIgnored var coseDispGiro = 0
+    @ObservationIgnored var coseDispCache: (chiave: [Int], gruppi: [GruppoVisto])?
+
+    @ObservationIgnored var voceLettaAlle: Date?
+    var coseCerca = "" { didSet { coseDispGiro &+= 1; if oldValue != coseCerca { coseTenute = [] } } }
 
     var dettaglioCose = false
     var cosaAperta: String?
 
     var coseVista: String = UserDefaults.standard.string(forKey: "attivitaVista") ?? "urgenti" {
         didSet {
+            coseDispGiro &+= 1
             UserDefaults.standard.set(coseVista, forKey: "attivitaVista")
             if oldValue != coseVista {
 
@@ -330,20 +530,20 @@ final class Store {
         }
     }
 
-    var coseOrdine: [OrdineCosa] = []
+    var coseOrdine: [OrdineCosa] = [] { didSet { coseDispGiro &+= 1 } }
 
-    var coseFiltroAlVolo: [String: [String]] = [:]
+    var coseFiltroAlVolo: [String: [String]] = [:] { didSet { coseDispGiro &+= 1 } }
 
     var coseGruppiChiusi: [String: Set<String>] = [:]
 
-    var coseTenute: Set<String> = []
+    var coseTenute: Set<String> = [] { didSet { coseDispGiro &+= 1 } }
 
-    var coseFoto: FotoDisposizione?
+    var coseFoto: FotoDisposizione? { didSet { coseDispGiro &+= 1 } }
 
-    var coseAppenaAggiunte: [String] = []
+    var coseAppenaAggiunte: [String] = [] { didSet { coseDispGiro &+= 1 } }
 
 
-    var coseChiuseInAttesa: Set<String> = []
+    var coseChiuseInAttesa: Set<String> = [] { didSet { coseDispGiro &+= 1 } }
 
     var coseChiuseGiro = 0
 
@@ -388,6 +588,21 @@ final class Store {
     static let schedaInspiration = "inspiration"
     static let schedaPermessi = "permessi"
     static let schedaAvanzate = "avanzate"
+
+
+
+
+    var foglioImpostazioni: [String: String] = [:]
+
+
+
+    var rigaImpostazioni: String?
+
+
+    var impostazioniDaAprire = false
+
+
+    @ObservationIgnored var riapriPrincipale: (() -> Void)?
 
     var coseOrdiniInVolo = 0
 
@@ -466,7 +681,12 @@ final class Store {
     var anteprimeFatte = 0
 
 
-    var inspiration: Inspiration?
+
+
+    var inspiration: Inspiration? { didSet { inspirationGiro &+= 1 } }
+    @ObservationIgnored var inspirationGiro = 0
+
+    @ObservationIgnored var improntaBacheca: Int?
     var erroreInspiration: String?
     var inspirationInLettura = false
     var inspirationNonRiletta = false
@@ -505,6 +725,8 @@ final class Store {
         didSet {
 
             if spuntoAperto == nil, let prima = oldValue { ultimoSpuntoChiuso = prima }
+
+            if spuntoAperto != oldValue { guardaSpuntoAperto() }
         }
     }
     var ultimoSpuntoChiuso: String?
@@ -528,11 +750,39 @@ final class Store {
 
     var erroreGesto: String?
 
+    var paroleInViaggio: [String: ParoleInViaggio] = [:]
+
+    var audiDaParte: [AudioDaParte] = []
+
+    var lettureRiuscite = 0
+
     var riletturaInspiration: Rilettura?
     var riletturaInCorso = false
 
-    var sogliaInScrittura: String?
-    var erroreSoglia: String?
+
+    var soglieInScrittura: Set<String> = []
+
+    var sogliaInScrittura: String? { soglieInScrittura.first }
+    @ObservationIgnored var codaSoglie: Task<Void, Never>?
+
+
+
+    var rifiutiSoglie: [String: String] = [:]
+    var erroreSoglia: RifiutoSoglia? {
+        get { rifiutiSoglie.first.map { RifiutoSoglia(id: $0.key, testo: $0.value) } }
+        set {
+            if let newValue { rifiutiSoglie[newValue.id] = newValue.testo } else { rifiutiSoglie = [:] }
+        }
+    }
+
+    func rifiutoSoglia(_ id: String) -> String? { rifiutiSoglie[id] }
+
+
+    var paroleImpostazioni: [String: String] = [:]
+
+    var rigaAccesa: String?
+
+    var bancoAperti = false
 
 
     var datiDomanda: String?
@@ -547,16 +797,32 @@ final class Store {
     var erroreStima: String?
 
 
-    var finestraAperta = true
+    var finestraAperta = true {
+
+        didSet {
+            if finestraAperta != oldValue {
+                guardaSpuntoAperto()
+
+                fermaORiprendiRiprova()
+            }
+        }
+    }
 
     var modoIstantanea = false
+
+
+
+
+
+    var gestiSpentiNelBanco: Bool { modoIstantanea && !Store.bancoConStatoFinto }
 
     var permessoAvvisi: Avvisi.Permesso = .nonDisponibile
 
     var mentreEriVia: [Run] = []
 
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var coperta = false
+
+    @ObservationIgnored private(set) var coperta = false
 
     @ObservationIgnored private var pagineLetteAlle: Date?
     @ObservationIgnored private var registroVisto: Date?
@@ -566,6 +832,30 @@ final class Store {
     @ObservationIgnored private var fileInspirationVisto: Date?
     @ObservationIgnored private var osservatoreInspiration: Osservatore?
     @ObservationIgnored private var attesaInspiration: DispatchWorkItem?
+
+
+    @ObservationIgnored private var osservatoreSpunto: Osservatore?
+    @ObservationIgnored private var percorsiSpunto: [String] = []
+    @ObservationIgnored private var attesaSpunto: DispatchWorkItem?
+    @ObservationIgnored private var firmaSpunto = ""
+
+    @ObservationIgnored private var firmaPercorsi: [String] = []
+
+
+    @ObservationIgnored private var letturaInspiration: Task<Void, Never>?
+    @ObservationIgnored private var letturaDopo: Task<Void, Never>?
+    @ObservationIgnored private var lettureCominciate = 0
+    @ObservationIgnored private var riprovaLettura: Task<Void, Never>?
+
+
+    @ObservationIgnored private var recuperiDiFila = 0
+
+    @ObservationIgnored private var riprovaFermata = false
+    static let recuperiDiFilaMassimi = 2
+
+
+
+    static let attesaAudioMassima: TimeInterval = 180
     @ObservationIgnored private var fotografo: Anteprime?
     @ObservationIgnored private let fotoInMemoria = NSCache<NSString, NSImage>()
 
@@ -594,7 +884,8 @@ final class Store {
         set { UserDefaults.standard.set(newValue, forKey: "radice") }
     }
 
-    private static let radiceTrovata = radiceDiPartenza()
+
+    static let radiceTrovata = radiceDiPartenza()
 
     /// Where the repo is when nothing was saved yet: the folder installa.py wrote into the app bundle, then SB_RADICE,
     /// then the folders around the running binary and the working directory (`swift run` from tools/secondbrain/app),
@@ -614,11 +905,16 @@ final class Store {
                 u = su
             }
         }
-        candidate += [casa + "/sbk", casa + "/Projects/sbk", casa + "/Developer/sbk", casa + "/Projects/SBK"]
-        let fm = FileManager.default
-        let usuali = Array(candidate.suffix(4))
-        return candidate.first { fm.fileExists(atPath: $0 + "/tools/secondbrain/sb-motore.py") }
-            ?? (Bundle.main.object(forInfoDictionaryKey: "SBRadice") as? String) ?? usuali[0]
+        let solite = NomeApp.cartelleDelRepo.map { casa + "/" + $0 }
+        candidate += solite
+        return candidate.first { haIlMotore($0) }
+            ?? (Bundle.main.object(forInfoDictionaryKey: "SBRadice") as? String) ?? solite.first ?? casa
+    }
+
+
+
+    nonisolated static func haIlMotore(_ radice: String) -> Bool {
+        FileManager.default.fileExists(atPath: radice + "/tools/secondbrain/sb-motore.py")
     }
 
     var motore: Motore { Motore(radice: radice) }
@@ -630,23 +926,62 @@ final class Store {
 
         NSApp.dockTile.badgeLabel = nil
         guard timer == nil else { return }
-        caricaCache()
-        caricaCachePosta()
-        caricaCacheFirme()
-        caricaCacheCose()
-        caricaCachePagine()
-        caricaCacheInspiration()
-        Task { await aggiorna() }
-
-        Task { await caricaPagine(rileggi: true) }
-
-        Task { await caricaCose() }
 
 
-        if !modoIstantanea { Task { await caricaInspiration(motivo: "app startup") } }
+        if !modoIstantanea && Store.mandaNotificaAvviso == nil {
+            Store.mandaNotificaAvviso = { voce in await Store.mandaAvvisoDelRegistro(voce) }
+        }
+
+        if !modoIstantanea {
+            Sorvegliante.sezione = { [weak self] in self?.sezione.rawValue ?? "?" }
+            Sorvegliante.condiviso.avvia()
+        }
+
+
+
+
+
+        let partenza = sezione
+        let primo = Task { @MainActor in
+            await self.caricaCopie()
+            async let stato: Void = self.aggiorna()
+            switch partenza {
+            case .cose: await self.caricaCose()
+            case .pagine: await self.caricaPagine(rileggi: true)
+            case .inspiration where !self.modoIstantanea: await self.caricaInspiration(motivo: L.l("avvio dell'app", "app start"))
+            case .progetti: await ProgettiDati.condiviso.carica(self)
+            default: break
+            }
+            await stato
+        }
+        Task { @MainActor in
+            await primo.value
+
+            if partenza != .pagine { Task { await self.caricaPagine(rileggi: true) } }
+
+            if partenza != .cose { Task { await self.caricaCose() } }
+
+
+            if partenza != .inspiration, !self.modoIstantanea {
+                Task { await self.caricaInspiration(motivo: L.l("avvio dell'app", "app start")) }
+            }
+
+
+
+            if !self.modoIstantanea { Task { if self.guidaPermessi.risposta == nil { await self.caricaPermessiGuida() } } }
+
+
+            if !self.modoIstantanea { Task { await PrimoAvvio.condiviso.controllaAllAvvio(self) } }
+        }
+
+
+
+        ProgettiDati.condiviso.avvia(self, dopo: primo)
         let t = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.coperta else { return }
+
+                guard !self.soloPerIControlli else { return }
                 await self.aggiorna()
                 await self.rileggiCoseSeServe()
             }
@@ -672,7 +1007,13 @@ final class Store {
                 let eraCoperta = self.coperta
                 self.coperta = !visibile
 
-                if eraCoperta && visibile { await self.aggiorna() }
+                Sorvegliante.condiviso.attivo(visibile)
+
+                if eraCoperta && visibile {
+
+                    Task { await ProgettiDati.condiviso.rileggiSeVecchia(self) }
+                    await self.aggiorna()
+                }
             }
         }
     }
@@ -680,6 +1021,43 @@ final class Store {
     func fermaTimer() {
         timer?.invalidate()
         timer = nil
+        fermaOrologioControlli()
+        fermaOrologioRipartenza()
+    }
+
+
+
+
+
+
+    nonisolated static func inAltraLingua(_ r: Motore.Risposta) -> Bool {
+        guard let lingua = r.lingua else { return false }
+        return lingua != L.corrente
+    }
+
+
+
+
+    func linguaCambiata() async {
+        guard !modoIstantanea else { return }
+        async let stato: Void = aggiorna()
+        switch sezione {
+        case .cose: await caricaCose()
+
+        case .progetti: await ProgettiDati.condiviso.carica(self, dopoUnGesto: true)
+        case .strumenti: await caricaStrumenti()
+        case .posta:
+            await caricaPosta()
+            await caricaContoPosta()
+        case .firme: await caricaFirme()
+        case .pagine: await caricaPagine()
+        case .inspiration: await caricaInspiration()
+        case .plaud:
+            await AudioStore.condiviso.carica(self, forza: true)
+            await PlaudStore.condiviso.carica(self, forza: true)
+        default: break
+        }
+        await stato
     }
 
 
@@ -708,13 +1086,31 @@ final class Store {
             }
         }
         let r = await motore.chiedi(fresco ? ["stato", "--fresco"] : ["stato"])
+
+        if Store.inAltraLingua(r) {
+            daRileggere = true
+            return
+        }
+
+        let dati = r.dati
+        let letto = await Lentezza.fuori { () -> Result<Stato, Error> in
+            let inizio = ContinuousClock.now
+            defer { Lentezza.riga("decodifica stato ms=\(Lentezza.ms(da: inizio)) byte=\(dati.count) principale=no") }
+            return Result { try Stato.leggi(dati) }
+        }
         do {
-            let nuovo = try JSONDecoder().decode(Stato.self, from: r.dati)
+            let nuovo = try letto.get()
             notaFiniti(nuovo)
             notaAvanzamenti(nuovo)
             stimaSeServe(nuovo)
             if let v = nuovo.vocabolario { Vocabolario.voci = v }
             stato = nuovo
+
+
+            statoNuovoAvvisi(nuovo)
+            orologioControlli(nuovo)
+
+            orologioRipartenza(nuovo)
 
             if let s = nuovo.stima, (stima?.quando ?? "") < s.quando { stima = s }
             lettoAlle = Date()
@@ -722,15 +1118,18 @@ final class Store {
             errore = nil
             dettaglioErrore = nil
 
-            if !modoIstantanea, !Store.senzaCache { salvaCache(r.dati) }
+
+            if !modoIstantanea, !Store.senzaCache {
+                Store.scriviCacheDietro(dati, fileCache, lingua: r.lingua)
+            }
             seguiSeServe()
 
             if sezione == .pagine { faiAnteprime() }
             await autoAggiornaSeServe()  // auto-update, both on its own and while in use
         } catch {
-            errore = "I can't read the state."
+            errore = L.l("Non riesco a leggere lo stato.", "I can't read the state.")
             let coda = r.errori.split(separator: "\n").suffix(6).joined(separator: "\n")
-            dettaglioErrore = r.scaduto ? "The engine did not respond within a minute." :
+            dettaglioErrore = r.scaduto ? L.l("Il motore non ha risposto entro un minuto.", "The engine did not respond within a minute.") :
                 (coda.isEmpty ? "\(error)" : coda)
         }
     }
@@ -753,23 +1152,78 @@ final class Store {
 
 
 
-    nonisolated(unsafe) private static var impronteCache: [String: Int] = [:]
-    private static let lucchettoCache = NSLock()
+    nonisolated static let bancoConStatoFinto: Bool = {
+        let a = CommandLine.arguments
+        return a.contains("--istantanea") && a.contains("--stato")
+    }()
 
-    static func scriviCache(_ dati: Data, _ url: URL) {
+
+
+
+
+    nonisolated(unsafe) static var adessoDelBanco: Date?
+    nonisolated static var adesso: Date { adessoDelBanco ?? Date() }
+
+
+
+
+    nonisolated(unsafe) private static var impronteCache: [String: Int] = [:]
+    nonisolated private static let lucchettoCache = NSLock()
+
+
+
+
+    nonisolated private static let codaCache = DispatchQueue(label: "local.sbk.secondbrain.copie", qos: .utility)
+
+
+    nonisolated static func scriviCacheDietro(_ dati: Data, _ url: URL, lingua: String? = nil) {
+        let lingua = lingua ?? L.corrente
+        codaCache.async { scriviCache(dati, url, lingua: lingua) }
+    }
+
+
+
+
+    nonisolated static func scriviCache(_ dati: Data, _ url: URL, lingua: String? = nil) {
+        let lingua = lingua ?? L.corrente
 
 
         var h = Hasher()
         dati.withUnsafeBytes { h.combine(bytes: $0) }
+
+        h.combine(lingua)
         let impronta = h.finalize()
         lucchettoCache.lock()
         let uguale = impronteCache[url.path] == impronta
         lucchettoCache.unlock()
         if uguale, FileManager.default.fileExists(atPath: url.path) { return }
         guard (try? dati.write(to: url, options: .atomic)) != nil else { return }
+        scriviLingua(accantoA: url, lingua)
         lucchettoCache.lock()
         impronteCache[url.path] = impronta
         lucchettoCache.unlock()
+    }
+
+
+
+
+
+
+    nonisolated static func fileDellaLingua(_ url: URL) -> URL { url.appendingPathExtension(L.chiave) }
+
+
+
+    nonisolated static func scriviLingua(accantoA url: URL, _ lingua: String) {
+        let f = fileDellaLingua(url)
+        if (try? Data(lingua.utf8).write(to: f, options: .atomic)) == nil { try? FileManager.default.removeItem(at: f) }
+    }
+
+
+
+
+    nonisolated static func copiaInLingua(_ url: URL, _ lingua: String) -> Bool {
+        guard let d = try? Data(contentsOf: fileDellaLingua(url)) else { return true }
+        return String(decoding: d, as: UTF8.self) == lingua
     }
 
     private var fileCachePagine: URL { fileCacheBase.appendingPathComponent("ultime-pagine.json") }
@@ -777,60 +1231,82 @@ final class Store {
 
 
 
-    private func caricaCache() {
-        guard stato == nil, let dati = try? Data(contentsOf: fileCache),
-              let vecchio = try? JSONDecoder().decode(Stato.self, from: dati) else { return }
-        if let v = vecchio.vocabolario { Vocabolario.voci = v }
-        stato = vecchio
-        stima = vecchio.stima
-        daCache = true
-        lettoAlle = Quando.data(vecchio.generato)
-        viviPrima = Set((vecchio.runs + (vecchio.scarichi_soli ?? [])).filter(\.vivo).map(\.run_id))
+
+    private struct CopieSalvate {
+        var stato: Stato?
+        var posta: Posta?
+        var conto: ContoPosta?
+        var firme: Firme?
+        var cose: Cose?
+        var pagine: Pagine?
+        var pagineAlle: Date?
+        var inspiration: Inspiration?
+        var inspirationAlle: Date?
+        var improntaBacheca: Int?
     }
 
+    private func caricaCopie() async {
+        let f = (stato: fileCache, posta: fileCachePosta, conto: fileCacheConto, firme: fileCacheFirme, cose: fileCacheCose,
+                 pagine: fileCachePagine, inspiration: fileCacheInspiration)
 
-
-
-    private func caricaCachePosta() {
-        if posta == nil, let dati = try? Data(contentsOf: fileCachePosta),
-           let vecchia = try? JSONDecoder().decode(Posta.self, from: dati) {
-            posta = vecchia
+        let lingua = L.corrente
+        let c = await Lentezza.fuori { () -> CopieSalvate in
+            let inizio = ContinuousClock.now
+            func leggi(_ u: URL) -> Data? { Store.copiaInLingua(u, lingua) ? try? Data(contentsOf: u) : nil }
+            func quando(_ u: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date }
+            var c = CopieSalvate()
+            var byte = 0
+            if let d = leggi(f.stato) { byte += d.count; c.stato = try? Stato.leggi(d) }
+            if let d = leggi(f.posta) { byte += d.count; c.posta = try? JSONDecoder().decode(Posta.self, from: d) }
+            if let d = leggi(f.conto) { byte += d.count; c.conto = try? JSONDecoder().decode(ContoPosta.self, from: d) }
+            if let d = leggi(f.firme) { byte += d.count; c.firme = try? JSONDecoder().decode(Firme.self, from: d) }
+            if let d = leggi(f.cose) { byte += d.count; c.cose = (try? JSONDecoder().decode(Cose.self, from: d)).flatMap { $0.ok ? $0 : nil } }
+            if let d = leggi(f.pagine), let p = try? JSONDecoder().decode(Pagine.self, from: d) {
+                byte += d.count
+                c.pagine = p
+                c.pagineAlle = quando(f.pagine)
+            }
+            if let d = leggi(f.inspiration), let i = try? JSONDecoder().decode(Inspiration.self, from: d) {
+                byte += d.count
+                c.inspiration = i
+                c.inspirationAlle = quando(f.inspiration)
+                c.improntaBacheca = Lentezza.impronta(d)
+            }
+            Lentezza.riga("decodifica copie ms=\(Lentezza.ms(da: inizio)) byte=\(byte) principale=no")
+            return c
         }
-        if contoPosta == nil, let dati = try? Data(contentsOf: fileCacheConto),
-           let vecchio = try? JSONDecoder().decode(ContoPosta.self, from: dati) {
-            contoPosta = vecchio
+
+
+        if stato == nil, let vecchio = c.stato {
+            if let v = vecchio.vocabolario { Vocabolario.voci = v }
+            stato = vecchio
+            stima = vecchio.stima
+            daCache = true
+            lettoAlle = Quando.data(vecchio.generato)
+            viviPrima = Set((vecchio.runs + (vecchio.scarichi_soli ?? [])).filter(\.vivo).map(\.run_id))
         }
-    }
 
 
 
-    private func caricaCacheFirme() {
-        if firme == nil, let dati = try? Data(contentsOf: fileCacheFirme),
-           let vecchie = try? JSONDecoder().decode(Firme.self, from: dati) {
-            firme = vecchie
+        if posta == nil, let p = c.posta { posta = p }
+        if contoPosta == nil, let p = c.conto { contoPosta = p }
+
+
+        if firme == nil, let x = c.firme { firme = x }
+
+        if cose == nil, let x = c.cose { cose = x }
+
+        if pagine == nil, let x = c.pagine {
+            pagine = x
+
+            pagineLetteAlle = c.pagineAlle
         }
-    }
 
-
-    private func caricaCacheCose() {
-        if cose == nil, let dati = try? Data(contentsOf: fileCacheCose),
-           let vecchie = try? JSONDecoder().decode(Cose.self, from: dati), vecchie.ok {
-            cose = vecchie
+        if inspiration == nil, let x = c.inspiration {
+            inspiration = x
+            improntaBacheca = c.improntaBacheca
+            inspirationLettaAlle = c.inspirationAlle
         }
-    }
-
-
-    private func caricaCachePagine() {
-        if pagine == nil, let dati = try? Data(contentsOf: fileCachePagine),
-           let vecchie = try? JSONDecoder().decode(Pagine.self, from: dati) {
-            pagine = vecchie
-
-            pagineLetteAlle = (try? FileManager.default.attributesOfItem(atPath: fileCachePagine.path))?[.modificationDate] as? Date
-        }
-    }
-
-    private func salvaCache(_ dati: Data) {
-        Store.scriviCache(dati, fileCache)
     }
 
 
@@ -859,6 +1335,8 @@ final class Store {
 
 
             if !finestraAperta && runVivo == nil && scarichiVivi.isEmpty {
+
+                if controlliAccesi { return }
                 if consegnata {
                     NSApp.terminate(nil)
                 } else {
@@ -875,11 +1353,12 @@ final class Store {
 
     private func notaAvanzamenti(_ nuovo: Stato) {
         if let r = nuovo.run_app, let av = r.avanzamento {
-            notaAvanzamento(chiave: r.run_id, nome: r.nome ?? "Il run", av: av)
+
+            notaAvanzamento(chiave: r.run_id, nome: r.nomeAVista(comeLaTesta: true, altrimenti: L.l("Il run", "The run")), av: av)
         }
         let vivo = nuovo.da_fuori.attivo
         if vivo, let g = nuovo.da_fuori.giro {
-            notaAvanzamento(chiave: "terminale", nome: "The terminal full run", av: g)
+            notaAvanzamento(chiave: "terminale", nome: L.l("Il full run del terminale", "The terminal full run"), av: g)
         }
         if terminaleVivo && !vivo {
             passiVisti["terminale"] = nil
@@ -945,10 +1424,12 @@ final class Store {
 
     private func stimaSeServe(_ nuovo: Stato) {
         guard !modoIstantanea, !stimaInCorso, !nuovo.da_fuori.attivo, nuovo.run_app == nil else { return }
-        guard let pressione = nuovo.memoria?.pressione_pct, pressione < 50 else { return }
+        guard let m = nuovo.memoria, let pressione = m.pressione_pct, pressione < m.ok else { return }
         let fineUltimo = ([nuovo.ultimo_full_run?.fine] + nuovo.runs.map(\.fine)).compactMap { $0 }.max() ?? ""
         guard Self.stimaVecchia(stima?.quando, fineUltimo: fineUltimo) else { return }
-        let per = fineUltimo.isEmpty ? "no run" : fineUltimo
+
+
+        let per = fineUltimo
         guard stimaAutomaticaPer != per else { return }
         stimaAutomaticaPer = per
         Task { await preparaStima() }
@@ -971,11 +1452,15 @@ final class Store {
 
     func caricaStrumenti() async {
         let r = await motore.chiedi(["strumenti"])
+
+        if r.rifiutataNelBanco { return }
+
+        if Store.inAltraLingua(r) { return }
         if let nuovi = try? JSONDecoder().decode(Strumenti.self, from: r.dati), nuovi.ok {
             strumenti = nuovi
             erroreStrumenti = nil
         } else if strumenti == nil {
-            erroreStrumenti = r.scaduto ? "The engine did not respond within a minute." : "The tools can't be read. The engine did not respond as it should."
+            erroreStrumenti = r.scaduto ? L.l("Il motore non ha risposto entro un minuto.", "The engine did not respond within a minute.") : L.l("Gli strumenti non si leggono. Il motore non ha risposto come doveva.", "The tools can't be read. The engine did not respond as it should.")
         }
     }
 
@@ -983,15 +1468,19 @@ final class Store {
 
     func caricaPosta() async {
         let r = await motore.chiedi(["posta"])
+
+        if r.rifiutataNelBanco { return }
+
+        if Store.inAltraLingua(r) { return }
         if let nuova = try? JSONDecoder().decode(Posta.self, from: r.dati), nuova.ok {
             posta = nuova
             errorePosta = nil
-            if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCachePosta) }
+            if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCachePosta, lingua: r.lingua) }
         } else if posta == nil {
-            errorePosta = r.scaduto ? "The engine did not respond within a minute." : "The mail can't be read. The engine did not respond as it should."
+            errorePosta = r.scaduto ? L.l("Il motore non ha risposto entro un minuto.", "The engine did not respond within a minute.") : L.l("La posta non si legge. Il motore non ha risposto come doveva.", "The mail can't be read. The engine did not respond as it should.")
         } else {
 
-            avviso = "The mail was not re-read. What you see is how it was before the last change."
+            avviso = L.l("La posta non si è riletta. Quello che vedi è com'era prima dell'ultimo cambio.", "The mail was not re-read. What you see is how it was before the last change.")
         }
     }
 
@@ -999,7 +1488,7 @@ final class Store {
         postaInCorso = true
         let r = await motore.chiedi(["posta-sposta", m.casella, m.mittente, categoria, "--perche", perche])
         let esito = try? JSONDecoder().decode(EsitoPosta.self, from: r.dati)
-        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? "The move did not succeed." }
+        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? L.l("Lo spostamento non è riuscito.", "The move did not succeed.") }
         await caricaPosta()
         postaInCorso = false
     }
@@ -1009,7 +1498,7 @@ final class Store {
         postaInCorso = true
         let r = await motore.chiedi(["posta-applica"], scadenza: 600)
         let esito = try? JSONDecoder().decode(EsitoPosta.self, from: r.dati)
-        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? "The rules did not reach Gmail. The engine did not respond as it should." }
+        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? L.l("Le regole non sono arrivate su Gmail. Il motore non ha risposto come doveva.", "The rules did not reach Gmail. The engine did not respond as it should.") }
         await caricaPosta()
         postaInCorso = false
     }
@@ -1018,11 +1507,22 @@ final class Store {
     func caricaContoPosta(rileggi: Bool = false) async {
         contoInLettura = true
         let r = await motore.chiedi(["posta-conto"] + (rileggi ? ["--rileggi"] : []), scadenza: 180)
+
+
+        if r.rifiutataNelBanco {
+            contoInLettura = false
+            return
+        }
+
+        if Store.inAltraLingua(r) {
+            contoInLettura = false
+            return
+        }
         if let nuovo = try? JSONDecoder().decode(ContoPosta.self, from: r.dati), nuovo.ok {
             contoPosta = nuovo
-            if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCacheConto) }
+            if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCacheConto, lingua: r.lingua) }
         } else {
-            avviso = posta?.t("conto_non_letto") ?? "The inbox was not read."
+            avviso = posta?.t("conto_non_letto") ?? L.l("La posta in arrivo non si è letta.", "The inbox was not read.")
         }
         contoInLettura = false
     }
@@ -1031,7 +1531,7 @@ final class Store {
         postaInCorso = true
         let r = await motore.chiedi(["posta-nuovo", n.casella, n.mittente, categoria, "--perche", perche])
         let esito = try? JSONDecoder().decode(EsitoPosta.self, from: r.dati)
-        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? "The move did not succeed." }
+        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? L.l("Lo spostamento non è riuscito.", "The move did not succeed.") }
         await caricaPosta()
         await caricaContoPosta()
         postaInCorso = false
@@ -1042,14 +1542,24 @@ final class Store {
     func caricaFirme(rileggi: Bool = false) async {
         firmeInLettura = true
         let r = await motore.chiedi(["firme"] + (rileggi ? ["--rileggi"] : []), scadenza: 180)
+
+        if r.rifiutataNelBanco {
+            firmeInLettura = false
+            return
+        }
+
+        if Store.inAltraLingua(r) {
+            firmeInLettura = false
+            return
+        }
         if let nuove = try? JSONDecoder().decode(Firme.self, from: r.dati), nuove.ok {
             firme = nuove
             erroreFirme = nil
-            if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCacheFirme) }
+            if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCacheFirme, lingua: r.lingua) }
         } else if firme == nil {
-            erroreFirme = r.scaduto ? "DocuSign and the mail did not respond within three minutes." : "The contracts can't be read. The engine did not respond as it should."
+            erroreFirme = r.scaduto ? L.l("DocuSign e la posta non hanno risposto entro tre minuti.", "DocuSign and the mail did not respond within three minutes.") : L.l("I contratti non si leggono. Il motore non ha risposto come doveva.", "The contracts can't be read. The engine did not respond as it should.")
         } else {
-            avviso = "The contracts were not re-read. What you see is how it was before."
+            avviso = L.l("I contratti non si sono riletti. Quello che vedi è com'era prima.", "The contracts were not re-read. What you see is how it was before.")
         }
         firmeInLettura = false
     }
@@ -1057,14 +1567,14 @@ final class Store {
     func escludiFirma(_ c: ContrattoFirma, perche: String) async {
         let r = await motore.chiedi(["firme-escludi", c.id, c.titolo, "--perche", perche])
         let esito = try? JSONDecoder().decode(EsitoPosta.self, from: r.dati)
-        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? "The contract did not leave the list." }
+        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? L.l("Il contratto non è uscito dalla lista.", "The contract did not leave the list.") }
         await caricaFirme()
     }
 
     func riammettiFirma(_ id: String) async {
         let r = await motore.chiedi(["firme-riammetti", id])
         let esito = try? JSONDecoder().decode(EsitoPosta.self, from: r.dati)
-        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? "The contract did not return to the list." }
+        if let esito, esito.ok { notizia = esito.frase } else { avviso = esito?.frase ?? L.l("Il contratto non è tornato in lista.", "The contract did not return to the list.") }
         await caricaFirme()
     }
 
@@ -1076,18 +1586,28 @@ final class Store {
     func caricaPagine(rileggi: Bool = false) async {
         pagineInLettura = true
         let r = await motore.chiedi(["pagine"] + (rileggi ? ["--rileggi"] : []), scadenza: 60)
+
+        if r.rifiutataNelBanco {
+            pagineInLettura = false
+            return
+        }
+
+        if Store.inAltraLingua(r) {
+            pagineInLettura = false
+            return
+        }
         if let nuove = try? JSONDecoder().decode(Pagine.self, from: r.dati), nuove.ok {
             pagine = nuove
             errorePagine = nil
             pagineNonRilette = false
             pagineLetteAlle = Date()
             registroVisto = Self.dataFile(nuove.registro)
-            if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCachePagine) }
+            if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCachePagine, lingua: r.lingua) }
 
             if let aperta = paginaAperta { paginaAperta = nuove.pagine.first { $0.id == aperta.id } ?? aperta }
             guardaRegistro(nuove)
         } else if pagine == nil {
-            errorePagine = "The pages can't be read. The engine did not respond as it should."
+            errorePagine = L.l("Le pagine non si leggono. Il motore non ha risposto come doveva.", "The pages can't be read. The engine did not respond as it should.")
         } else {
 
             pagineNonRilette = true
@@ -1103,7 +1623,8 @@ final class Store {
 
 
     private func caricaCacheInspiration() {
-        if inspiration == nil, let dati = try? Data(contentsOf: fileCacheInspiration),
+
+        if inspiration == nil, Store.copiaInLingua(fileCacheInspiration, L.corrente), let dati = try? Data(contentsOf: fileCacheInspiration),
            let vecchia = try? JSONDecoder().decode(Inspiration.self, from: dati) {
             inspiration = vecchia
             inspirationLettaAlle = (try? FileManager.default.attributesOfItem(atPath: fileCacheInspiration.path))?[.modificationDate] as? Date
@@ -1112,8 +1633,52 @@ final class Store {
 
 
 
-    func caricaInspiration(motivo: String = "a richiesta") async {
+
+
+
+
+
+
+    func caricaInspiration(motivo: String = "a richiesta", recupero: Bool = false) async {
+        if let corrente = letturaInspiration {
+            let dopo: Task<Void, Never>
+            if let gia = letturaDopo {
+                dopo = gia
+            } else {
+                dopo = Task { @MainActor [weak self] in
+                    await corrente.value
+                    guard let self else { return }
+                    self.letturaDopo = nil
+                    await self.leggiUnaVolta(motivo: "\(motivo), in coda", recupero: recupero)
+                }
+                letturaDopo = dopo
+            }
+            await dopo.value
+            return
+        }
+        await leggiUnaVolta(motivo: motivo, recupero: recupero)
+    }
+
+
+
+    private func leggiUnaVolta(motivo: String, recupero: Bool) async {
+        let t = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.leggiInspiration(motivo: motivo, recupero: recupero)
+        }
+        letturaInspiration = t
+        await t.value
+        if letturaInspiration == t, letturaDopo == nil { letturaInspiration = nil }
+    }
+
+    private func leggiInspiration(motivo: String, recupero: Bool) async {
         inspirationInLettura = true
+        lettureCominciate += 1
+        let numero = lettureCominciate
+
+
+        let percorsiFoto = percorsiSpunto
+        let firmaFoto = percorsiFoto.isEmpty ? "" : await Task.detached { Store.firmaCartelle(percorsiFoto) }.value
         let via = Date()
         let r = await motore.chiedi(["inspiration"], scadenza: 60)
         if modoIstantanea {
@@ -1123,8 +1688,29 @@ final class Store {
 
             Store.misuraBacheca(r.dati)
         }
-        if let nuova = try? JSONDecoder().decode(Inspiration.self, from: r.dati), nuova.ok {
-            inspiration = nuova
+
+
+        if Store.inAltraLingua(r) {
+            inspirationInLettura = false
+            return
+        }
+
+
+        let dati = r.dati
+        let impronta = await Lentezza.fuori { Lentezza.impronta(dati) }
+        let uguale = impronta == improntaBacheca && inspiration != nil
+        let letta: Inspiration?
+        if uguale {
+            letta = inspiration
+            Lentezza.riga("salto bacheca_uguale byte=\(dati.count)")
+        } else {
+            letta = await Lentezza.fuori { Lentezza.decodifica(Inspiration.self, dati, "inspiration") }
+        }
+        if let nuova = letta, nuova.ok {
+            if !uguale {
+                inspiration = nuova
+                improntaBacheca = impronta
+            }
 
 
             if let v = vistaInspiration, nuova.testa?.righeTesta?.contains(where: { $0.vista == v }) != true {
@@ -1138,20 +1724,129 @@ final class Store {
             inspirationLettaAlle = Date()
             fileInspirationVisto = Self.dataFile(nuova.file)
 
-            if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCacheInspiration) }
+            if !uguale, !modoIstantanea, !Store.senzaCache { Store.scriviCacheDietro(dati, fileCacheInspiration, lingua: r.lingua) }
+            lettureRiuscite += 1
+
+
+
+
+
+
+
+
+
+
+            var restano: [String: ParoleInViaggio] = [:]
+            for (k, var p) in paroleInViaggio {
+                if !p.inAttesa, p.dopoLettura < numero, !p.confermato, p.audio, !p.file.isEmpty, !p.mostrate(nuova) {
+                    p.inAttesa = true
+                }
+                if p.inAttesa, !p.mostrate(nuova) {
+                    if Date().timeIntervalSince(p.partito) < Store.attesaAudioMassima {
+                        restano[k] = p
+                    } else {
+                        audiDaParte.append(AudioDaParte(voce: p.voce, file: p.file,
+                                                        frase: nuova.testi["audio_non_preso"] ?? "",
+                                                        secondi: p.secondi, quando: p.quando))
+                    }
+                } else if !p.inAttesa, p.dopoLettura >= numero {
+                    restano[k] = p
+                }
+            }
+            paroleInViaggio = restano
+
+            if !audiDaParte.isEmpty { potaAudiDaParte(nuova) }
             guardaInspiration(nuova)
+
+
+
+
+            let fine = chiudiRecupero(recupero)
+            firmaSpunto = fine && !percorsiFoto.isEmpty
+                ? await Task.detached { Store.firmaCartelle(percorsiFoto) }.value : firmaFoto
+            firmaPercorsi = percorsiFoto
+            guardaSpuntoAperto(dopoLettura: !fine)
             registraLetturaInspiration(motivo, via, esito: "ok, \(r.dati.count) byte")
         } else if inspiration == nil {
             // Inspiration off (no inspiration.archive_dir): the engine answers ok false with the reason.
             let spenta = try? JSONDecoder().decode(Rilettura.self, from: r.dati)
             erroreInspiration = (spenta?.ok == false ? spenta?.messaggio : nil)
-                ?? "The ideas can't be read. The engine did not respond as it should."
-            registraLetturaInspiration(motivo, via, esito: r.scaduto ? "engine timed out" : "response not read")
+                ?? L.l("Gli spunti non si leggono. Il motore non ha risposto come doveva.", "The ideas can't be read. The engine did not respond as it should.")
+            registraLetturaInspiration(motivo, via, esito: r.scaduto ? L.l("motore scaduto", "engine timed out") : L.l("risposta non letta", "response not read"))
+            riprovaSeServe()
+            controllaDopoLetturaFallita(recupero, firmaFoto, percorsiFoto)
         } else {
             inspirationNonRiletta = true
-            registraLetturaInspiration(motivo, via, esito: r.scaduto ? "engine timed out" : "response not read")
+            registraLetturaInspiration(motivo, via, esito: r.scaduto ? L.l("motore scaduto", "engine timed out") : L.l("risposta non letta", "response not read"))
+            riprovaSeServe()
+            controllaDopoLetturaFallita(recupero, firmaFoto, percorsiFoto)
         }
         inspirationInLettura = false
+    }
+
+
+
+    private func chiudiRecupero(_ recupero: Bool) -> Bool {
+        recuperiDiFila = recupero ? recuperiDiFila + 1 : 0
+        return recupero && recuperiDiFila > Store.recuperiDiFilaMassimi
+    }
+
+
+
+
+    private func controllaDopoLetturaFallita(_ recupero: Bool, _ foto: String, _ percorsi: [String]) {
+        guard !chiudiRecupero(recupero), !percorsi.isEmpty, percorsi == percorsiSpunto else { return }
+        cambiatoSpuntoAperto(recupero: true, contro: foto)
+    }
+
+
+
+
+
+    private func riprovaSeServe() {
+        guard !modoIstantanea, !paroleInViaggio.isEmpty, riprovaLettura == nil else { return }
+        guard riprovaVisibile else {
+            riprovaFermata = true
+            return
+        }
+        riprovaLettura = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self, !Task.isCancelled else { return }
+            self.riprovaLettura = nil
+            guard !self.paroleInViaggio.isEmpty else { return }
+            guard self.riprovaVisibile else {
+                self.riprovaFermata = true
+                return
+            }
+            await self.caricaInspiration(motivo: L.l("riprovo a leggere dopo un gesto", "reading again after a gesture"))
+        }
+    }
+
+
+    private var riprovaVisibile: Bool { sezione == .inspiration && finestraAperta }
+
+
+
+    private func fermaORiprendiRiprova() {
+        if riprovaVisibile {
+            guard riprovaFermata else { return }
+            riprovaFermata = false
+            riprovaSeServe()
+        } else if let r = riprovaLettura {
+            r.cancel()
+            riprovaLettura = nil
+            riprovaFermata = true
+        }
+    }
+
+
+    private func potaAudiDaParte(_ i: Inspiration) {
+        let voci = i.voci + i.a_parte
+        audiDaParte.removeAll { a in
+            let nome = URL(fileURLWithPath: a.file).lastPathComponent
+            guard let L = voci.first(where: { $0.id == a.voce })?.lavorazione else { return false }
+            return L.vociFila.contains { !($0.audio?.file ?? "").isEmpty && URL(fileURLWithPath: $0.audio?.file ?? "").lastPathComponent == nome }
+        }
     }
 
 
@@ -1168,7 +1863,7 @@ final class Store {
 
     func apriInspiration() async {
         let fresca = inspirationLettaAlle.map { inspiration != nil && Date().timeIntervalSince($0) < 300 } ?? false
-        if !fresca { await caricaInspiration(motivo: "opening the section") }
+        if !fresca { await caricaInspiration(motivo: L.l("apertura della sezione", "section opened")) }
 
         await leggiFiltriSalvatiInspiration()
     }
@@ -1186,10 +1881,32 @@ final class Store {
 
 
 
+
     func apriImpostazioniInspiration() {
-        schedaImpostazioni = Store.schedaInspiration
+        apriImpostazioni(sezione: Store.schedaInspiration)
+    }
+
+
+
+
+
+
+
+    nonisolated static let sezioniConRighe: Set<String> = ["avvisi", "run", "fonti", "mac", "avanzate"]
+
+    func apriImpostazioni(sezione: String, foglio: String? = nil, riga: String? = nil) {
+        schedaImpostazioni = sezione
+        if let foglio {
+            if sezione == Store.schedaAttivita { Store.sezioneImpostazioni = foglio } else { foglioImpostazioni[sezione] = foglio }
+        }
+
+
+        rigaImpostazioni = Store.sezioniConRighe.contains(sezione) ? riga : nil
         guard !modoIstantanea else { return }
-        NotificationCenter.default.post(name: .apriImpostazioniAttivita, object: nil)
+        impostazioniDaAprire = true
+        NotificationCenter.default.post(name: .apriImpostazioniAttivita,
+                                        object: sezione == Store.schedaAttivita ? foglio : nil)
+        if !finestraAperta { riapriPrincipale?() }
     }
 
 
@@ -1197,21 +1914,47 @@ final class Store {
 
 
     func azioneInspiration(_ argomenti: [String]) async -> String? {
+        await azioneInspirationEsito(argomenti).frase
+    }
+
+
+    func azioneInspirationEsito(_ argomenti: [String]) async -> (frase: String?, esito: EsitoAzione?) {
+        let partito = Date()
         let r = await motore.chiedi(["inspiration"] + argomenti, scadenza: 150)
         let esito = try? JSONDecoder().decode(EsitoAzione.self, from: r.dati)
 
 
-        await caricaInspiration(motivo: "after the gesture \(argomenti.first ?? "")")
-        guard let esito else {
 
 
-            if let frase = nonSoSeAndata { return frase }
 
-            let titolo = parolaInspiration("errore_titolo", "It didn't work")
-            return r.scaduto
-                ? "\(titolo). \(parolaInspiration("motore_scaduto", "The engine did not respond in time. Try again"))"
-                : "\(titolo). The engine did not respond as it should."
+
+
+        let titolo = parolaInspiration("errore_titolo", L.l("Non è andata", "It didn't work"))
+
+
+        let fraseScaduto = parolaInspiration("motore_scaduto", L.l("Il motore non ha risposto in tempo. Riprova", "The engine did not respond in time. Try again"))
+        let senzaEsito = nonSoSeAndata ?? (r.scaduto
+            ? "\(titolo). \(fraseScaduto)"
+            : L.l("\(titolo). Il motore non ha risposto come doveva.", "\(titolo). The engine did not respond as it should."))
+        if esito?.ok != false, var p = ParoleInViaggio(argomenti, quando: partito) {
+            p.dopoLettura = lettureCominciate
+
+            p.confermato = esito?.ok == true
+            if esito == nil { p.frase = senzaEsito }
+            paroleInViaggio[p.voce] = p
+        } else if esito?.ok == false, !(esito?.audio_in_attesa ?? "").isEmpty,
+                  var p = ParoleInViaggio(argomenti, quando: partito) {
+
+
+            p.dopoLettura = lettureCominciate
+            p.inAttesa = true
+            paroleInViaggio[p.voce] = p
         }
+
+
+        let gesto = argomenti.first ?? ""
+        await caricaInspiration(motivo: L.l("dopo il gesto \(gesto)", "after the gesture \(gesto)"))
+        guard let esito else { return (senzaEsito, nil) }
         if esito.ok {
             if let frase = esito.messaggio?.trimmingCharacters(in: .whitespacesAndNewlines), !frase.isEmpty {
                 notizia = frase
@@ -1219,9 +1962,9 @@ final class Store {
 
                 notiziaTask = esito.taskInAttivita.map { NotiziaTask(frase: frase, id: $0) }
             }
-            return nil
+            return (nil, esito)
         }
-        return esito.messaggio ?? parolaInspiration("errore_titolo", "It didn't work")
+        return (esito.messaggio ?? parolaInspiration("errore_titolo", L.l("Non è andata", "It didn't work")), esito)
     }
 
     private func parolaInspiration(_ chiave: String, _ altrimenti: String) -> String {
@@ -1252,17 +1995,17 @@ final class Store {
         riletturaInCorso = true
         let r = await motore.chiedi(["inspiration", "rileggi"], scadenza: 180)
         let esito = try? JSONDecoder().decode(Rilettura.self, from: r.dati)
-        await caricaInspiration(motivo: "after Re-read now")
+        await caricaInspiration(motivo: L.l("dopo Rileggi adesso", "after Re-read now"))
         if let esito {
             riletturaInspiration = esito
         } else if let frase = nonSoSeAndata {
 
             riletturaInspiration = Rilettura(ok: false, messaggio: frase, frase: nil, dettaglio: nil)
         } else {
-            let titolo = parolaInspiration("errore_titolo", "It didn't work")
+            let titolo = parolaInspiration("errore_titolo", L.l("Non è andata", "It didn't work"))
             let perche = r.scaduto
-                ? parolaInspiration("motore_scaduto", "The engine did not respond in time. Try again")
-                : "The engine did not respond as it should."
+                ? parolaInspiration("motore_scaduto", L.l("Il motore non ha risposto in tempo. Riprova", "The engine did not respond in time. Try again"))
+                : L.l("Il motore non ha risposto come doveva.", "The engine did not respond as it should.")
             riletturaInspiration = Rilettura(ok: false, messaggio: "\(titolo). \(perche)", frase: nil, dettaglio: nil)
         }
         riletturaInCorso = false
@@ -1274,8 +2017,18 @@ final class Store {
     func mandaRegistrazione(_ r: Registrazione) async -> String? {
 
         if r.perAttivita { return await mandaDettato(r) }
-        let errore = await azioneInspiration(r.argomenti)
+        let partito = Registratore.iso(Date())
+        let (errore, esito) = await azioneInspirationEsito(r.argomenti)
+
+
+
+        if esito?.ok == false, let f = esito?.audio_da_parte, !f.isEmpty {
+            audiDaParte.append(AudioDaParte(voce: r.voce, file: f, frase: errore ?? "", secondi: r.secondi, quando: partito))
+        }
         Registratore.condiviso.inviata(errore)
+
+
+        if esito?.ok == false, !(esito?.audio_in_attesa ?? "").isEmpty { return nil }
         if let errore { erroreGesto = errore }
         return errore
     }
@@ -1287,7 +2040,7 @@ final class Store {
         guard reg.stato == .registra else { return }
 
         guard reg.voce != Registrazione.attivita else { return }
-        reg.registra("\(motivo) with the microphone on: stopping and sending")
+        reg.registra(L.l("\(motivo) con il microfono acceso: fermo e mando", "\(motivo) with the microphone on: stopping and sending"))
         guard let r = reg.ferma() else { return }
         Task { @MainActor in _ = await self.mandaRegistrazione(r) }
     }
@@ -1297,7 +2050,7 @@ final class Store {
     private func registrazioneAllaChiusura() {
         let reg = Registratore.condiviso
         guard reg.stato == .registra else { return }
-        reg.registra("app closed with the microphone on: stopping and sending")
+        reg.registra(L.l("app chiusa con il microfono acceso: fermo e mando", "app closed with the microphone on: stopping and sending"))
         guard let r = reg.ferma() else { return }
 
         let risposta = motore.chiediSubito(r.perAttivita ? ["cose"] + r.argomentiAttivita : ["inspiration"] + r.argomenti,
@@ -1307,11 +2060,11 @@ final class Store {
 
             let esito = try? JSONDecoder().decode(EsitoVoce.self, from: risposta.dati)
             if esito?.ok == true { Store.segnaDettatoMandato(r.file) }
-            reg.inviata(esito?.ok == true ? nil : (esito?.errore ?? (risposta.scaduto ? "the engine did not respond in time" : "the engine did not respond")))
+            reg.inviata(esito?.ok == true ? nil : (esito?.errore ?? (risposta.scaduto ? L.l("il motore non ha risposto in tempo", "the engine did not respond in time") : L.l("il motore non ha risposto", "the engine did not respond"))))
             return
         }
         let esito = try? JSONDecoder().decode(EsitoAzione.self, from: risposta.dati)
-        reg.inviata(esito?.ok == true ? nil : (esito?.messaggio ?? (risposta.scaduto ? "the engine did not respond in time" : "the engine did not respond")))
+        reg.inviata(esito?.ok == true ? nil : (esito?.messaggio ?? (risposta.scaduto ? L.l("il motore non ha risposto in tempo", "the engine did not respond in time") : L.l("il motore non ha risposto", "the engine did not respond"))))
     }
 
 
@@ -1320,20 +2073,46 @@ final class Store {
 
     func seguiInspiration() async {
         var giri = 0
+
+
+        var uguali = 0
+        var attesa = 0
+
+        var ultima = -1
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(15))
-            guard !Task.isCancelled, sezione == .inspiration, !modoIstantanea, let i = inspiration else { continue }
+
+            guard !Task.isCancelled, sezione == .inspiration, !modoIstantanea, !coperta, let i = inspiration else { continue }
             giri += 1
-            let vive = i.voci.contains { v in
+            attesa += 1
+
+            if inspirationGiro != ultima { uguali = 0 }
+            ultima = inspirationGiro
+
+
+
+            let lavora = i.voci.contains { $0.lavorazione?.lavoroInCorso?.siMuove == true }
+
+            let attende = paroleInViaggio.values.contains(where: \.inAttesa)
+            if lavora || attende { uguali = 0 }
+            let passo = min(8, 1 << min(3, uguali / 20))
+            if attesa < passo { continue }
+            attesa = 0
+            let vive = attende || i.voci.contains { v in
                 guard let L = v.lavorazione else { return false }
                 return L.sessione.aperta || (L.lavoro.avviato && L.lavoro.ritorno == nil)
                     || L.domande.contains { $0.in_trascrizione } || L.perche.correzione_in_trascrizione
                     || L.comprensione?.aperta == true || L.rilettura?.aperta == true
+
+                    || L.lavoroInCorso?.siMuove == true || ["lavora", "ti_aspetta"].contains(L.agenteSpunto?.stato ?? "")
             }
             if vive {
-                await caricaInspiration(motivo: "the 15-second cycle")
+                let prima = inspirationGiro
+                await caricaInspiration(motivo: L.l("giro dei 15 secondi", "15-second round"))
+                uguali = inspirationGiro == prima ? uguali + 1 : 0
+                ultima = inspirationGiro
             } else if giri % 40 == 0, i.ritmo?.acceso == true, (i.da_capire_visti ?? 0) > 0 {
-                await caricaInspiration(motivo: "the ten-minute check")
+                await caricaInspiration(motivo: L.l("controllo dei dieci minuti", "ten-minute check"))
             }
         }
     }
@@ -1343,12 +2122,83 @@ final class Store {
         osservatoreInspiration = Osservatore(percorsi: [cartella]) { [weak self] in self?.cambiataInspiration() }
     }
 
+
+
+
+
+
+
+
+
+
+
+    func guardaSpuntoAperto(dopoLettura: Bool = false) {
+        guard !modoIstantanea else { return }
+        let voce = spuntoAperto.flatMap { id in ((inspiration?.voci ?? []) + (inspiration?.a_parte ?? [])).first { $0.id == id } }
+        guard sezione == .inspiration, finestraAperta, let cartella = voce?.lavorazione?.cartella, !cartella.isEmpty else {
+            attesaSpunto?.cancel()
+            attesaSpunto = nil
+            osservatoreSpunto = nil
+            percorsiSpunto = []
+            return
+        }
+        let fm = FileManager.default
+        let percorsi = [cartella, cartella + "/rilettura"].filter { fm.fileExists(atPath: $0) }
+        let riacceso = percorsi != percorsiSpunto
+        if riacceso {
+            percorsiSpunto = percorsi
+            osservatoreSpunto = Osservatore(percorsi: percorsi) { [weak self] in self?.cambiatoSpuntoAperto() }
+        }
+
+
+
+        let stesse = !firmaPercorsi.isEmpty && percorsi.first == firmaPercorsi.first
+        if dopoLettura || (riacceso && stesse) { cambiatoSpuntoAperto(recupero: dopoLettura) }
+    }
+
+
+
+
+
+    private func cambiatoSpuntoAperto(recupero: Bool = false, contro: String? = nil) {
+        attesaSpunto?.cancel()
+        let lavoro = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.percorsiSpunto.isEmpty else { return }
+
+
+                guard self.letturaInspiration == nil else { return }
+                let percorsi = self.percorsiSpunto
+
+                let firma = await Task.detached { Store.firmaCartelle(percorsi) }.value
+                guard percorsi == self.percorsiSpunto, firma != (contro ?? self.firmaSpunto),
+                      self.letturaInspiration == nil else { return }
+                await self.caricaInspiration(motivo: recupero ? L.l("lo spunto aperto è cambiato mentre leggevo", "the open idea changed while reading")
+                                                              : L.l("lo spunto aperto è cambiato", "the open idea changed"), recupero: recupero)
+            }
+        }
+        attesaSpunto = lavoro
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: lavoro)
+    }
+
+
+    nonisolated static func firmaCartelle(_ percorsi: [String]) -> String {
+        let fm = FileManager.default
+        return percorsi.map { p in
+            let nomi = ((try? fm.contentsOfDirectory(atPath: p)) ?? []).filter { !$0.hasSuffix(".log") }.sorted()
+            return nomi.map { n -> String in
+                let d = (try? fm.attributesOfItem(atPath: p + "/" + n))?[.modificationDate] as? Date
+                return "\(n)@\(d?.timeIntervalSince1970 ?? 0)"
+            }.joined(separator: "|")
+        }.joined(separator: "#")
+    }
+
     private func cambiataInspiration() {
         attesaInspiration?.cancel()
         let lavoro = DispatchWorkItem { [weak self] in
             Task { @MainActor in
                 guard let self, Self.dataFile(self.inspiration?.file) != self.fileInspirationVisto else { return }
-                await self.caricaInspiration(motivo: "the export changed")
+                await self.caricaInspiration(motivo: L.l("l'esportazione è cambiata", "the export changed"))
             }
         }
         attesaInspiration = lavoro
@@ -1413,7 +2263,7 @@ final class Store {
 
     func faiAnteprime(forza: Bool = false) {
         let pressione = stato?.memoria?.pressione_pct ?? 100
-        let tranquillo = runVivo == nil && stato?.da_fuori.attivo != true && pressione < 50
+        let tranquillo = runVivo == nil && stato?.da_fuori.attivo != true && pressione < (stato?.memoria?.ok ?? 50)
         fotografo?.prossima(permesso: forza || (sezione == .pagine && !coperta && tranquillo))
     }
 
@@ -1457,7 +2307,7 @@ final class Store {
             soglie = soglie.filter { $0.sezione != "drive" } + nuova.soglie
             erroreDrive = nil
         } else if drive == nil {
-            erroreDrive = r.scaduto ? "The engine did not respond within a minute." : "The Drive card can't be read."
+            erroreDrive = r.scaduto ? L.l("Il motore non ha risposto entro un minuto.", "The engine did not respond within a minute.") : L.l("La scheda di Drive non si legge.", "The Drive card can't be read.")
         }
     }
 
@@ -1480,18 +2330,45 @@ final class Store {
     }
 
 
+
+
     func imposta(_ s: Soglia, _ valore: ValoreSoglia) async {
-        guard !modoIstantanea, sogliaInScrittura == nil else { return }
-        sogliaInScrittura = s.id
-        defer { sogliaInScrittura = nil }
-        let r = await motore.chiedi(["imposta", s.sezione, s.chiave, valore.testo])
+        guard !modoIstantanea, !soglieInScrittura.contains(s.id) else { return }
+        soglieInScrittura.insert(s.id)
+        defer { soglieInScrittura.remove(s.id) }
+        let prima = codaSoglie
+        let giro = Task { @MainActor [weak self] in
+            await prima?.value
+            await self?.scriviSoglia(s, valore)
+        }
+        codaSoglie = giro
+        await giro.value
+    }
+
+    private func scriviSoglia(_ s: Soglia, _ valore: ValoreSoglia) async {
+
+
+
+
+
+        if paroleImpostazioni.isEmpty { await caricaSoglieTutte() }
+        let chi = paroleImpostazioni.isEmpty ? [] : ["--da", "owner"]
+        let r = await motore.chiedi(["imposta"] + chi + [s.sezione, s.chiave, valore.testo])
         let esito = try? JSONDecoder().decode(EsitoSoglie.self, from: r.dati)
         if let nuove = esito?.soglie { soglie = nuove }
+
+
+        if (try? JSONDecoder().decode(EsitoSoglieTutte.self, from: r.dati))?.soglie_tutte != nil {
+            leggiSoglieTutte(r.dati)
+        } else if !soglieTutte.isEmpty {
+            await caricaSoglieTutte()
+        }
         if esito?.ok == true {
-            erroreSoglia = nil
+
+            rifiutiSoglie[s.id] = nil
             if s.sezione == "drive" { await caricaDrive() }
         } else {
-            erroreSoglia = esito?.errore ?? "The threshold was not written. The engine did not respond."
+            rifiutiSoglie[s.id] = esito?.errore ?? L.l("La soglia non è stata scritta. Il motore non ha risposto.", "The threshold was not written. The engine did not respond.")
         }
     }
 
@@ -1550,15 +2427,26 @@ final class Store {
         guard let id = runSeguito else { return }
         let r = await motore.chiedi(["run", id])
         guard let esito = try? JSONDecoder().decode(Esito.self, from: r.dati), esito.ok == true else { return }
-        avanzamento = esito.avanzamento
-        rigaRun = esito.riga
-        comandiRun = esito.comandi ?? comandiRun
-        if let av = esito.avanzamento {
-            notaAvanzamento(chiave: id, nome: esito.run?.nome ?? stato?.run_app?.nome ?? "Il run", av: av)
-        }
+        esitoDelRun(esito, id: id)
         if esito.run?.vivo == false {
 
             await aggiorna()
+        }
+    }
+
+
+
+
+    func esitoDelRun(_ esito: Esito, id: String) {
+        avanzamento = esito.avanzamento
+        rigaRun = esito.riga
+        comandiRun = esito.comandi ?? comandiRun
+        consegnaNotificheDelRun(esito.notifiche)
+        if let av = esito.avanzamento {
+
+
+            let vivo = stato?.run_app.flatMap { $0.run_id == id ? $0 : nil } ?? esito.run ?? stato?.run_app
+            notaAvanzamento(chiave: id, nome: vivo?.nomeAVista(comeLaTesta: true, altrimenti: L.l("Il run", "The run")) ?? L.l("Il run", "The run"), av: av)
         }
     }
 
@@ -1592,6 +2480,8 @@ final class Store {
     var occupato: Bool { lanciando || !(stato?.azioni.possibile ?? false) || daCache }
 
 
+
+
     func lancia(tipo: String, arg: String = "", consentiSpesa: Bool = false, spesa: [String]? = nil) async {
         guard !lanciando else { return }
         lanciando = true
@@ -1604,14 +2494,14 @@ final class Store {
         if let spesa { args += ["--spesa", spesa.joined(separator: ",")] }
         let r = await motore.chiedi(args)
         guard let esito = try? JSONDecoder().decode(Esito.self, from: r.dati) else {
-            avviso = "The run did not start. The engine did not respond."
+            avviso = L.l("Il run non è partito. Il motore non ha risposto.", "The run did not start. The engine did not respond.")
             return
         }
         if esito.ok == true {
 
             await aggiorna()
         } else {
-            avviso = "The run did not start. " + (esito.errore ?? "")
+            avviso = L.l("Il run non è partito. ", "The run did not start. ") + (esito.errore ?? "")
         }
     }
 
@@ -1634,14 +2524,14 @@ final class Store {
         struct Esito: Decodable { let ok: Bool?; let tolti: Int?; let perche: String? }
         let r = await motore.chiedi(["pulisci-lock"])
         guard let e = try? JSONDecoder().decode(Esito.self, from: r.dati) else {
-            avviso = "The locks were not removed. The engine did not respond."
+            avviso = L.l("I blocchi non si sono tolti. Il motore non ha risposto.", "The locks were not removed. The engine did not respond.")
             return
         }
         if e.ok == true {
             let n = e.tolti ?? 0
-            notizia = n == 0 ? "There were no leftover locks to remove." : (n == 1 ? "Removed one leftover lock." : "Removed \(n) leftover locks.")
+            notizia = n == 0 ? L.l("Non c'erano blocchi rimasti da togliere.", "There were no leftover locks to remove.") : (n == 1 ? L.l("Tolto un blocco rimasto.", "Removed one leftover lock.") : L.l("Tolti \(n) blocchi rimasti.", "Removed \(n) leftover locks."))
         } else {
-            avviso = e.perche ?? "The locks were not removed."
+            avviso = e.perche ?? L.l("I blocchi non si sono tolti.", "The locks were not removed.")
         }
         await aggiorna()
     }
@@ -1654,7 +2544,7 @@ final class Store {
            let s = e.url, let url = URL(string: s), url.scheme == "https" {
             NSWorkspace.shared.open(url)
         } else {
-            avviso = "The DocuSign consent page does not open. " + ((try? JSONDecoder().decode(Esito.self, from: r.dati))?.perche ?? "")
+            avviso = L.l("La pagina del consenso di DocuSign non si apre. ", "The DocuSign consent page does not open. ") + ((try? JSONDecoder().decode(Esito.self, from: r.dati))?.perche ?? "")
         }
     }
 
@@ -1664,16 +2554,17 @@ final class Store {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-a", nome]
-        do { try p.run() } catch { avviso = "\(nome) does not open from here. Open it from Launchpad." }
+        do { try p.run() } catch { avviso = L.l("\(nome) non si apre da qui. Aprila dal Launchpad.", "\(nome) does not open from here. Open it from Launchpad.") }
     }
 
 
 
     static func dettaglio(_ d: Diagnosi) -> String {
-        var righe = ["SBK · \(d.stadio ?? d.passo ?? d.sorgente ?? "") · \(d.id)", "\(d.causa) \(d.rimedio)"]
-        if let riga = d.riga, !riga.isEmpty { righe.append("Line: \(riga)") }
-        if let log = d.log { righe.append("Log: \(log)" + (d.rc.map { " (exit \($0))" } ?? "")) }
-        if let nota = d.nota, !nota.isEmpty { righe.append("Note: \(nota)") }
+
+        var righe = ["\(NomeApp.sigla()) · \(d.stadio ?? d.passo ?? d.sorgente ?? "") · \(d.id)", "\(d.causa) \(d.rimedio)"]
+        if let riga = d.riga, !riga.isEmpty { righe.append(L.l("Riga: \(riga)", "Line: \(riga)")) }
+        if let log = d.log { righe.append("Log: \(log)" + (d.rc.map { L.l(" (uscita \($0))", " (exit \($0))") } ?? "")) }
+        if let nota = d.nota, !nota.isEmpty { righe.append(L.l("Nota: \(nota)", "Note: \(nota)")) }
         return righe.joined(separator: "\n")
     }
 
@@ -1697,19 +2588,19 @@ final class Store {
         let r = await motore.chiedi(["agente", testo])
         guard let e = try? JSONDecoder().decode(Esito.self, from: r.dati) else {
 
-            avviso = "I don't know if the agent started. Check the terminal before trying again."
+            avviso = L.l("Non so se l'agente è partito. Guarda \(NomeTerminale.sopra) prima di riprovare.", "I don't know if the agent started. Check \(NomeTerminale.sopra) before trying again.")
             return
         }
         if e.ok == true {
             avviso = nil
-            notizia = e.frase ?? "I opened the agent on the terminal with the detail, it starts on its own."
+            notizia = e.frase ?? L.l("Ho aperto l'agente \(NomeTerminale.sopra) col dettaglio, parte da solo.", "I opened the agent \(NomeTerminale.sopra) with the detail, it starts on its own.")
             return
         }
         if e.appunti == true, let t = e.testo, !t.isEmpty {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(t, forType: .string)
         }
-        avviso = e.perche ?? "I don't know if the agent started. Check the terminal before trying again."
+        avviso = e.perche ?? L.l("Non so se l'agente è partito. Guarda \(NomeTerminale.sopra) prima di riprovare.", "I don't know if the agent started. Check \(NomeTerminale.sopra) before trying again.")
     }
 
     func apriAgente(_ d: Diagnosi) async {
@@ -1726,21 +2617,21 @@ final class Store {
     func fermo(_ azione: Azione) -> String? {
         switch azione.tipo {
         case "da_sola":
-            if lanciando { return "Starting." }
-            guard let d = stato?.da_sola?[azione.arg ?? ""] else { return "Checking what's running, one moment." }
+            if lanciando { return L.l("Sta partendo.", "Starting.") }
+            guard let d = stato?.da_sola?[azione.arg ?? ""] else { return L.l("Controllo cosa gira, un momento.", "Checking what's running, one moment.") }
             return d.possibile ? nil : d.perche
         case "l0", "modo", "full", "full_completa", "stadio":
             guard occupato else { return nil }
-            return daCache ? "Checking what's running, one moment." : (stato?.azioni.perche ?? "A run is already going.")
+            return daCache ? L.l("Controllo cosa gira, un momento.", "Checking what's running, one moment.") : (stato?.azioni.perche ?? L.l("Gira già un run.", "A run is already going."))
         case "pulisci_lock":
-            return runVivo != nil || stato?.da_fuori.attivo == true ? "A run is going, its locks are live and not touched." : nil
+            return runVivo != nil || stato?.da_fuori.attivo == true ? L.l("Gira un run, i suoi blocchi sono vivi e non si toccano.", "A run is going, its locks are live and not touched.") : nil
         case "copia_per_claude":
 
-            return apriAgenteInCorso ? "Opening the agent on the terminal." : nil
+            return apriAgenteInCorso ? L.l("Sto aprendo l'agente \(NomeTerminale.sopra).", "Opening the agent \(NomeTerminale.sopra).") : nil
         case "riprendi":
-            guard let r = stato?.ripresa else { return "There is no full run to resume." }
+            guard let r = stato?.ripresa else { return L.l("Non c'è un full run da riprendere.", "There is no full run to resume.") }
             if !r.possibile { return r.perche }
-            return occupato ? (daCache ? "Checking what's running, one moment." : (stato?.azioni.perche ?? "A run is already going.")) : nil
+            return occupato ? (daCache ? L.l("Controllo cosa gira, un momento.", "Checking what's running, one moment.") : (stato?.azioni.perche ?? L.l("Gira già un run.", "A run is already going."))) : nil
         default:
             return nil
         }
@@ -1754,10 +2645,10 @@ final class Store {
         await Avvisi.chiediPermesso()
         let r = await motore.chiedi(["scarica-fonte", sid])
         guard let esito = try? JSONDecoder().decode(Esito.self, from: r.dati) else {
-            avviso = "The download did not start. The engine did not respond."
+            avviso = L.l("Lo scarico non è partito. Il motore non ha risposto.", "The download did not start. The engine did not respond.")
             return
         }
-        if esito.ok != true { avviso = "The download did not start. " + (esito.errore ?? "") }
+        if esito.ok != true { avviso = L.l("Lo scarico non è partito. ", "The download did not start. ") + (esito.errore ?? "") }
         await aggiorna()
     }
 
@@ -1770,10 +2661,10 @@ final class Store {
         await Avvisi.chiediPermesso()
         let r = await motore.chiedi(["trascrivi-memo"])
         guard let esito = try? JSONDecoder().decode(Esito.self, from: r.dati) else {
-            avviso = "The transcription did not start. The engine did not respond."
+            avviso = L.l("La trascrizione non è partita. Il motore non ha risposto.", "The transcription did not start. The engine did not respond.")
             return
         }
-        if esito.ok != true { avviso = "The transcription did not start. " + (esito.errore ?? "") }
+        if esito.ok != true { avviso = L.l("La trascrizione non è partita. ", "The transcription did not start. ") + (esito.errore ?? "") }
         await aggiorna()
     }
 
@@ -1832,7 +2723,7 @@ final class Store {
             verifiche = nuove
             erroreVerifiche = nil
         } else if verifiche == nil {
-            erroreVerifiche = r.scaduto ? "The engine did not respond within a minute." : "The contacts to verify can't be read."
+            erroreVerifiche = r.scaduto ? L.l("Il motore non ha risposto entro un minuto.", "The engine did not respond within a minute.") : L.l("I contatti da verificare non si leggono.", "The contacts to verify can't be read.")
         }
     }
 
@@ -1841,7 +2732,7 @@ final class Store {
         let emails = email.map { [$0] } ?? caso.candidati.map(\.email)
         let r = await motore.chiedi(["verifica", caso.fonte, caso.chiave, esito] + emails)
         guard r.codice == 0 else {
-            avviso = "The answer was not saved. The engine did not respond as it should."
+            avviso = L.l("La risposta non si è salvata. Il motore non ha risposto come doveva.", "The answer was not saved. The engine did not respond as it should.")
             return
         }
         ultimaVerifica = caso
@@ -1852,18 +2743,18 @@ final class Store {
 
             if v.casi.count < 20, v.totale > v.casi.count { await caricaVerifiche() }
         }
-        notizia = "Marked. It takes effect from the next contact-merge cycle."
+        notizia = L.l("Segnato. Vale dal prossimo giro dell'unione dei contatti.", "Marked. It takes effect from the next contact-merge cycle.")
     }
 
     func annullaUltimaVerifica() async {
         let r = await motore.chiedi(["verifica-annulla"])
         guard r.codice == 0 else {
-            avviso = "I could not undo the last answer."
+            avviso = L.l("Non sono riuscito ad annullare l'ultima risposta.", "I could not undo the last answer.")
             return
         }
         ultimaVerifica = nil
         await caricaVerifiche()
-        notizia = "Last answer undone, the contact is back in the list."
+        notizia = L.l("Ultima risposta annullata, il contatto è di nuovo in lista.", "Last answer undone, the contact is back in the list.")
     }
 
 
@@ -1874,7 +2765,7 @@ final class Store {
             regole = nuove
             erroreRegole = nil
         } else if regole == nil {
-            erroreRegole = r.scaduto ? "The engine did not respond within a minute." : "The rules can't be read. The engine did not respond as it should."
+            erroreRegole = r.scaduto ? L.l("Il motore non ha risposto entro un minuto.", "The engine did not respond within a minute.") : L.l("Le regole non si leggono. Il motore non ha risposto come doveva.", "The rules can't be read. The engine did not respond as it should.")
         }
     }
 
@@ -1892,7 +2783,7 @@ final class Store {
         datiRisultati = esito?.risultati ?? []
         datiSecondi = esito?.secondi
         if esito?.ok != true {
-            datiErrore = esito?.errore ?? (r.scaduto ? "The search did not respond in time." : "The search failed.")
+            datiErrore = esito?.errore ?? (r.scaduto ? L.l("La ricerca non ha risposto in tempo.", "The search did not respond in time.") : L.l("La ricerca non è riuscita.", "The search failed."))
         }
     }
 
@@ -1902,7 +2793,7 @@ final class Store {
         vistaRegole = vista
         soloDaSistemare = false
         regoleAperte.insert(chiave)
-        sezione = .regole
+        vaiA(.regole)
         regolaVaiA = nil
 
         DispatchQueue.main.async { self.regolaVaiA = chiave }
@@ -1919,7 +2810,7 @@ final class Store {
         let ultima = await motore.chiedi(["stima", "--ultima"])
         if let e = try? JSONDecoder().decode(EsitoStima.self, from: ultima.dati) { stima = e.stima }
         guard !(stato?.da_fuori.attivo ?? false), runVivo == nil else {
-            erroreStima = "The pipeline is already running, the estimate recalculates when it finishes."
+            erroreStima = L.l("Gira già la pipeline, la stima si ricalcola quando finisce.", "The pipeline is already running, the estimate recalculates when it finishes.")
             return
         }
         stimaInCorso = true
@@ -1929,16 +2820,18 @@ final class Store {
             if e.ok == true, let s = e.stima {
                 stima = s
             } else {
-                erroreStima = e.errore ?? "The estimate did not arrive."
+                erroreStima = e.errore ?? L.l("La stima non è arrivata.", "The estimate did not arrive.")
             }
         } else {
-            erroreStima = r.scaduto ? "The count exceeded 30 minutes." : "The estimate did not arrive."
+            erroreStima = r.scaduto ? L.l("Il conteggio ha superato 30 minuti.", "The count exceeded 30 minutes.") : L.l("La stima non è arrivata.", "The estimate did not arrive.")
         }
     }
 
 
     func apri(_ voce: VoceMenu) {
-        if voce.tipo == "full" {
+
+
+        if voce.tipo == "run" || (voce.tipo == "full" && stato?.azioni.foglio_run?.valore == nil) {
             foglio = .fullRun
         } else if voce.spesa {
             apriSpesa(voce.tipo == "modo" ? voce.arg : voce.tipo)
@@ -1951,6 +2844,10 @@ final class Store {
 
 
     func apriSpesa(_ tipo: String = "full_completa") {
+
+
+
+        if stato?.azioni.runUnico == true { foglio = .fullRun; return }
         spesaScelta = []
         foglio = .completa(tipo)
     }
@@ -1982,6 +2879,9 @@ final class Store {
             }
         case "full":
             foglio = .fullRun
+
+        case "run":
+            foglio = .fullRun
         case "full_completa", "stima":
             apriSpesa()
         case "come_si_fa":
@@ -1994,13 +2894,17 @@ final class Store {
                 foglio = .comeSiFa([f])
             }
         case "apri_run":
-            sezione = .run
+
+
+            apriRun(azione.arg)
         case "copie":
             foglio = .copie
         case "verifiche":
             foglio = .verifiche
         case "strumenti":
-            sezione = .strumenti
+            apri(Oggetto(tipo: "strumenti", id: azione.arg ?? oggetto?.id ?? ""))
+        case "apri":
+            if let oggetto { apri(oggetto) }
         case "riprendi":
             if let r = stato?.ripresa { foglio = .riprendi(r) }
         case "stadio":
@@ -2020,7 +2924,10 @@ final class Store {
                 Task { await apriAgente(d) }
             }
         default:
-            if let oggetto { scegli(oggetto) }
+
+            if let fai = RegistroSezioni.azioni[azione.tipo] {
+                fai(self, azione, oggetto)
+            } else if let oggetto { scegli(oggetto) }
         }
     }
 
@@ -2040,18 +2947,42 @@ final class Store {
                 selezione = .fonte(f.id)
             }
         case "run":
-            sezione = .run
+            apriRun(oggetto.id)
             return
         case "copie":
             foglio = .copie
             return
         case "strumenti":
-            sezione = .strumenti
+            apri(oggetto)
             return
         default:
+
+            if RegistroSezioni.tipiCheSiAprono.contains(oggetto.tipo) { apri(oggetto) }
             return
         }
+
+
+
+        if !paginaUsaDettaglio {
+            vaiA(oggetto.tipo == "fonte" || oggetto.tipo == "gruppo" ? .fonti : .pipeline)
+        }
         ispettore = true
+    }
+
+
+
+
+    func apriRun(_ id: String?) {
+        let runs = stato?.runs ?? []
+        let vivo = runVivo != nil || stato?.da_fuori.attivo == true
+        if !vivo {
+            if let id, runs.contains(where: { $0.run_id == id }), runs.last?.run_id != id {
+                runScelto = id
+            } else if id != nil {
+                runScelto = nil
+            }
+        }
+        vaiA(.run)
     }
 
     func scegliCartella() {
@@ -2059,10 +2990,115 @@ final class Store {
         pannello.canChooseDirectories = true
         pannello.canChooseFiles = false
         pannello.allowsMultipleSelection = false
-        pannello.message = "Choose the SBK folder"
+        pannello.message = L.l("Scegli la cartella di SBK", "Choose the SBK folder")
         if pannello.runModal() == .OK, let url = pannello.url {
             radice = url.path
             Task { await aggiorna(fresco: true) }
         }
     }
+
+    var modificheAperte = false
+
+    var modifiche: RispostaModifiche?
+
+    func caricaModifiche() async {
+        let r = await motore.chiedi(["modifiche"], scadenza: 20)
+        if let m = try? JSONDecoder().decode(RispostaModifiche.self, from: r.dati), m.ok { modifiche = m }
+    }
+
+
+    var schedaStrumenti: String?
+
+
+    var codePassi: [String: [String: CodaPasso]] = [:]
+
+
+    var foglioRunInScena = false
+
+
+
+    @ObservationIgnored var compitoControlli: Task<Void, Never>?
+
+    @ObservationIgnored var tocchiControlli = 0
+
+
+    @ObservationIgnored var compitoRipartenza: Task<Void, Never>?
+    @ObservationIgnored var sguardiRipartenza = 0
+
+
+    var soglieTutte: [SogliaTutta] = []
+
+
+
+
+
+
+    var tagPagine: String?
+    var organizzazioniChiuse: Set<String> = []
+    var tagNuovoPer: String?
+    var esitoPagine: String?
+    @ObservationIgnored var scelteVistaPagineLette = false
+
+
+
+
+    func leggiScelteVistaPagine() {
+        guard !scelteVistaPagineLette else { return }
+        scelteVistaPagineLette = true
+        guard !modoIstantanea else { return }
+        let d = UserDefaults.standard
+        vistaPagine = d.string(forKey: "pagineVista").flatMap(VistaPagine.init(rawValue:)) ?? .progetto
+        if d.object(forKey: "pagineNascondiProve") != nil { nascondiProve = d.bool(forKey: "pagineNascondiProve") }
+        filtroPagine = d.string(forKey: "pagineFiltro")
+        tagPagine = d.string(forKey: "pagineTag")
+        organizzazioniChiuse = Set(d.stringArray(forKey: "pagineOrgChiuse") ?? [])
+    }
+
+
+    func ricordaScelteVistaPagine() {
+        guard !modoIstantanea, scelteVistaPagineLette else { return }
+        let d = UserDefaults.standard
+        d.set(vistaPagine.rawValue, forKey: "pagineVista")
+        d.set(nascondiProve, forKey: "pagineNascondiProve")
+        if let f = filtroPagine { d.set(f, forKey: "pagineFiltro") } else { d.removeObject(forKey: "pagineFiltro") }
+        if let t = tagPagine { d.set(t, forKey: "pagineTag") } else { d.removeObject(forKey: "pagineTag") }
+        d.set(organizzazioniChiuse.sorted(), forKey: "pagineOrgChiuse")
+    }
+
+
+
+    func gestoPagina(_ verbo: String, _ id: String, _ valore: String? = nil) async {
+        esitoPagine = nil
+        let r = await motore.chiedi(["pagine-gesto", verbo, id] + (valore.map { [$0] } ?? []), scadenza: 30)
+        guard let nuove = try? JSONDecoder().decode(Pagine.self, from: r.dati), nuove.ok else {
+            esitoPagine = pagine?.t("scelta_non_salvata")
+            return
+        }
+        pagine = nuove
+        if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCachePagine, lingua: r.lingua) }
+        if let aperta = paginaAperta { paginaAperta = nuove.pagine.first { $0.id == aperta.id } ?? aperta }
+        if nuove.esito?.ok == false { esitoPagine = nuove.esito?.frase }
+
+        if let t = tagPagine, nuove.tag_noti?.contains(where: { $0.nome.caseInsensitiveCompare(t) == .orderedSame }) == false,
+           verbo == "togli-tag" {
+            tagPagine = nil
+            ricordaScelteVistaPagine()
+        }
+    }
+
+
+
+    func chiediTutteLeAnteprime() {
+        for p in pagine?.pagine ?? [] where p.copia != nil && p.capofamiglia != false {
+            _ = anteprima(p)
+        }
+    }
+
+
+    var generaleAperti: Set<String> = []
+
+    var avvisiInGesto: Set<String> = []
+
+    var avvisiInNotifica: Set<String> = []
+
 }

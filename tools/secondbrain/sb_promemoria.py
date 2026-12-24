@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mirrors the SecondBrain tasks into a list in Apple Reminders, and brings back what you did on the phone.
+"""Mirrors the app's tasks into a list in Apple Reminders, and brings back what you did on the phone.
 
 The tasks engine (sb_attivita.py) stays the source. The Swift helper promemoria/SBPromemoria.swift reads and
 writes Reminders (it holds the macOS permission); this module decides. Checking a reminder closes the task,
@@ -43,8 +43,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sb_attivita as A  # noqa: E402
+from sb_nomi_edizione import SIGLA as SIGLA_APP  # noqa: E402
 
-LISTA = "SBK"
+
+
+LISTA = SIGLA_APP
 URL = "secondbrain://attivita/"
 DA = "promemoria"
 NOTE_MAX = 600

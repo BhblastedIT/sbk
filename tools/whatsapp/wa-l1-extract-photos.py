@@ -11,14 +11,11 @@ Output: <data root>/whatsapp/photos/.
 
 The pipeline runs it only when you ask (xs-pipeline-run.py --ingest --whatsapp-extras), with no
 options and after the WhatsApp L1: local classification and OCR only (tesseract if installed),
-nothing leaves your machine. With --vision it SENDS PHOTOS TO THE
-ANTHROPIC API for a description; it needs ANTHROPIC_API_KEY and only runs when you add the flag.
+nothing leaves your machine.
 
     uv run python tools/whatsapp/wa-l1-extract-photos.py --dry-run
     uv run python tools/whatsapp/wa-l1-extract-photos.py                 # local only
-    uv run python tools/whatsapp/wa-l1-extract-photos.py --vision        # sends photos to the API
 """
-
 
 
 
@@ -51,7 +48,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import re
 import sys
 import time
@@ -74,7 +70,9 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from sbk_config import DATA_ROOT  # noqa: E402
+
+
+from sbk_config import DATA_ROOT, safe_write_json  # noqa: E402
 
 
 
@@ -100,8 +98,9 @@ SCREENSHOT_MIN_RATIO = 1.8
 SCREENSHOT_MIN_WIDTH = 300
 
 
+
+
 BUSINESS_KEYWORDS = {
-    # Default business/document keywords; load from user config.
     "contratto",
     "progetto",
     "sito",
@@ -463,95 +462,7 @@ def _ocr_worker(args: tuple) -> tuple[str, str, str]:
 
 
 
-def describe_with_vision(
-    photo_path: str,
-    context_hint: str = "",
-    chat_name: str = "",
-) -> str:
-    ""
 
-
-
-    try:
-        import base64
-
-        import anthropic  # noqa: F401 — probe installation; actual client via factory
-    except ImportError:
-        log.warning("anthropic package not installed, skipping vision")
-        return ""
-
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-    if not api_key:
-        log.warning("ANTHROPIC_API_KEY not set, skipping vision")
-        return ""
-
-    try:
-
-        path = Path(photo_path)
-        if not path.exists():
-            return ""
-
-
-        ext = path.suffix.lower()
-        media_types = {
-            ".jpg": "image/jpeg",
-            ".jpeg": "image/jpeg",
-            ".png": "image/png",
-            ".webp": "image/webp",
-        }
-        media_type = media_types.get(ext, "image/jpeg")
-
-        image_data = base64.b64encode(path.read_bytes()).decode("utf-8")
-
-
-        context_str = ""
-        if context_hint:
-            context_str = f" The conversation context mentions: {context_hint}."
-        if chat_name:
-            context_str += f" This is from a WhatsApp chat with {chat_name}."
-
-        prompt = (
-            f"Describe this image concisely in 1-3 sentences.{context_str} "
-            "Focus on: what it shows, any text visible, and why someone might "
-            "have shared it in a business conversation. "
-            "If it's a screenshot, extract the key information. "
-            "If it's a document photo, describe what document it is. "
-            "If it's a casual photo (selfie, food, meme), just say 'casual photo' briefly."
-        )
-
-        _CROSS_SOURCE_DIR = Path(__file__).resolve().parent.parent / "cross-source"
-        if str(_CROSS_SOURCE_DIR) not in sys.path:
-            sys.path.insert(0, str(_CROSS_SOURCE_DIR))
-        from xs_anthropic_client import get_client
-
-        client = get_client()
-        response = client.messages.create(
-            model="claude-sonnet-4-20250514",
-            max_tokens=300,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": media_type,
-                                "data": image_data,
-                            },
-                        },
-                        {
-                            "type": "text",
-                            "text": prompt,
-                        },
-                    ],
-                }
-            ],
-        )
-        return response.content[0].text.strip()
-    except Exception as e:
-        log.warning("Vision API failed for %s: %s", photo_path, e)
-        return f"[VISION_ERROR: {e}]"
 
 
 
@@ -573,7 +484,8 @@ def load_top_chat_slugs(top_n: int) -> list[str]:
         import rumore
 
         rumorosi = rumore.gruppi_rumore()
-    except ImportError:  # pragma: no cover - fuori dal repo
+
+    except ImportError:  # pragma: no cover
         rumorosi = set()
     chats = [c for c in chats if f"{c.get('sanitized_name', '')}.json" not in rumorosi]
     chats.sort(key=lambda c: c.get("message_count", 0), reverse=True)
@@ -643,7 +555,6 @@ def run_pipeline(
     person_filter: str | None = None,
     workers: int | None = DEFAULT_WORKERS,
     dry_run: bool = False,
-    enable_vision: bool = False,
     skip_ocr: bool = False,
     resume: bool = False,
 ) -> dict:
@@ -760,10 +671,7 @@ def run_pipeline(
 
     if not dry_run:
         PHOTOS_DIR.mkdir(parents=True, exist_ok=True)
-        CLASSIFICATION_FILE.write_text(
-            json.dumps(classification, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        safe_write_json(CLASSIFICATION_FILE, classification)
         log.info("Classification written: %s", CLASSIFICATION_FILE)
 
 
@@ -810,7 +718,7 @@ def run_pipeline(
             ocr_count = 0
 
             effective_workers = min(_quanti_processi(workers), len(ocr_tasks))
-            log.info("Processi per l'OCR: %d", effective_workers)
+            log.info("Processes for OCR: %d", effective_workers)
 
             if effective_workers > 1:
                 with ProcessPoolExecutor(max_workers=effective_workers) as executor:
@@ -863,55 +771,6 @@ def run_pipeline(
 
 
 
-    if enable_vision:
-        log.info("=" * 60)
-        log.info("PHASE 3: Vision description (Claude API)")
-        log.info("=" * 60)
-
-        vision_count = 0
-        vision_tasks = []
-
-        for slug, photos in classification.items():
-            for photo in photos:
-                if photo.get("priority") != "high":
-                    continue
-                if photo.get("class") == "screenshot":
-
-                    continue
-                if photo.get("vision_description"):
-
-                    continue
-                if not Path(photo["file"]).exists():
-                    continue
-
-                vision_tasks.append((slug, photo))
-
-        log.info("Vision tasks: %d HIGH_PRIORITY photos", len(vision_tasks))
-
-        if vision_tasks and not dry_run:
-            for slug, photo in vision_tasks:
-                chat_name = get_chat_name(slug)
-                description = describe_with_vision(
-                    photo["file"],
-                    context_hint=photo.get("context_hint", ""),
-                    chat_name=chat_name,
-                )
-                if description:
-                    photo["vision_description"] = description
-                    vision_count += 1
-
-
-                time.sleep(1.0)
-
-                if vision_count % 10 == 0:
-                    log.info("  Vision progress: %d / %d", vision_count, len(vision_tasks))
-
-            stats["vision_processed"] = vision_count
-            log.info("Phase 3 complete: %d descriptions generated", vision_count)
-        elif dry_run:
-            log.info("[DRY RUN] Would describe %d photos with Vision API", len(vision_tasks))
-    else:
-        log.info("Skipping Phase 3 (Vision) — use --vision to enable")
 
 
 
@@ -965,20 +824,14 @@ def run_pipeline(
                 }
 
                 chat_dir.mkdir(parents=True, exist_ok=True)
-                out_path.write_text(
-                    json.dumps(output, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
+                safe_write_json(out_path, output)
                 files_written += 1
 
         stats["files_written"] = files_written
         log.info("Wrote %d per-photo JSON files", files_written)
 
 
-        CLASSIFICATION_FILE.write_text(
-            json.dumps(classification, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        safe_write_json(CLASSIFICATION_FILE, classification)
 
 
 
@@ -1016,10 +869,7 @@ def run_pipeline(
     }
 
     if not dry_run:
-        SUMMARY_FILE.write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        safe_write_json(SUMMARY_FILE, summary)
 
     log.info("=" * 60)
     log.info("PHOTO EXTRACTION COMPLETE")
@@ -1074,11 +924,6 @@ def parse_args() -> argparse.Namespace:
         help="Show plan without writing files",
     )
     p.add_argument(
-        "--vision",
-        action="store_true",
-        help="Enable Claude Vision API for HIGH_PRIORITY photo descriptions",
-    )
-    p.add_argument(
         "--skip-ocr",
         action="store_true",
         help="Skip OCR phase, only classify",
@@ -1100,6 +945,10 @@ def parse_args() -> argparse.Namespace:
 def main():
     args = parse_args()
 
+
+
+
+
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(name)s %(levelname)s  %(message)s",
@@ -1111,7 +960,6 @@ def main():
         person_filter=args.person,
         workers=args.workers,
         dry_run=args.dry_run,
-        enable_vision=args.vision,
         skip_ocr=args.skip_ocr,
         resume=args.resume,
     )

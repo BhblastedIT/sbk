@@ -1,7 +1,60 @@
 #!/usr/bin/env python3
-"""Manual knowledge ingest: adds the facts you write in JSON files (manual-ingestion/pending/) to the knowledge base
-as manual input, then moves each file to done/; --list shows the pending files, --dry-run what would be created.
-"""
+""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 from __future__ import annotations
 
@@ -132,6 +185,10 @@ def parse_fact_file(path: Path) -> list[Fact]:
                     source_file=f"manual-ingestion/{batch_id}",
                     record_id=batch_id,
                     extracted_at=_now(),
+
+
+
+                    evidence_quote=(str(fact_data.get("evidence_quote") or "").strip() or None),
                 ),
                 superseded_by=superseded_by,
                 superseded_at=superseded_at,

@@ -22,20 +22,28 @@ from googleapiclient.errors import HttpError
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
+from sbk_config import EMAILS_DIR  # noqa: E402
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import dati_propri  # noqa: E402
 import google_accesso  # noqa: E402
 
-from sbk_config import EMAILS_DIR  # noqa: E402
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "secondbrain"))
+from sb_lingua import F  # noqa: E402
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 
 
-def service(label: str):
-    """Gmail client of one of your mailboxes, from its own login (em-l0-auth.py)."""
-    creds = google_accesso.credenziali(label, SCOPES)
+ORIGINE: str = dati_propri.carica("em-util-dedup-cross-account", "ORIGINE", "", facoltativa=True)
+
+
+def servizio(subject: str):
+    creds = google_accesso.credenziali(subject, SCOPES)
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
-def exists(svc, mid: str) -> str:
+def esiste(svc, mid: str) -> str:
     """Return "yes", "no" or "error:<reason>" for a message id."""
     for attempt in range(3):
         try:
@@ -58,17 +66,30 @@ def exists(svc, mid: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--origin", required=True, help="label of the origin mailbox")
+    ap.add_argument(
+        "--origin", default=ORIGINE, help="label of the origin mailbox (default: ORIGINE in your own data)"
+    )
     ap.add_argument("--apply", action="store_true", help="actually write (default: plan only)")
     ap.add_argument("--log", type=Path, help="row-by-row TSV log (default: next to the data)")
     args = ap.parse_args()
+    if not args.origin:
+        print(
+            F(
+                "manca la casella d'origine: scrivila nei dati propri, chiave ORIGINE di "
+                "em-util-dedup-cross-account.json (il nome breve della casella)",
+                "no origin mailbox: write it in your own data, key ORIGINE of "
+                "em-util-dedup-cross-account.json (the short name of the mailbox)",
+            ),
+            file=sys.stderr,
+        )
+        return 2
 
     accounts = json.loads((EMAILS_DIR / "accounts.json").read_text(encoding="utf-8"))
     ORIGIN = args.origin
     origin_pq = EMAILS_DIR / ORIGIN / "messages.parquet"
     origin_df = pd.read_parquet(origin_pq)
     origin_ids = set(origin_df["id"])
-    origin_svc = service(ORIGIN)
+    origin_svc = servizio(ORIGIN)
 
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     log_path = args.log or (EMAILS_DIR / f"_dedup-cross-account-{stamp}.tsv")
@@ -86,13 +107,13 @@ def main() -> int:
         suspects = sorted(set(df["id"]) & origin_ids)
         if not suspects:
             continue
-        svc = service(account)
+        svc = servizio(account)
         to_remove = []
         for i, mid in enumerate(suspects, 1):
             if mid not in origin_cache:
-                origin_cache[mid] = exists(origin_svc, mid)
+                origin_cache[mid] = esiste(origin_svc, mid)
             in_origin = origin_cache[mid]
-            in_mailbox = exists(svc, mid)
+            in_mailbox = esiste(svc, mid)
             remove = in_origin == "yes" and in_mailbox == "no"
             reason = (
                 "copy: exists only in the origin mailbox"

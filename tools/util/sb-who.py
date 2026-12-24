@@ -20,6 +20,7 @@ PROJECT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT / "tools") not in sys.path:
     sys.path.insert(0, str(PROJECT / "tools"))
 
+import dati_propri  # noqa: E402
 from knowledge_view import (  # noqa: E402
     classe_attributo,
     closure_rate,
@@ -600,6 +601,7 @@ def chiedi(
             for s in con_.ripara:
                 if s not in (out.get("ripara") or []):
                     out.setdefault("ripara", []).append(s)
+
     except Exception as e:  # pragma: no cover — one extra view must not bring down the answer
         if os.environ.get("SB_WHO_DEBUG"):
             raise
@@ -674,13 +676,14 @@ def stampa(r: dict) -> None:
 
 
 
+
 # The fixed cases hold on any knowledge base: they name nobody from yours. Your own name
 # (sbk.config.json "owner") can never come out as having left, and a name nobody has is unknown.
-# The people of your own data are checked by the groups below, sampled from your own sources.
+# Cases of your own come from your own data.
 GOLDEN = [
-    # you (sbk.config.json "owner"), when set
     *([(cfg.OWNER_NAME, {"DENTRO", "STALE", "APERTO-NON-VERIFICABILE", "IGNOTO"})] if cfg.OWNER_NAME else []),
     ("Zxqwerty Nonesiste", {"IGNOTO"}),
+    *[(nome, set(attesi)) for nome, attesi in dati_propri.carica("sb-who", "GOLDEN", [], facoltativa=True)],
 ]
 
 

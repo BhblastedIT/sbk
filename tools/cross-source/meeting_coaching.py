@@ -12,7 +12,20 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
+
+_TOOLS = str(Path(__file__).resolve().parents[1])
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)
+import dati_propri  # noqa: E402
+
+
+
+CHIAVE_TITOLARE = dati_propri.carica(
+    "meeting_coaching", "CHIAVE_TITOLARE", "is_owner", facoltativa=True
+)
 
 
 @dataclass
@@ -67,7 +80,7 @@ def generate_coaching_notes(
         for s in speaker_list:
             name = s.get("speaker", "")
             pct = s.get("speaking_pct", 0)
-            if pct < 0.10 and not s.get("is_owner", False):
+            if pct < 0.10 and not s.get(CHIAVE_TITOLARE, False):
                 notes.append(
                     CoachingNote(
                         meeting_id=meeting_id,
@@ -106,7 +119,7 @@ def generate_coaching_notes(
 
     owner_questions = 0.0
     for s in speaker_list:
-        if s.get("is_owner"):
+        if s.get(CHIAVE_TITOLARE):
             owner_questions = s.get("question_ratio", 0)
             break
     if owner_questions < 0.1 and owner_speaking_pct > 0.30 and len(speaker_list) >= 2:

@@ -1,0 +1,47 @@
+{
+ "status": 0,
+ "msg": "success",
+ "data": {
+  "node": {
+   "node_id": "n_00000000000000000000000000000000",
+   "name": "finto",
+   "type": 2
+  },
+  "meta": {
+   "file_id": "of_4d4d4d4d000000000000000000000014",
+   "file_type": "REC",
+   "status": 1,
+   "duration": 600000,
+   "start_time": 1,
+   "scene_source": 881,
+   "version_ms": 1,
+   "extra": {}
+  },
+  "objects": [
+   {
+    "object_id": "oc_audio_1",
+    "object_type": "AUDIO",
+    "language": null,
+    "content_id": "oc_audio_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/audio/of_4d4d4d4d000000000000000000000014.ogg?X-Amz-Expires=3600&firma=finta",
+    "mime_type": "audio/ogg",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": null,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   }
+  ]
+ }
+}

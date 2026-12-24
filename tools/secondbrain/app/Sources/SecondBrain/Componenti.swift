@@ -177,13 +177,29 @@ struct SecondaConferma: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(titolo, isPresented: $mostra) {
-            Button("Cancel", role: .cancel) {}
+
+
+            Button(L.l("Annulla", "Cancel"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
             Button(pulsante) { azione() }
         } message: {
             Text(messaggio)
         }
     }
+}
+
+
+
+
+enum NomeTerminale {
+
+    static var nome: String? { ParoleCornice.frase("edizione", "terminale") }
+
+    static var dentro: String { nome.map { "in \($0)" } ?? L.l("nel terminale", "in the terminal") }
+
+    static var su: String { nome.map { L.l("su \($0)", "in \($0)") } ?? L.l("nel terminale", "in the terminal") }
+
+    static var sopra: String { nome.map { L.l("su \($0)", "on \($0)") } ?? L.l("nel terminale", "in the terminal") }
 }
 
 extension View {
@@ -299,8 +315,13 @@ extension IconaFonte {
         case "personio": "person.crop.circle"
         case "docusign": "signature"
         case "github": "chevron.left.forwardslash.chevron.right"
+        case "cloudflare": "cloud.fill"
+        case "spaceship": "globe"
         case "gsc": "magnifyingglass"
         case "analytics": "chart.bar.fill"
+        case "vercel": "triangle.fill"
+
+        case "task_manager": "list.bullet.clipboard"
         default: fonte.gruppo == "da_collegare" ? Simbolo.daCostruire : Simbolo.chiusa
         }
     }
@@ -316,11 +337,11 @@ extension IconaFonte {
         case "attio", "clickup": return .indigo
         case "gdrive", "docusign": return .yellow
         case "plaud", "tactiq", "voicememos": return .orange
-        case "notion", "github": return Color(nsColor: .darkGray)
+        case "notion", "github", "vercel": return Color(nsColor: .darkGray)
         case "whoop": return .pink
         case "linkedin": return .cyan
         case "personio": return .teal
-        case "gsc", "analytics": return .mint
+        case "cloudflare", "spaceship", "gsc", "analytics": return .mint
         default: return fonte.gruppo == "a_mano" ? .teal : .blue
         }
     }
@@ -337,6 +358,58 @@ enum IconaFase {
         case "relazioni": "point.3.connected.trianglepath.dotted"
         case "grafo": "square.stack.3d.up.fill"
         default: "circle.fill"
+        }
+    }
+}
+
+
+
+
+
+
+struct SegnoPriorita: View {
+    let priorita: Int
+    let nome: String
+
+
+
+    var body: some View {
+        Text(nome).font(.system(size: 11, weight: .semibold)).foregroundStyle(TintaPriorita.testo(priorita))
+            .frame(width: 28, height: 16)
+            .background(TintaPriorita.fondo(priorita), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+}
+
+
+
+
+struct PillolaPrioritaProgetto: View {
+    let priorita: PrioritaProgetto?
+
+    var evidente = false
+    @State private var sopra = false
+
+    var body: some View {
+        if let p = priorita, (0...3).contains(p.livello) {
+            if p.tua == true {
+                SegnoPriorita(priorita: p.livello, nome: p.nome)
+            } else {
+                Text(p.nome).font(.system(size: 11, weight: .semibold)).foregroundStyle(TintaPriorita.testo(p.livello))
+                    .frame(width: 28, height: 16)
+                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(TintaPriorita.testo(p.livello).opacity(0.85), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2])))
+            }
+        } else {
+
+
+
+            let bordo = sopra || evidente
+            Text("–").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.secondary.opacity(bordo ? 1 : 0.4))
+                .frame(width: 28, height: 16)
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(Color.secondary.opacity(bordo ? 0.45 : 0), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2])))
+                .contentShape(Rectangle())
+                .onHover { sopra = $0 }
         }
     }
 }

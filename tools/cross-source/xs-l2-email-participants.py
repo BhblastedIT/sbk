@@ -53,10 +53,9 @@ def build_email_index() -> dict[str, str]:
 def build_message_map() -> dict[str, dict[str, set[str]]]:
     ""
     mp: dict[str, dict[str, set[str]]] = {}
+
+
     paths = list(EMAILS_DIR.rglob("messages.parquet"))
-    filtered = EMAILS_DIR / "filtered-messages.parquet"
-    if filtered.exists():
-        paths.append(filtered)
     for p in paths:
         try:
             names = [f.name for f in pq.read_schema(p)]

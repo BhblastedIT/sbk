@@ -541,6 +541,35 @@ def build_daily_features(
     return result
 
 
+def intervention_events_from_plugins(min_days_since_start: int = 30) -> list[dict]:
+    ""
+
+
+
+
+
+    import importlib.util as _ilu
+
+    eventi: list[dict] = []
+    for manifesto in sorted(_TOOLS_DIR.glob("*/plugin.json")):
+        dati = json.loads(manifesto.read_text(encoding="utf-8"))
+        gancio = (
+            (dati.get("hooks") or {}).get("intervention_events") if isinstance(dati, dict) else None
+        )
+        if not isinstance(gancio, dict):
+            continue
+        spec = _ilu.spec_from_file_location(
+            "plugin_" + manifesto.parent.name.replace("-", "_") + "_interventions",
+            manifesto.parent / gancio["file"],
+        )
+        modulo = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        eventi.extend(
+            getattr(modulo, gancio["function"])(min_days_since_start=min_days_since_start)
+        )
+    return eventi
+
+
 
 
 
@@ -709,15 +738,7 @@ def run_correlations(
 
     if detected_phase >= 3:
         try:
-            import importlib.util as _ilu
-
-            _supp_spec = _ilu.spec_from_file_location(
-                "cl_supplements",
-                Path(__file__).resolve().parent.parent / "clinical" / "cl-supplements.py",
-            )
-            _supp_mod = _ilu.module_from_spec(_supp_spec)
-            _supp_spec.loader.exec_module(_supp_mod)
-            supp_events = _supp_mod.get_intervention_events(min_days_since_start=30)
+            supp_events = intervention_events_from_plugins(min_days_since_start=30)
             for ev in supp_events:
                 for col in bsts_cols:
                     series = daily_features[col].dropna()

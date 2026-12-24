@@ -1,0 +1,14 @@
+{
+ "_comando": "sb-motore.py audio task c:plaud:a1000000000000000000000000000001 \"Mandare i grafici\"",
+ "_facoltativi": [
+  "annulla"
+ ],
+ "ok": true,
+ "registrata": true,
+ "gesto": "task",
+ "id": "0a1b2c3d4e",
+ "messaggio": "Task fatta, la trovi in Attività.",
+ "annulla": "",
+ "rileggi": true,
+ "registrazione": "c:plaud:a1000000000000000000000000000001"
+}

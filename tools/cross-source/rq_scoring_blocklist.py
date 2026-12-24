@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -44,6 +45,9 @@ def load_blocklist() -> dict:
         }
 
 
+
+
+@functools.cache
 def _rumore():
     import sys
 

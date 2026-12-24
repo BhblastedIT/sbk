@@ -1,9 +1,24 @@
 #!/usr/bin/env python3
-"""Google Analytics 4 download: sessions, users, page views and engagement by channel and page for every GA4
-property your signed-in Google accounts can see (your own login, read-only scope), into <data root>/analytics/.
+""
 
-Usage: uv run python tools/analytics/ga-l0-inventory.py --login <label>   (once per account), then without it
-"""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 from __future__ import annotations
 
@@ -23,19 +38,23 @@ load_dotenv(REPO / ".env", override=True)
 
 import google_oauth  # noqa: E402
 
-import google_accesso  # noqa: E402
-
 import sbk_config as cfg  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("ga-l0")
 
 DEST = cfg.DATA_ROOT / "analytics"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import google_accesso  # noqa: E402
+import titolare  # noqa: E402
+
+SCOPES = ["https://www.googleapis.com/auth/analytics.readonly"]
+
+CASELLA = titolare.casella()
 # Labels of the Google accounts signed in for Analytics (--login <label>);
 # each refresh token is in the Keychain as sbk-ga/<label>.
 ACCOUNTS_FILE = DEST / "accounts.json"
 KEYCHAIN = "sbk-ga"
-SCOPES = ["https://www.googleapis.com/auth/analytics.readonly"]
 
 METRICHE = ("sessions", "totalUsers", "newUsers", "screenPageViews", "userEngagementDuration")
 
@@ -58,8 +77,13 @@ def login(etichetta: str) -> None:
     log.info("'%s' signed in: %s properties visible", etichetta, n)
 
 
-def _credenziali(etichetta: str):
-    return google_accesso.credenziali(etichetta, SCOPES, portachiavi="sbk-ga")
+def _credenziali():
+
+    if not CASELLA:
+        sys.exit(
+            "missing the owner's mailbox for Analytics (titolare.json in your own data, tools/titolare.py)"
+        )
+    return google_accesso.credenziali(CASELLA, SCOPES, portachiavi="sbk-ga")
 
 
 def property_disponibili(creds) -> list[dict]:
@@ -112,20 +136,13 @@ def _righe(r) -> list[dict]:
     return fuori
 
 
-def raccogli(etichette: list[str], giorni: int = 28) -> dict:
+def raccogli(giorni: int = 28) -> dict:
     from googleapiclient.discovery import build
 
     DEST.mkdir(parents=True, exist_ok=True)
-    # A property seen by more than one of your accounts is read once, with the first.
-    props: list[dict] = []
-    client: dict[str, object] = {}
-    for etichetta in etichette:
-        creds = _credenziali(etichetta)
-        dati_conto = build("analyticsdata", "v1beta", credentials=creds, cache_discovery=False)
-        for p in property_disponibili(creds):
-            if p["id"] and p["id"] not in client:
-                client[p["id"]] = dati_conto
-                props.append({**p, "login": etichetta})
+    creds = _credenziali()
+    props = property_disponibili(creds)
+    dati = build("analyticsdata", "v1beta", credentials=creds, cache_discovery=False)
 
     fine = datetime.now(UTC).date() - timedelta(days=1)
     inizio = fine - timedelta(days=giorni)
@@ -139,7 +156,6 @@ def raccogli(etichette: list[str], giorni: int = 28) -> dict:
     esito = {"property": len(props), "con_sessioni": 0, "non_lette": 0}
     for p in props:
         pid, nome = p["id"], p["property"]
-        dati = client[pid]
         try:
             tot = _righe(_rapporto(dati, pid, str(inizio), str(fine), []))
             canali = _righe(
@@ -177,9 +193,16 @@ def raccogli(etichette: list[str], giorni: int = 28) -> dict:
 
 
 def main() -> int:
+
+
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
     ap = argparse.ArgumentParser(
-        description="Google Analytics 4 — SBK: sessions, channels and pages of every GA4 property "
-        "your Google accounts can see (your own login, scope analytics.readonly)"
+        description=F(
+            __doc__,
+            "L0 Analytics: what visitors do on the sites, not only how many arrive (sessions, users, page views and engagement by channel and page).",
+        )
     )
     ap.add_argument(
         "--days", type=int, default=28, dest="giorni", metavar="N", help="days in the window (default 28)"
@@ -191,24 +214,12 @@ def main() -> int:
         metavar="LABEL",
         help="sign a Google account in (browser, once per account), e.g. --login main",
     )
-    ap.add_argument("--account", metavar="LABEL", help="read one signed-in account only")
     a = ap.parse_args()
     if a.login:
         login(a.login)
         return 0
-    etichette = [a.account] if a.account else _etichette()
-    if not etichette:
-        log.error(
-            "No Google account signed in for Analytics. Run once: "
-            "uv run python tools/analytics/ga-l0-inventory.py --login main "
-            "(docs/CONNECTING.md#analytics). Nothing done."
-        )
-        return 2
     try:
-        e = raccogli(etichette, giorni=a.giorni)
-    except google_oauth.NoLogin as err:
-        log.error("%s. Run: uv run python tools/analytics/ga-l0-inventory.py --login <label>", err)
-        return 2
+        e = raccogli(giorni=a.giorni)
     except Exception as err:  # noqa: BLE001
         log.error("⛔ %s: %s", type(err).__name__, str(err)[:220])
         log.error(

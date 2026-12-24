@@ -1,0 +1,7 @@
+# ID: a1000000000000000000000000000004
+# Date: 2026-11-10
+# Duration: 100m
+
+[00:05 - 00:30] Speaker 1: Iniziamo con il sopralluogo del cantiere.
+[01:05 - 01:30] Speaker 2: Le fondamenta sono pronte, mancano le tubature.
+[02:05 - 02:30] Speaker 1: Domani arrivano i serramenti nuovi.

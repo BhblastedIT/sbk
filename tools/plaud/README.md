@@ -29,8 +29,8 @@ uv run python tools/plaud/pl-l0-download.py
 **Limits** By default each run also asks Plaud to transcribe the recordings that have no
 transcription yet (recordings of at least 40 seconds, up to 1,200 minutes a day), as the app's
 *Auto generation* does: this uses the transcription minutes of your Plaud plan. The defaults live in
-`<data root>/system/pipeline-settings.json`, section `plaud` (`transcribe`, `min_seconds`,
-`minutes_per_day`, defined in `tools/impostazioni_pipeline.py`, and
+`<data root>/system/impostazioni-pipeline.json`, section `plaud` (`trascrivi`, `soglia_secondi`,
+`minuti_giorno`, defined in `tools/impostazioni_pipeline.py`, and
 `uv run python tools/impostazioni_pipeline.py` prints every setting in force); `--transcribe` /
 `--no-transcribe` override them for one run. macOS only. `--chrome` is an older mode that reads through an open
 plaud.ai tab in Chrome. The speaker analysis in the pipeline (`tools/plaud/pl-analyze-speakers.py`) recognises

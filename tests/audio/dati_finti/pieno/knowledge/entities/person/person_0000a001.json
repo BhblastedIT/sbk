@@ -1,0 +1,42 @@
+{
+ "entity_id": "person_0000a001",
+ "entity_type": "person",
+ "canonical_name": "Persona Uno",
+ "facts": [
+  {
+   "fact_id": "f_person_0000a001_nome",
+   "entity_id": "person_0000a001",
+   "entity_type": "person",
+   "attribute": "identity.name",
+   "value": "Persona Uno",
+   "confidence": 0.95,
+   "valid_from": "2026-01-01",
+   "valid_to": null,
+   "created_at": "2026-01-01T00:00:00+00:00",
+   "expired_at": null,
+   "source": {
+    "tipo": "prova"
+   },
+   "superseded_by": null
+  },
+  {
+   "fact_id": "f_person_0000a001_mail",
+   "entity_id": "person_0000a001",
+   "entity_type": "person",
+   "attribute": "contact.email",
+   "value": "persona.uno@esempio.example",
+   "confidence": 0.95,
+   "valid_from": "2026-01-01",
+   "valid_to": null,
+   "created_at": "2026-01-01T00:00:00+00:00",
+   "expired_at": null,
+   "source": {
+    "tipo": "prova"
+   },
+   "superseded_by": null
+  }
+ ],
+ "created_at": "2026-01-01T00:00:00+00:00",
+ "updated_at": "2026-11-01T00:00:00+00:00",
+ "version": 1
+}

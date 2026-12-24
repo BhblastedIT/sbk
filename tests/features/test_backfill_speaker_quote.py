@@ -191,3 +191,32 @@ def test_aggregate_noise_speakers():
         assert m._is_noise_speaker(s), f"{s} dovrebbe essere rumore aggregato"
     for s in ["Persona Uno", "Persona Titolare"]:
         assert not m._is_noise_speaker(s)
+
+
+def test_impegno_con_a_chi_ha_la_stessa_chiave_della_scheda(tmp_path, monkeypatch):
+    ""
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    m = _load()
+    deep = tmp_path / "deep-facts.parquet"
+    righe = {
+        "subject": ["Persona Sei", "Persona Sei"],
+        "predicate": ["promette", "firma"],
+        "object": ["il preventivo", "il contratto"],
+        "context": ["citazione uno", "citazione due"],
+        "source_type": ["email", "email"],
+        "source_id": ["m1", "m2"],
+        "category": ["commitment", "deal"],
+        "subcategory": ["delivery_commitment", ""],
+        "counterparty": ["Persona Due", "Persona Due"],
+    }
+    pq.write_table(pa.table(righe), deep)
+    monkeypatch.setattr(m, "DEEP_PARQUET", deep)
+    monkeypatch.setattr(m, "REL_PARQUET", tmp_path / "manca.parquet")
+    sq, _ep = m.build_provenance_map(valid_episodes=set())
+    chiavi = {k[2] for k in sq if k[0] == "persona sei"}
+    assert "promette: il preventivo" in chiavi
+    assert not any("with persona due" in k and k.startswith("promette") for k in chiavi)
+    assert any(k.startswith("firma: il contratto (with persona due") for k in chiavi)

@@ -11,7 +11,8 @@ secret. Then open each page or database you want SBK to read and add the integra
 (*Connections* in the page menu): Notion lets an integration read only what is shared with it.
 **Where the code looks** `NOTION_TOKEN` in `.env` (`tools/notion/no-l0-download.py`, line 35).
 Optional, for the L1 step: `SBK_NOTION_PERSON_PROPERTIES`, `SBK_NOTION_PERSON_NAME_PROPERTIES`,
-`SBK_NOTION_CONTACT_DB_TITLES`, `SBK_NOTION_COMPANY_DB_TITLES` (comma-separated, case-insensitive)
+`SBK_NOTION_CONTACT_DB_TITLES`, `SBK_NOTION_COMPANY_DB_TITLES`, `SBK_NOTION_RICH_TEXT_PERSON_PROPERTIES`
+(comma-separated, case-insensitive) and `SBK_NOTION_BRANDS_DB_TITLE` (one title; unset skips the brands phase)
 add your own property names and database titles to the built-in ones
 (`tools/notion/no-l1-enrich.py`). That script does not load `.env` by itself: export it first if you
 set them (see [Before you start](../../docs/CONNECTING.md#before-you-start)).

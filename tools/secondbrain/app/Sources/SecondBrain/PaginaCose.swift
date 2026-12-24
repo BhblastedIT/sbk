@@ -68,7 +68,8 @@ struct PaginaCose: View {
         .frame(minWidth: 380, idealWidth: 560, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { larghezza = $0 }
         .task { await store.apriCose() }
-        .task { await store.caricaVoce(); store.seguiVoce() }
+
+        .task { await store.caricaVoce(saltaSeFresca: true); store.seguiVoce() }
         .onAppear { store.coseUndo = undo }
         .onChange(of: undo) { _, nuovo in store.coseUndo = nuovo }
         .onChange(of: fuoco, initial: true) { _, f in
@@ -84,6 +85,10 @@ struct PaginaCose: View {
         }
         .sheet(isPresented: Binding(get: { store.coseNuovaAreaPer != nil }, set: { if !$0 { store.coseNuovaAreaPer = nil } })) {
             if let c = store.cose, let ids = store.coseNuovaAreaPer { FoglioNuovaArea(cose: c, ids: ids, store: store) }
+        }
+
+        .sheet(isPresented: Binding(get: { CercaProgetto.condiviso.per != nil }, set: { if !$0 { CercaProgetto.condiviso.per = nil } })) {
+            if let c = store.cose, let ids = CercaProgetto.condiviso.per { FoglioCercaProgetto(cose: c, ids: ids, store: store) }
         }
         .sheet(isPresented: Binding(get: { store.coseTempoPer != nil }, set: { if !$0 { store.coseTempoPer = nil } })) {
             if let c = store.cose, let ids = store.coseTempoPer { FoglioTempo(cose: c, ids: ids, store: store) }
@@ -357,7 +362,7 @@ struct MenuFiltra: View {
                 }
                 Divider()
             }
-            ForEach(["priorita", "scadenza", "area", "stima", "stato"], id: \.self) { campo in
+            ForEach(["priorita", "scadenza", "area", "progetto", "stima", "stato"], id: \.self) { campo in
                 if let f = cose.filtri?[campo] {
                     Menu(f.nome) {
                         ForEach(f.scelte) { s in
@@ -418,7 +423,7 @@ struct TastoGruppi: View {
     var body: some View {
         if let s = store.schedaCose, !store.vistaSpeciale, s.modo != "calendario", s.modo != "foglio" {
             Menu {
-                ForEach(["nessuno", "priorita", "stato", "area", "scadenza"], id: \.self) { g in
+                ForEach(["nessuno", "priorita", "stato", "area", "progetto", "scadenza"], id: \.self) { g in
                     if !(s.modo == "bacheca" && g == "nessuno") {
                         Toggle(g == "nessuno" ? cose.t("nessun_gruppo") : cose.col(g), isOn: Binding(
                             get: { s.gruppo == g },
@@ -449,7 +454,7 @@ struct MostraCose: View {
 
                 if s.modo != "calendario" && s.modo != "foglio" {
                     Menu(cose.t("menu_gruppi")) {
-                        ForEach(["nessuno", "priorita", "stato", "area", "scadenza"], id: \.self) { g in
+                        ForEach(["nessuno", "priorita", "stato", "area", "progetto", "scadenza"], id: \.self) { g in
                             if !(s.modo == "bacheca" && g == "nessuno") {
                                 Toggle(g == "nessuno" ? cose.t("nessun_gruppo") : cose.col(g), isOn: Binding(
                                     get: { s.gruppo == g },
@@ -532,6 +537,17 @@ struct Pastiglie: View {
 
     var body: some View {
         HStack(spacing: 8) {
+
+
+            if let p = ProgettiDati.condiviso.ritornoDaAttivita, store.coseFiltroAlVolo["progetto"] == [p.id] {
+                Button {
+                    ProgettiDati.condiviso.tornaDaAttivita(store)
+                } label: {
+                    Label(p.nome, systemImage: "chevron.left").font(.system(size: 11, weight: .medium)).lineLimit(1)
+                }
+                .buttonStyle(.link)
+                .help(ProgettiDati.condiviso.t("torna_al_progetto", L.l("Torna alla scheda del progetto", "Back to the project card")))
+            }
             ForEach(store.coseFiltroAlVolo.keys.sorted(), id: \.self) { campo in
                 if let valori = store.coseFiltroAlVolo[campo], !valori.isEmpty, let f = cose.filtri?[campo] {
 
@@ -925,6 +941,9 @@ struct TabellaCose: View {
 
     @TableColumnBuilder<VoceCosa, OrdineCosa>
     private func colonneDue(_ per: @escaping (String) -> MisuraColonna) -> some TableColumnContent<VoceCosa, OrdineCosa> {
+
+        TableColumn(titolo("progetto"), sortUsing: OrdineCosa(campo: "progetto")) { v in if foglio { CellaFoglio(store: store, voce: v, colonna: "progetto").modifier(CellaAttiva(store: store, cose: cose, id: v.id, colonna: "progetto", foglio: true)) } else { CellaProgetto(cose: cose, voce: v, store: store).modifier(CellaAttiva(store: store, cose: cose, id: v.id, colonna: "progetto", foglio: foglio)) } }
+            .larghezza(per("progetto")).customizationID("progetto").defaultVisibility(partenza("progetto"))
         TableColumn(titolo("stato"), sortUsing: OrdineCosa(campo: "stato")) { v in if foglio { CellaFoglio(store: store, voce: v, colonna: "stato").modifier(CellaAttiva(store: store, cose: cose, id: v.id, colonna: "stato", foglio: true)) } else { CellaStato(cose: cose, voce: v, store: store).modifier(CellaAttiva(store: store, cose: cose, id: v.id, colonna: "stato", foglio: foglio)) } }
             .larghezza(per("stato")).customizationID("stato").defaultVisibility(partenza("stato"))
         TableColumn(titolo("cambio"), sortUsing: OrdineCosa(campo: "cambio")) { v in
@@ -1548,6 +1567,7 @@ struct CellaFoglio: View {
                 .foregroundStyle(CellaInizio.colore(voce.tono_inizio, oltre: voce.oltre_scadenza == true))
         case "stima": return Text(verbatim: voce.stima_breve ?? "").monospacedDigit().foregroundStyle(.secondary)
         case "area": return Text(verbatim: voce.area).foregroundStyle(.secondary)
+        case "progetto": return Text(verbatim: voce.progetto_nome ?? "").foregroundStyle(.secondary)
         case "stato":
             let (nome, colore) = SegnoStato.segno(stato: voce.stato ?? "da_fare", eliminata: false, anteprima: false)
             return Text("\(Text(Image(systemName: nome)).foregroundStyle(colore)) \(Text(verbatim: voce.stato_nome ?? "").foregroundStyle(.secondary))")
@@ -1624,19 +1644,6 @@ struct StileFoglio: ViewModifier {
     }
 }
 
-
-struct SegnoPriorita: View {
-    let priorita: Int
-    let nome: String
-
-
-
-    var body: some View {
-        Text(nome).font(.system(size: 11, weight: .semibold)).foregroundStyle(TintaPriorita.testo(priorita))
-            .frame(width: 28, height: 16)
-            .background(TintaPriorita.fondo(priorita), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-    }
-}
 
 
 
@@ -1785,6 +1792,29 @@ struct CellaArea: View {
     }
 }
 
+
+
+struct CellaProgetto: View {
+    let cose: Cose
+    let voce: VoceCosa
+    let store: Store
+    @State private var sopra = false
+
+    var body: some View {
+        MenuCella(aiuto: cose.t("aiuto_progetto"),
+                  spento: store.coseOccupate.contains(voce.id) || voce.eliminata == true) {
+            VociProgetto(cose: cose, store: store, ids: [voce.id])
+        } etichetta: {
+            if let nome = voce.progetto_nome, !nome.isEmpty {
+                Text(nome).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+            } else {
+                Image(systemName: "plus").font(.system(size: 11)).foregroundStyle(.tertiary).opacity(sopra ? 1 : 0)
+            }
+        }
+        .onHover { sopra = $0 }
+    }
+}
+
 struct CellaStato: View {
     let cose: Cose
     let voce: VoceCosa
@@ -1925,6 +1955,212 @@ struct VociArea: View {
 }
 
 
+
+
+
+struct VociProgetto: View {
+    let cose: Cose
+    let store: Store
+    let ids: [String]
+
+    var body: some View {
+        let ora = comune(store, ids) { $0.progetto }
+
+
+
+        if ids.count == 1, let pid = ora, !pid.isEmpty, let p = progettoApribile(pid) {
+            Button(ProgettiDati.condiviso.t("apri_progetto", L.l("Apri il progetto «{nome}»", "Open the project “{nome}”"), ["nome": p.nome])) {
+                ProgettiDati.condiviso.apriDaTask(progetto: p.id, task: ids[0], store)
+            }
+            Divider()
+        }
+        if let progetti = cose.progetti {
+            ForEach(progetti) { p in
+                if let figli = p.figli, !figli.isEmpty {
+                    Menu(p.nome) {
+                        voce(p, ora)
+                        Divider()
+                        ForEach(figli) { f in voce(f, ora) }
+                    }
+                } else {
+                    voce(p, ora)
+                }
+            }
+
+            if let altri = cose.progetti_altri, !altri.isEmpty {
+                Divider()
+                Menu(cose.t("progetti_altri")) {
+                    ForEach(altri) { p in voce(p, ora) }
+                }
+            }
+
+
+            if let chiusi = cose.progetti_chiusi, !chiusi.isEmpty {
+                Menu(cose.t("progetti_chiusi")) {
+                    ForEach(chiusi) { p in voce(p, ora) }
+                }
+            }
+            Button(cose.t("progetto_cerca")) { CercaProgetto.condiviso.per = ids }
+        } else {
+            Text(cose.t("progetti_non_letti"))
+        }
+        Divider()
+        Toggle(cose.t("senza_progetto"), isOn: Binding(get: { ora == "" }, set: { _ in
+            Task { await store.gestoTask("progetto", ids, ["togli"]) }
+        }))
+        .help(cose.t("aiuto_senza_progetto"))
+        .disabled(ids.allSatisfy { (store.coseIndice[$0]?.progetto ?? "").isEmpty })
+    }
+
+
+    private func progettoApribile(_ id: String) -> ProgettoScelta? {
+        guard !Store.progettiSenzaNascita.contains(id) else { return nil }
+        let tutti = (cose.progetti ?? []).flatMap { [$0] + ($0.figli ?? []) } + (cose.progetti_altri ?? []) + (cose.progetti_chiusi ?? [])
+        return tutti.first { $0.id == id }
+    }
+
+    private func voce(_ p: ProgettoScelta, _ ora: String?) -> some View {
+        Toggle(p.conNota, isOn: Binding(get: { ora == p.id }, set: { _ in
+            Task { await store.gestoTask("progetto", ids, [p.id]) }
+        }))
+    }
+}
+
+
+
+@MainActor @Observable
+final class CercaProgetto {
+    static let condiviso = CercaProgetto()
+    var per: [String]?
+}
+
+
+
+
+struct FoglioCercaProgetto: View {
+    let cose: Cose
+    let ids: [String]
+    let store: Store
+
+    var testoIniziale = ""
+    @Environment(\.dismiss) private var chiudi
+    @State private var testo = ""
+    @FocusState private var dentro: Bool
+
+
+
+    static func sceltaInvio(_ testo: String, _ elenco: [ProgettoScelta]) -> String? {
+        testo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : elenco.first?.id
+    }
+
+
+
+
+
+
+    private struct Parti {
+        var aVista: [ProgettoScelta]
+        var altri: [ProgettoScelta]
+        var chiusi: [ProgettoScelta]
+
+        var posti: [String: Int] = [:]
+
+        var frasi: [String: String] = [:]
+        var tutte: [ProgettoScelta] {
+            let v = aVista + altri + chiusi
+            return posti.isEmpty ? v : v.sorted { (posti[$0.id] ?? .max) < (posti[$1.id] ?? .max) }
+        }
+    }
+
+    private var parti: Parti {
+        let aVista = (cose.progetti ?? []).flatMap { [ProgettoScelta(id: $0.id, nome: $0.nome)] + ($0.figli ?? []) }
+        let altri = cose.progetti_altri ?? []
+
+        let chiusi = cose.progetti_chiusi ?? []
+        let q = testo.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !RicercaNucleo.piega(q).isEmpty else { return Parti(aVista: aVista, altri: altri, chiusi: chiusi) }
+        let tutti = aVista + altri + chiusi
+        var posti: [String: Int] = [:]
+        var frasi: [String: String] = [:]
+        for (n, t) in RicercaProgetti.cerca(q, nomi: tutti.map { (id: $0.id, nome: $0.nome) }).enumerated()
+        where posti[t.id] == nil {
+            posti[t.id] = n
+            frasi[t.id] = t.frase
+        }
+        let pq = RicercaNucleo.piega(q)
+        for (n, p) in tutti.enumerated() where posti[p.id] == nil && RicercaNucleo.piega(p.nome).contains(pq) {
+            posti[p.id] = 100_000 + n
+        }
+        let scelti: ([ProgettoScelta]) -> [ProgettoScelta] = { v in
+            v.filter { posti[$0.id] != nil }.sorted { posti[$0.id]! < posti[$1.id]! }
+        }
+        return Parti(aVista: scelti(aVista), altri: scelti(altri), chiusi: scelti(chiusi), posti: posti, frasi: frasi)
+    }
+
+    var body: some View {
+        let parti = parti
+        let aVista = parti.aVista, altri = parti.altri, chiusi = parti.chiusi
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(cose.t("progetto_cerca").trimmingCharacters(in: CharacterSet(charactersIn: "…"))).font(Testo.titoloSezione)
+            TextField(cose.t("progetto_cerca_segnaposto"), text: $testo)
+                .textFieldStyle(.roundedBorder).focused($dentro)
+                .onSubmit { if let id = Self.sceltaInvio(testo, self.parti.tutte) { scegli(id) } }
+            List {
+                if !aVista.isEmpty {
+                    Section(cose.t("progetti_a_vista")) { ForEach(aVista) { riga($0, parti.frasi[$0.id]) } }
+                }
+                if !altri.isEmpty {
+                    Section(cose.t("progetti_altri")) { ForEach(altri) { riga($0, parti.frasi[$0.id]) } }
+                }
+                if !chiusi.isEmpty {
+                    Section(cose.t("progetti_chiusi")) { ForEach(chiusi) { riga($0, parti.frasi[$0.id]) } }
+                }
+                if aVista.isEmpty && altri.isEmpty && chiusi.isEmpty {
+                    Text(cose.t("progetto_cerca_vuoto")).foregroundStyle(.secondary)
+                }
+            }
+            .listStyle(.inset)
+            .frame(height: 320)
+            HStack {
+                Button(cose.t("senza_progetto")) { scegli("togli") }
+                Spacer()
+                Button(cose.t("annulla"), role: .cancel) { chiudi() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 420)
+        .onAppear {
+            if testo.isEmpty { testo = testoIniziale }
+            dentro = true
+        }
+    }
+
+    private func riga(_ p: ProgettoScelta, _ frase: String? = nil) -> some View {
+        let ora = Set(ids.compactMap { store.coseIndice[$0]?.progetto }) == [p.id]
+        return Button { scegli(p.id) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(p.conNota).foregroundStyle(.primary)
+                    if let frase, !frase.isEmpty {
+                        Text(frase).font(Testo.secondario).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Spacer()
+                if ora { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func scegli(_ valore: String) {
+        let scelte = ids
+        chiudi()
+        Task { await store.gestoTask("progetto", scelte, [valore]) }
+    }
+}
+
+
 struct FoglioNuovaArea: View {
     let cose: Cose
     let ids: [String]
@@ -1997,6 +2233,7 @@ struct VociTask: View {
             Menu(cose.col("scadenza")) { VociData(cose: cose, store: store, ids: ids, tasti: tasti) }
             Menu(cose.col("stima")) { VociStima(cose: cose, store: store, ids: ids) }
             Menu(cose.col("area")) { VociArea(cose: cose, store: store, ids: ids) }
+            Menu(cose.col("progetto")) { VociProgetto(cose: cose, store: store, ids: ids) }
         }
         Divider()
         Button(tante ? cose.t("copia_titoli") : cose.t("copia_titolo")) { store.copiaTitoli(ids) }
@@ -2223,6 +2460,30 @@ struct DettaglioUna: View {
                                 Text(voce.area).font(.system(size: 13))
                             }
                         }
+
+                        riga(cose.col("progetto")) {
+                            HStack(spacing: 8) {
+                                MenuCella(aiuto: cose.t("aiuto_progetto"), spento: voce.eliminata == true) {
+                                    VociProgetto(cose: cose, store: store, ids: [voce.id])
+                                } etichetta: {
+                                    if let nome = voce.progetto_nome, !nome.isEmpty {
+                                        Text(nome).font(.system(size: 13))
+                                    } else {
+                                        Text(cose.t("senza_progetto")).font(.system(size: 13)).foregroundStyle(.secondary)
+                                    }
+                                }
+
+
+                                if let p = voce.progetto, !p.isEmpty, voce.progetto_nome?.isEmpty == false {
+                                    Button(L.l("Apri il progetto ›", "Open the project ›")) {
+                                        ProgettiDati.condiviso.apriDaTask(progetto: p, task: voce.id, store)
+                                    }
+                                    .buttonStyle(.link)
+                                    .font(.system(size: 12))
+                                    .help(L.l("La scheda del progetto, sulle sue task", "The project's card, on its tasks"))
+                                }
+                            }
+                        }
                     }
                     .padding(.top, 12)
                     Rectangle().fill(Superficie.separatore).frame(height: 0.5).padding(.vertical, 16)
@@ -2377,6 +2638,7 @@ struct DettaglioTante: View {
                 GridRow { etichetta(cose.col("scadenza")); Menu(cose.col("scadenza")) { VociData(cose: cose, store: store, ids: ids) }.fixedSize() }
                 GridRow { etichetta(cose.col("stima")); Menu(cose.col("stima")) { VociStima(cose: cose, store: store, ids: ids) }.fixedSize() }
                 GridRow { etichetta(cose.col("area")); Menu(cose.col("area")) { VociArea(cose: cose, store: store, ids: ids) }.fixedSize() }
+                GridRow { etichetta(cose.col("progetto")); Menu(cose.col("progetto")) { VociProgetto(cose: cose, store: store, ids: ids) }.fixedSize() }
             }
             .controlSize(.small)
             Spacer()
@@ -2467,6 +2729,13 @@ struct Cose: Codable, Hashable {
 
     let contratto: Int?
 
+
+    var progetti: [ProgettoScelta]? = nil
+
+    var progetti_altri: [ProgettoScelta]? = nil
+
+    var progetti_chiusi: [ProgettoScelta]? = nil
+
     var davanti: Int { davanti_n ?? 0 }
 
     var idModi: [String] { modi?.map(\.id) ?? ["tabella", "bacheca", "calendario"] }
@@ -2486,7 +2755,7 @@ struct Cose: Codable, Hashable {
         case schede, schede_nascoste, schede_eliminate, speciali, righe_chiuse, righe_eliminate, fatte_oggi_n
         case gruppi_per, filtri, ordini, p0, aiuto_numero, mese
         case stati, aree_def, impostazioni, durata_giornata_minuti, colonne_info, scelte_tipi, scelte_segni, scelte_colori
-        case giorni_lunghi, modi, filtri_pronti, contratto
+        case giorni_lunghi, modi, filtri_pronti, contratto, progetti, progetti_altri, progetti_chiusi
         case davanti_n = "davanti"
         case aperte_n = "aperte"
         case aree_cose = "aree"
@@ -2553,6 +2822,19 @@ struct FiltroVista: Codable, Hashable {
     let stima: String?
 
     var pronto: String? = nil
+
+    var progetto: [String]? = nil
+}
+
+
+struct ProgettoScelta: Codable, Hashable, Identifiable {
+    let id: String
+    let nome: String
+    var figli: [ProgettoScelta]? = nil
+
+    var nota: String? = nil
+
+    var conNota: String { nota.map { "\(nome) · \($0)" } ?? nome }
 }
 
 
@@ -2727,6 +3009,11 @@ struct VoceCosa: Codable, Hashable, Identifiable {
 
 
     let link_id: String?
+
+
+    var progetto: String? = nil
+    var progetto_nome: String? = nil
+    var o_progetto: Int? = nil
 
 
     var spuntoOrigine: String? {
@@ -3424,6 +3711,8 @@ enum MisureColonne {
             return righe.reduce(simbolo("plus", 11)) { max($0, testo($1.stima_breve ?? "", cifre)) } + marginiMenu
         case "area":
             return righe.reduce(0) { max($0, testo($1.area, f12)) } + marginiMenu
+        case "progetto":
+            return righe.reduce(simbolo("plus", 11)) { max($0, testo($1.progetto_nome ?? "", f12)) } + marginiMenu
         case "stato":
             let segno = simbolo("circle.lefthalf.filled", 12) + 5
             return righe.reduce(0) { max($0, segno + testo($1.stato_nome ?? "", f12)) } + marginiMenu
@@ -3473,7 +3762,7 @@ enum MisureColonne {
             let testa = intestazione(cose.col(id), carattere, freccia: ScorrimentoCose.condiviso.postoFreccia, segno: segno)
             let dentro = ceil(contenuto(id, righe)) + respiro
             let misura = max(testa, dentro)
-            if id == "area" || id == "stato" {
+            if id == "area" || id == "stato" || id == "progetto" {
 
                 let ideale = min(max(testa, dentro), max(testa, massimoLibere))
                 m[id] = MisuraColonna(minimo: max(testa, min(dentro, stringeOltre)), ideale: ideale, massimo: max(testa, massimoLibere))

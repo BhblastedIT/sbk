@@ -7,7 +7,11 @@ struct PaginaFonti: View {
     let stato: Stato
 
     var body: some View {
-        PaginaScorrevole(stato: stato, titolo: "Sources", sottotitolo: sottotitolo) {
+
+
+
+
+        PaginaScorrevole(stato: stato, titolo: titolo, sottotitolo: sottotitolo) {
             ForEach(stato.gruppi_fonti) { gruppo in
                 let fonti = stato.fonti.filter { $0.gruppo == gruppo.id }
                 if !fonti.isEmpty {
@@ -17,10 +21,15 @@ struct PaginaFonti: View {
         }
     }
 
+    private var titolo: String {
+        if let t = stato.fonti_pagina?.valore?.titolo, !t.isEmpty { return t }
+        return Sezione.fonti.nome
+    }
+
     private var sottotitolo: String {
-        let vive = stato.fonti.filter { ["a_mano", "da_sole", "inventari"].contains($0.gruppo) }
-        let ok = vive.filter { ["ok", "in_corso"].contains($0.salute) }.count
-        return "\(ok) of \(vive.count) up to date, \(stato.fonti.count) total"
+
+
+        stato.fonti_pagina?.valore?.sottotitolo ?? ""
     }
 }
 
@@ -36,7 +45,9 @@ struct GruppoDiFonti: View {
             TitoloGruppo(titolo: gruppo.nome, conteggio: "\(fonti.count)") {
                 Text(gruppo.nota).font(.callout).foregroundStyle(.secondary)
                 if gruppo.chiuso {
-                    Button(aperto ? "Hide" : "Show") {
+
+                    Button(aperto ? (ParoleDati.frase("fonti_nascondi") ?? L.l("Nascondi", "Hide"))
+                                  : (ParoleDati.frase("fonti_mostra") ?? L.l("Mostra", "Show"))) {
                         withAnimation(Movimento.cambio(ridotto)) {
                             if aperto { store.gruppiAperti.remove(gruppo.id) } else { store.gruppiAperti.insert(gruppo.id) }
                         }
@@ -89,6 +100,16 @@ struct SchedaFonte: View {
                 }
 
 
+
+                if let riga = rigaControllo {
+                    Text(riga)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+
             }
             .scheda(interno: 14)
             .overlay {
@@ -121,13 +142,25 @@ struct SchedaFonte: View {
             if let azione = fonte.azione, mostraAzione(azione) {
                 Button(azione.etichetta) { store.esegui(azione, oggetto: Oggetto(tipo: "fonte", id: fonte.id)) }
             }
-            Button("Show the detail") {
+            Button(ParoleDati.frase("fonti_mostra_dettaglio") ?? L.l("Mostra il dettaglio", "Show the detail")) {
                 store.selezione = .fonte(fonte.id)
                 store.ispettore = true
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(fonte.nome), \(fonte.parola), data from \(Quando.frase(fonte.dato_del))")
+        .accessibilityLabel("\(fonte.nome), \(fonte.parola), \(datiDel) \(Quando.frase(fonte.dato_del))")
+    }
+
+
+
+    private var datiDel: String { ParoleDati.frase("fonti_dati_del") ?? L.l("dati del", "data from") }
+
+
+
+    private var rigaControllo: String? {
+        let f = fonte.controllo?.valore?.riga
+            ?? store.stato?.controlli?.valore?.fonti?.first { $0.fonte == fonte.id }?.riga
+        return (f?.isEmpty ?? true) ? nil : f
     }
 
 

@@ -1,0 +1,67 @@
+{
+ "id": "TQ00000000000000003C",
+ "title": "Revisione mensile",
+ "created": 1794477600000,
+ "duration": 1200,
+ "platform": "UPLOADED_AUDIO",
+ "languageCode": "it-IT",
+ "participants": [
+  {
+   "name": "Persona Tre",
+   "color": "#5b8def",
+   "analytics": {
+    "textLength": 0,
+    "speechDuration": 0
+   }
+  },
+  {
+   "name": "Utente Prova",
+   "color": "#5b8def",
+   "analytics": {
+    "textLength": 0,
+    "speechDuration": 0
+   }
+  }
+ ],
+ "transcript": {
+  "id": "tr00003C",
+  "createdAt": 1794477600900,
+  "tzOffset": -3600000,
+  "detectedLanguage": {
+   "id": 7,
+   "shortName": "it-IT"
+  },
+  "platform": "UPLOADED_AUDIO",
+  "userId": "utenteprova000000000000000000",
+  "meetingId2": "TQ00000000000000003C",
+  "devices": {},
+  "updatedAt": 1794478800000,
+  "blocks": [
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0000",
+    "messageVersion": 1,
+    "speakerName": "Persona Tre",
+    "tags": [],
+    "timestamp": 1794477605000,
+    "transcript": "Benvenuti alla revisione mensile dei processi.",
+    "version": 1794477605500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0001",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1794477635000,
+    "transcript": "Partiamo dalle richieste arrivate questa settimana.",
+    "version": 1794477635500,
+    "deviceId": ""
+   }
+  ]
+ },
+ "downloaded_at": "2026-11-29T13:00:00.000000+00:00"
+}

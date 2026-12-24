@@ -50,10 +50,22 @@ import pyarrow.parquet as pq
 TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
 
+import dati_propri  # noqa: E402
+
+
+sys.path.append(str(TOOLS / "secondbrain"))
+from sb_lingua import F  # noqa: E402
+
 from sbk_config import (  # noqa: E402
     OWN_NAMES_NORMALIZED,
     OWNER_NAME,
     WHATSAPP_DIR,
+)
+
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "wa-check-ego-invariant", "NOME_DI_BATTESIMO", "titolare", facoltativa=True
 )
 
 
@@ -64,8 +76,11 @@ from sbk_config import (  # noqa: E402
 
 
 
-# default threshold; tune for your corpus (configurable)
+# default threshold; tune for your corpus
 SOGLIA_CHAT_SENZA_EGO = 650
+
+
+SOGLIA_TARATA_IL = ""
 
 ESEMPI_DA_MOSTRARE = 5
 
@@ -138,9 +153,9 @@ def verifica_parquet(path: Path, esca: bool = False) -> dict:
         esempi.insert(
             0,
             {
-                "from_name": "Mia Conti",
-                "to_name": "Chris Monroe",
-                "chat_name": "Big Group [BAIT]",
+                "from_name": "Person One",
+                "to_name": "Person Two",
+                "chat_name": "Chat di gruppo A [ESCA]",
             },
         )
 
@@ -222,9 +237,18 @@ def main() -> int:
         )
     else:
         n = c.get("chat_senza_ego") or 0
+
+        tarata = (
+            F(f", tarata il {SOGLIA_TARATA_IL}", f", calibrated on {SOGLIA_TARATA_IL}")
+            if SOGLIA_TARATA_IL
+            else ""
+        )
         print(
-            f"I-WA2  chats without ego: {n} (threshold {SOGLIA_CHAT_SENZA_EGO}); "
-            f"rows not produced: {c.get('righe_chat_senza_ego', 0):,}; "
+            F(
+                f"I-WA2  chat senza ego: {n} (soglia {SOGLIA_CHAT_SENZA_EGO}{tarata}); ",
+                f"I-WA2  chats without ego: {n} (threshold {SOGLIA_CHAT_SENZA_EGO}{tarata}); ",
+            )
+            + f"rows not produced: {c.get('righe_chat_senza_ego', 0):,}; "
             f"rows between third parties suppressed: {c.get('righe_fra_terzi_soppresse', 0):,}"
         )
         if n > SOGLIA_CHAT_SENZA_EGO:

@@ -28,14 +28,21 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import dati_propri  # noqa: E402
+
+
+import xs_l3_common as _comune  # noqa: E402
 from xs_l3_common import (
+    STATI_CHE_TOLGONO,
     SBKData,
     build_transcript_selection_index,
+    fuori_dai_tratti,
+    scelte_della_zona,
     setup_logging,
+    tratti_tactiq,
 )
 
 from sbk_config import (
-    OWNER_LABEL,
     ATTIO_DIR,
     ATTIO_TRANSCRIPTS_DIR,
     ATTIO_TRANSCRIPTS_DIRS,
@@ -60,6 +67,12 @@ from sbk_config import (
     release_pid_lock,
     safe_write_json,
 )
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+
+
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
 
 log = logging.getLogger("sbk-l3-index")
 
@@ -187,7 +200,199 @@ def get_source_mtime(source: str) -> float:
                 except OSError:
                     continue
 
+
+
+
+
+    if source in _FONTI_DELLA_ZONA and _zona_accesa():
+        max_mtime = max(max_mtime, _data_della_scelta())
+
     return max_mtime
+
+
+
+
+
+
+
+
+
+
+
+
+_FONTI_DELLA_ZONA: dict[str, str] = {
+    "tactiq": "tactiq",
+    "attio_call": "attio_file",
+
+    "plaud": "plaud_file",
+    "voice_memo": "voicememos_file",
+}
+
+
+_ID_PER_DELETE = 500
+
+
+_LEGGI_LA_ZONA = object()
+
+
+def _zona_accesa() -> bool:
+    ""
+    return bool(_comune.SCELTA_DELLA_ZONA.get("indice_ricerca", False))
+
+
+def _data_della_scelta() -> float:
+    ""
+    try:
+        from audio import au_scheda as _S
+
+        return _S.percorso("scelte").stat().st_mtime
+    except (OSError, ImportError):
+        return 0.0
+
+
+def _chiave_riunione(source_id: str) -> str:
+    ""
+    parti = source_id.split(":")
+    return parti[1] if len(parti) >= 2 else ""
+
+
+def _escludi_coperte_della_zona(all_chunks: list[Chunk], zona: dict) -> list[Chunk]:
+    ""
+
+    stato = zona.get("stato")
+    if stato not in STATI_CHE_TOLGONO:
+        log.warning(
+            f"  Zone choice for the search: {stato}, no meeting excluded "
+            f"(the March selection is not used)"
+        )
+        return all_chunks
+    chiavi = {tipo: zona.get(chiave) or set() for tipo, chiave in _FONTI_DELLA_ZONA.items()}
+    tolti = dict.fromkeys(_FONTI_DELLA_ZONA, 0)
+    filtered = []
+    for chunk in all_chunks:
+        if (
+            chunk.source_type in chiavi
+            and _chiave_riunione(chunk.source_id) in chiavi[chunk.source_type]
+        ):
+            tolti[chunk.source_type] += 1
+            continue
+        filtered.append(chunk)
+    log.info(
+        f"  Zone choice for the search: {zona.get('registrazioni', 0)} recordings, removed "
+        f"{tolti['tactiq']} pezzi tactiq + {tolti['attio_call']} attio (coperte "
+        f"{len(chiavi['tactiq'])} tactiq + {len(chiavi['attio_call'])} attio), "
+        f"{len(zona.get('segnati') or ())} testi segnati restano"
+    )
+    return filtered
+
+
+def _togli_coperte_dalla_tabella(
+    table_name: str, zona: dict | None, sources: list[str], *, a_secco: bool = False
+) -> dict[str, int]:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+    fuori = dict.fromkeys(_FONTI_DELLA_ZONA, 0)
+    if not zona or zona.get("stato") not in STATI_CHE_TOLGONO:
+        return fuori
+    chiavi = {
+        tipo: set(zona.get(chiave) or ())
+        for tipo, chiave in _FONTI_DELLA_ZONA.items()
+        if tipo in sources and zona.get(chiave)
+    }
+    in_parte = set(tratti_tactiq(zona)) if "tactiq" in sources else set()
+    if in_parte:
+        chiavi["tactiq"] = chiavi.get("tactiq", set()) | in_parte
+
+
+    testi: dict[str, set[str]] = {}
+    cattura_del_pezzo = None
+    if not chiavi and not testi:
+        return fuori
+    per_motivo: dict[str, int] = {}
+    try:
+        import lancedb
+
+        tbl = lancedb.connect(str(VECTOR_DB_DIR)).open_table(table_name)
+    except Exception:
+        return fuori
+    for tipo, ks in [*chiavi.items(), *testi.items()]:
+        try:
+            df = (
+                tbl.search()
+                .where(f"source_type = '{tipo}'")
+                .select(["id", "source_id"])
+                .limit(10_000_000)
+                .to_pandas()
+            )
+        except Exception as e:
+            log.warning(
+                f"  [{tipo}] table rows not read ({type(e).__name__}), nothing removed"
+            )
+            continue
+        ids = []
+        for i, s in zip(df["id"].tolist(), df["source_id"].tolist()):
+            if tipo in testi and cattura_del_pezzo is not None:
+                if cattura_del_pezzo(tipo, s) in ks:
+                    ids.append(i)
+                continue
+            chiave = _chiave_riunione(s)
+            if chiave in ks:
+                ids.append(i)
+                motivo = _motivo_della_riga(tipo, chiave, zona, in_parte)
+                per_motivo[motivo] = per_motivo.get(motivo, 0) + 1
+        del df
+        fuori[tipo] = len(ids)
+        if a_secco or not ids:
+            continue
+        for k in range(0, len(ids), _ID_PER_DELETE):
+            lista = ", ".join("'" + x.replace("'", "''") + "'" for x in ids[k : k + _ID_PER_DELETE])
+            tbl.delete(f"id IN ({lista})")
+    log.info(
+        f"  Zone choice, rows of the covered ones in the table {'(a secco, non tolte)' if a_secco else 'tolte'}: "
+        f"{fuori['tactiq']} tactiq + {fuori['attio_call']} attio"
+        + "".join(f" + {fuori.get(t, 0)} {t}" for t in testi)
+    )
+    if any(per_motivo.values()):
+
+        log.info(
+            f"  Search rows {'da togliere' if a_secco else 'tolte'} by reason, covered "
+            f"{per_motivo.get('coperta', 0)}, sbagliata {per_motivo.get('sbagliata', 0)}, forse "
+            f"{per_motivo.get('forse', 0)}, inutile {per_motivo.get('inutile', 0)}, in parte da rifare tagliate "
+            f"{per_motivo.get('in_parte', 0)}, plaud e memo {fuori.get('plaud', 0) + fuori.get('voice_memo', 0)}. "
+            "The rows put back from the deposit with the switches on are removed again at the next run: to put them back "
+            "first switch off the switch of their mark in xs_l3_common (SEGNI_FUORI_DALLA_CATENA or "
+            "INUTILI_FUORI_DALLA_CATENA)"
+        )
+    return fuori
+
+
+def _motivo_della_riga(tipo: str, chiave: str, zona: dict, in_parte: set[str]) -> str:
+    ""
+
+    per_segno = zona.get("fuori_per_segno") or {}
+    file_per_segno = zona.get("file_per_segno") or {}
+    insiemi = {"tactiq": ("tactiq", "tactiq_file"), "attio_call": ("attio_file",)}.get(tipo, ())
+    fonte = {"plaud": "plaud", "voice_memo": "voicememos"}.get(tipo, "")
+    for segno in ("sbagliata", "forse", "inutile"):
+        if any(chiave in (per_segno.get(segno) or {}).get(k, ()) for k in insiemi):
+            return segno
+        if fonte and chiave in (file_per_segno.get(segno) or {}).get(fonte, ()):
+            return segno
+    if tipo == "tactiq" and chiave in in_parte:
+        return "in_parte"
+    return "coperta"
 
 
 
@@ -347,6 +552,43 @@ class Chunk:
             "chunker_version": self.chunker_version,
             "schema_version": self.schema_version,
         }
+
+
+
+
+
+
+
+
+import tabella_ricerca  # noqa: E402
+
+_ID_STABILI = [False]
+
+FASCE_CONFIDENZA = ((0.8, "alta"), (0.5, "media"), (0.0, "bassa"))
+
+TABELLA_STABILE = "sbk_chunks_v3"
+
+
+def _confidenza(conf: float) -> str:
+    if not _ID_STABILI[0]:
+        return f"{conf:.2f}"
+    return next(nome for soglia, nome in FASCE_CONFIDENZA if conf >= soglia)
+
+
+def impronta_vettore(chunk: Chunk) -> str:
+    ""
+    return hashlib.md5(f"{chunk.context}\n\n{chunk.text}".encode()).hexdigest()
+
+
+def rendi_stabili(chunks: list[Chunk]) -> list[Chunk]:
+    ""
+    contati: dict[tuple[str, str], int] = {}
+    for c in chunks:
+        chiave = (c.source_type, c.source_id)
+        k = contati.get(chiave, 0)
+        contati[chiave] = k + 1
+        c.id = f"{c.source_type}:{c.source_id}#{k}"
+    return chunks
 
 
 def chunk_email_threads(data: SBKData) -> list[Chunk]:
@@ -561,6 +803,7 @@ def chunk_plaud_transcripts() -> list[Chunk]:
 def chunk_tactiq_meetings() -> list[Chunk]:
     ""
     chunks = []
+    _tratti_in_parte = tratti_tactiq(scelte_della_zona("indice_ricerca"))
     tactiq_raw_dir = DATA_ROOT / "tactiq" / "raw"
     json_files = sorted(tactiq_raw_dir.glob("*.json"))
 
@@ -625,6 +868,15 @@ def chunk_tactiq_meetings() -> list[Chunk]:
                         "timestamp": b.get("timestamp", 0),
                     }
                 )
+
+
+        tratti = _tratti_in_parte.get(str(raw.get("id", fpath.stem))) or _tratti_in_parte.get(
+            fpath.stem
+        )
+        if tratti:
+            valid_blocks = fuori_dai_tratti(
+                valid_blocks, tratti, lambda b: (b["timestamp"] or 0) / 1000 or None
+            )
 
         if not valid_blocks:
             continue
@@ -1106,7 +1358,7 @@ def chunk_network_profiles() -> list[Chunk]:
         context = (
             f"This chunk is a network profile for '{person_name}' "
             f"in category '{category}'. "
-            f"Part of {OWNER_LABEL}'s personal network intelligence."
+            f"Part of {_NOME_TITOLARE}'s personal network intelligence."
         )
 
         source_id = f"network:{fpath.stem}"
@@ -1206,7 +1458,7 @@ def chunk_raw_analysis() -> list[Chunk]:
             context = (
                 f"This chunk is from a raw analysis document '{doc_name}'{section_label}. "
                 f"File: notes/{rel_path}. "
-                f"Part of {OWNER_LABEL}'s SBK knowledge base."
+                f"Part of {_NOME_TITOLARE}'s SBK knowledge base."
             )
 
             source_id = f"raw:{rel_path}:{sec_idx}"
@@ -1561,7 +1813,7 @@ def chunk_wa_photo_ocr() -> list[Chunk]:
                     source_type="wa_photo_ocr",
                     source_id=f"wa_photo:{chat_slug}/{photo.get('filename', 'unknown')[:60]}",
                     date=date_str,
-                    participants=f"{sender}, {OWNER_LABEL}",
+                    participants=f"{sender}, {_NOME_PROPRIETARIO}",
                 )
             )
 
@@ -1835,6 +2087,12 @@ def chunk_clickup_tasks() -> list[Chunk]:
     return chunks
 
 
+
+
+
+
+
+
 def chunk_docusign_contratti() -> list[Chunk]:
     ""
 
@@ -2027,7 +2285,7 @@ def chunk_chatgpt_conversations() -> list[Chunk]:
                     source_type="chatgpt",
                     source_id=f"chatgpt:{conv_id}:{i}",
                     date=date_str,
-                    participants=OWNER_LABEL,
+                    participants=_NOME_PROPRIETARIO,
                 )
             )
 
@@ -2216,7 +2474,7 @@ def chunk_voice_memo_transcripts() -> list[Chunk]:
             part_label = f" (part {i + 1}/{len(text_chunks)})" if len(text_chunks) > 1 else ""
             title_label = f" titled '{title}'" if title else ""
             context = (
-                f"This chunk is from a voice memo{title_label} by {OWNER_LABEL}, "
+                f"This chunk is from a voice memo{title_label} by {_NOME_PROPRIETARIO}, "
                 f"dated {file_date}.{part_label}"
             )
 
@@ -2227,7 +2485,7 @@ def chunk_voice_memo_transcripts() -> list[Chunk]:
                     source_type="voice_memo",
                     source_id=f"voice_memo:{fpath.stem}:{i}",
                     date=file_date,
-                    participants=OWNER_LABEL,
+                    participants=_NOME_PROPRIETARIO,
                 )
             )
 
@@ -2465,7 +2723,7 @@ def chunk_domain_documents() -> list[Chunk]:
             section_label = f", section '{heading}'" if heading else ""
             context = (
                 f"This chunk is from a domain document '{doc_name}' ({domain_label}){section_label}. "
-                f"Part of {OWNER_LABEL}'s strategic intelligence."
+                f"Part of {_NOME_TITOLARE}'s strategic intelligence."
             )
 
             chunks.append(
@@ -2758,7 +3016,7 @@ def chunk_knowledge_entities() -> list[Chunk]:
                 attr = fact.get("attribute", "?")
                 value = fact.get("value", "?")
                 conf = fact.get("confidence", 0)
-                lines.append(f"{attr}: {value} (confidence: {conf:.2f})")
+                lines.append(f"{attr}: {value} (confidence: {_confidenza(conf)})")
 
             group_text = "\n".join(lines)
             text_chunks = _chunk_text_sliding_window(group_text, 500, 100)
@@ -2858,7 +3116,7 @@ def chunk_session_texts() -> list[Chunk]:
                 part_label = f" (part {i + 1}/{len(text_chunks)})" if len(text_chunks) > 1 else ""
                 context = (
                     f"This chunk is from a Claude Code session {date_part}. "
-                    f"Participants: {OWNER_LABEL}, Claude. "
+                    f"Participants: {_NOME_PROPRIETARIO}, Claude. "
                     f"Block {block_num}, session {session_uuid[:8]}.{part_label}"
                 )
 
@@ -2869,7 +3127,7 @@ def chunk_session_texts() -> list[Chunk]:
                         source_type="session",
                         source_id=f"session:{session_uuid}:{i}",
                         date=date_str,
-                        participants=f"{OWNER_LABEL}, Claude",
+                        participants=_NOME_PROPRIETARIO + ", Claude",
                     )
                 )
 
@@ -3015,6 +3273,80 @@ def rebuild_table_indices(tbl) -> None:
         log.warning(f"HNSW-SQ index creation failed (non-critical, brute force used): {e}")
 
 
+
+
+SOGLIA_RIGHE_FUORI_INDICE = 100_000
+
+
+
+QUOTA_AGGIUNTE_DALL_ADDESTRAMENTO = 0.10
+
+INDICI_DELLA_TABELLA = ("text_idx", "vector_idx")
+
+
+def aggiorna_indici(tbl, aggiunte_prima: int = 0) -> tuple[str, int]:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    try:
+        nomi = {i.name for i in tbl.list_indices()}
+        fuori = []
+        for nome in INDICI_DELLA_TABELLA:
+            stat = tbl.index_stats(nome) if nome in nomi else None
+            fuori.append(None if stat is None else stat.num_unindexed_rows)
+    except Exception as e:  # noqa: BLE001 - without statistics it rebuilds, as before
+        log.warning(f"  Index statistics not read, rebuilding: {e}")
+        fuori = [None]
+    if all(f is not None for f in fuori) and max(fuori) <= SOGLIA_RIGHE_FUORI_INDICE:
+        aggiunte = max(0, int(aggiunte_prima or 0)) + max(fuori)
+        try:
+            totale = tbl.count_rows()
+        except Exception:  # noqa: BLE001 - without the table count it rebuilds, as before
+            totale = None
+        if totale is None or aggiunte > QUOTA_AGGIUNTE_DALL_ADDESTRAMENTO * totale:
+            log.info(
+                f"  Rows added since the last training {aggiunte} of {totale}: over the share, rebuilding"
+            )
+        else:
+            try:
+                tbl.to_lance().optimize.optimize_indices()
+                tbl.checkout_latest()
+                log.info(
+                    f"  Indexes updated with the new rows ({max(fuori)} outside the index, {aggiunte} "
+                    f"since the last training), without retraining them"
+                )
+                return "aggiunte", aggiunte
+            except Exception as e:  # noqa: BLE001 - the addition fails: it rebuilds, as before
+                log.warning(f"  Adding to the indexes failed, rebuilding from scratch: {e}")
+    rebuild_table_indices(tbl)
+    return "ricostruiti", 0
+
+
+def _aggiorna_indici_col_conto(tbl, checkpoint: dict, checkpoint_file) -> str:
+    ""
+    stato = checkpoint.get("_rebuild_state", {})
+    come, aggiunte = aggiorna_indici(tbl, stato.get("aggiunte_dall_addestramento", 0))
+    checkpoint["_rebuild_state"] = {
+        "last_rebuilt_rows": tbl.count_rows(),
+        "aggiunte_dall_addestramento": aggiunte,
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
+    save_checkpoint(checkpoint, checkpoint_file)
+    return come
+
+
 def build_lancedb_table(
     chunks: list[Chunk],
     vectors: list[list[float]],
@@ -3047,6 +3379,8 @@ def build_lancedb_table(
             continue
         seen_ids.add(chunk.id)
         rec = chunk.to_dict()
+        if _ID_STABILI[0]:
+            rec["impronta_vettore"] = impronta_vettore(chunk)
         rec["vector"] = vector
         records.append(rec)
 
@@ -3076,6 +3410,7 @@ def build_lancedb_table(
             pa.field("content_hash", pa.string()),
             pa.field("chunker_version", pa.string()),
             pa.field("schema_version", pa.int32()),
+            *([pa.field("impronta_vettore", pa.string())] if _ID_STABILI[0] else []),
             pa.field("vector", pa.list_(pa.float32(), dim)),
         ]
     )
@@ -3266,6 +3601,110 @@ def _get_existing_ids_for_source(table_name: str, source: str) -> set[str]:
         return set()
 
 
+def da_incorporare(table_name: str, source: str, chunks: list[Chunk]) -> tuple[list[Chunk], int]:
+    ""
+
+
+    try:
+        import lancedb
+
+        tbl = lancedb.connect(str(VECTOR_DB_DIR)).open_table(table_name)
+        df = (
+            tbl.search()
+            .where(f"source_type = '{source}'")
+            .select(["id", "impronta_vettore"])
+            .limit(10_000_000)
+            .to_pandas()
+        )
+    except Exception as e:  # noqa: BLE001
+        log.warning(f"  [{source}] fingerprints not read ({type(e).__name__}): all are redone")
+        return list(chunks), 0
+    gia = dict(zip(df["id"].tolist(), df["impronta_vettore"].tolist(), strict=False))
+    nuovi = [c for c in chunks if gia.get(c.id) != impronta_vettore(c)]
+    orfane = len(set(gia) - {c.id for c in chunks})
+    return nuovi, orfane
+
+
+def _ricostruisci_con_id_stabili(args) -> None:
+    ""
+
+
+
+
+
+    nuova = args.tabella_nuova
+    if nuova == tabella_ricerca.nome():
+        raise SystemExit(f"the table {nuova} is already the one in use")
+    _ID_STABILI[0] = True
+    sources = [args.source] if args.source else ALL_SOURCES
+    fallite: dict[str, str] = {}
+    chunks, _ = collect_chunks(
+        sources,
+        SBKData(),
+        False,
+        checkpoint_file=VECTOR_DB_DIR / f"index-checkpoint-{nuova}.json",
+        deep_gdrive=getattr(args, "deep_gdrive", False),
+        fallite=fallite,
+        zona=scelte_della_zona("indice_ricerca"),
+    )
+    if fallite:
+        log.error(
+            f"  Sources not split into pieces: {', '.join(sorted(fallite))}: the new table is not put in use"
+        )
+        raise SystemExit(1)
+    rendi_stabili(chunks)
+    log.info(f"  Second phase: {len(chunks)} pieces with stable ids towards '{nuova}'")
+    if args.dry_run:
+        return
+    model, _model_name, _dim = load_embedding_model(
+        args.model, device_override=args.device, use_fp16=args.fp16
+    )
+    per_fonte: dict[str, list[Chunk]] = {}
+    for c in chunks:
+        per_fonte.setdefault(c.source_type, []).append(c)
+    scritti = 0
+    for src, pezzi in per_fonte.items():
+        vettori = embed_chunks(model, pezzi, batch_size=args.batch_size)
+        build_lancedb_table(
+            pezzi,
+            vettori,
+            incremental=scritti > 0,
+            table_name=nuova,
+            force_rebuild=True,
+            rebuild_indices=False,
+        )
+        scritti += len(vettori)
+        log.info(f"  [{src}] {len(vettori)} pieces written to '{nuova}'")
+    import lancedb
+
+    tbl = lancedb.connect(str(VECTOR_DB_DIR)).open_table(nuova)
+    if tbl.count_rows() != len({c.id for c in chunks}):
+        raise SystemExit(
+            f"the table {nuova} has {tbl.count_rows()} rows instead of {len(chunks)}: it does not go in use"
+        )
+    rebuild_table_indices(tbl)
+
+
+
+    verde = _confronto_delle_domande(nuova)
+    if not verde:
+        raise SystemExit(
+            f"the table {nuova} is ready but does not go into use: the comparison of the 200 questions between the two tables is missing "
+            "(SCELTE P1 points 11-13, the swap happens only with a green comparison). The table in use stays "
+            f"'{tabella_ricerca.nome()}'"
+        )
+    with tabella_ricerca.lucchetto():
+        stato = tabella_ricerca.metti_in_uso(nuova, id=tabella_ricerca.ID_STABILE)
+    log.info(f"  In uso: '{nuova}' (la precedente '{stato['precedente']}' resta intera)")
+
+
+def _confronto_delle_domande(nuova: str) -> bool:
+    ""
+
+
+    return False
+
+
 
 
 
@@ -3352,6 +3791,7 @@ def collect_chunks(
     *,
     deep_gdrive: bool = False,
     fallite: dict[str, str] | None = None,
+    zona: dict | None | object = _LEGGI_LA_ZONA,
 ) -> tuple[list[Chunk], list[str]]:
     ""
 
@@ -3423,8 +3863,14 @@ def collect_chunks(
             if fallite is not None:
                 fallite[source] = f"{type(e).__name__}: {e}"
 
+    if zona is _LEGGI_LA_ZONA:
+        zona = scelte_della_zona("indice_ricerca")
+    if zona is not None:
 
-    if "attio_call" in sources and "tactiq" in sources:
+        if any(tipo in sources for tipo in _FONTI_DELLA_ZONA):
+            all_chunks = _escludi_coperte_della_zona(all_chunks, zona)
+
+    elif "attio_call" in sources and "tactiq" in sources:
         pre_dedup = len(all_chunks)
         all_chunks = _dedup_attio_tactiq(all_chunks)
         if len(all_chunks) < pre_dedup:
@@ -3463,8 +3909,31 @@ def _write_model_info(model_name: str, dim: int) -> None:
     log.info(f"  Wrote model-info.json: {model_name} ({backend}, dim={dim})")
 
 
-def _auto_retention(table_name: str, older_than_hours: int = 72) -> None:
+def _versione_di_partenza(table_name: str) -> int | None:
     ""
+    try:
+        import lancedb
+
+        return lancedb.connect(str(VECTOR_DB_DIR)).open_table(table_name).version
+    except Exception:  # noqa: BLE001 - first run or unreadable table: nothing to keep
+        return None
+
+
+
+_ETICHETTA_DA_TENERE = "pulizia-tieni-"
+
+
+def _auto_retention(
+    table_name: str, older_than_hours: int = 72, tieni_da_versione: int | None = None
+) -> None:
+    ""
+
+
+
+
+
+
+
 
 
 
@@ -3477,9 +3946,40 @@ def _auto_retention(table_name: str, older_than_hours: int = 72) -> None:
 
         db = lancedb.connect(str(VECTOR_DB_DIR))
         tbl = db.open_table(table_name)
-        log.info(f"  Auto-retention: cleanup versions > {older_than_hours}h")
-        tbl.cleanup_old_versions(older_than=timedelta(hours=older_than_hours))
-        log.info("  Auto-retention: completed")
+        eta = timedelta(hours=older_than_hours)
+        if tieni_da_versione is None:
+            log.info(f"  Auto-retention: cleaning up versions older than {older_than_hours}h")
+            tbl.cleanup_old_versions(older_than=eta)
+            log.info("  Auto-retention: done")
+            return
+        ds = tbl.to_lance()
+        esistenti = {v["version"] for v in tbl.list_versions()}
+
+        precedenti = [v for v in esistenti if v < tieni_da_versione]
+        da_tenere = ([max(precedenti)] if precedenti else []) + (
+            [tieni_da_versione] if tieni_da_versione in esistenti else []
+        )
+
+        for nome in list(ds.tags.list()):
+            if nome.startswith(_ETICHETTA_DA_TENERE):
+                ds.tags.delete(nome)
+        messe: list[str] = []
+        try:
+            for v in da_tenere:
+                nome = f"{_ETICHETTA_DA_TENERE}{v}"
+                ds.tags.create(nome, v)
+                messe.append(nome)
+            log.info(
+                f"  Auto-retention: cleaning up versions older than {older_than_hours}h, keeping versions {da_tenere}"
+            )
+            ds.cleanup_old_versions(older_than=eta, error_if_tagged_old_versions=False)
+            log.info("  Auto-retention: done")
+        finally:
+            for nome in messe:
+                try:
+                    ds.tags.delete(nome)
+                except Exception as e:  # noqa: BLE001 - a leftover label is removed at the next run
+                    log.warning(f"  Auto-retention: label {nome} not removed: {e}")
     except Exception as e:
         log.warning(f"  Auto-retention skipped (non-critical): {e}")
 
@@ -3799,6 +4299,17 @@ def main():
         action="store_true",
         help="Force full table rebuild even if existing table has >100K rows",
     )
+    parser.add_argument(
+        "--ricostruisci-stabile",
+        action="store_true",
+        help="second phase (P1 point 7): new table with stable ids next to today's one. It goes in use only "
+        "with the comparison of the 200 questions green, which does not exist yet: for now the table stays ready and not in use",
+    )
+    parser.add_argument(
+        "--tabella-nuova",
+        default=TABELLA_STABILE,
+        help=f"the name of the new table of the second phase (default {TABELLA_STABILE})",
+    )
     args = parser.parse_args()
 
     setup_logging(verbose=args.verbose, name="sbk-l3-index")
@@ -3834,6 +4345,14 @@ def _main_inner(args):
     if args.rebuild_ann:
         _rebuild_ann_index()
         return
+    if getattr(args, "ricostruisci_stabile", False):
+        _ricostruisci_con_id_stabili(args)
+        return
+
+
+
+    primaria = tabella_ricerca.nome()
+    _ID_STABILI[0] = tabella_ricerca.id_stabili() and not (args.qwen_upgrade or args.bge_upgrade)
 
 
     if args.qwen_upgrade:
@@ -3849,7 +4368,7 @@ def _main_inner(args):
         args.model = "BAAI/bge-m3"
         log.info("BGE-M3 upgrade mode: writing to separate table 'sbk_chunks_bge'")
     else:
-        active_table = TABLE_NAME
+        active_table = primaria
         active_checkpoint_file = CHECKPOINT_FILE
 
 
@@ -3862,6 +4381,8 @@ def _main_inner(args):
 
     log.info("\n=== Chunking ===")
     fallite: dict[str, str] = {}
+
+    zona = scelte_della_zona("indice_ricerca")
     all_chunks, skipped_sources = collect_chunks(
         sources,
         data,
@@ -3869,11 +4390,21 @@ def _main_inner(args):
         checkpoint_file=active_checkpoint_file,
         deep_gdrive=getattr(args, "deep_gdrive", False),
         fallite=fallite,
+        zona=zona,
     )
+    if _ID_STABILI[0]:
+        rendi_stabili(all_chunks)
+
+
+
+    rifatte = [s for s in sources if s not in skipped_sources and s not in fallite]
+
+    partenza = _versione_di_partenza(active_table)
+    coperte_tolte = _togli_coperte_dalla_tabella(active_table, zona, rifatte, a_secco=args.dry_run)
     if fallite:
         log.error(f"  NOT indexed this run: {', '.join(sorted(fallite))}")
 
-    if not args.dry_run and active_table == TABLE_NAME:
+    if not args.dry_run and active_table == primaria:
         _scrivi_fonti_non_indicizzate(sources, fallite)
 
 
@@ -3901,6 +4432,23 @@ def _main_inner(args):
             log.info("All sources unchanged — nothing to re-index")
         else:
             log.warning("No chunks to process, exiting")
+        if any(coperte_tolte.values()):
+
+            try:
+                import lancedb
+
+                _aggiorna_indici_col_conto(
+                    lancedb.connect(str(VECTOR_DB_DIR)).open_table(active_table),
+                    load_checkpoint(active_checkpoint_file),
+                    active_checkpoint_file,
+                )
+            except Exception as e:
+                log.warning(f"  Index rebuild after the removed rows failed (not critical): {e}")
+
+
+
+        if active_table == primaria:
+            _auto_retention(active_table, older_than_hours=72, tieni_da_versione=partenza)
         return
 
 
@@ -3922,7 +4470,8 @@ def _main_inner(args):
 
 
     total_embedded = 0
-    indices_dirty = False
+
+    indices_dirty = any(coperte_tolte.values())
     checkpoint = load_checkpoint(active_checkpoint_file)
 
 
@@ -3981,7 +4530,20 @@ def _main_inner(args):
 
 
 
-        if args.incremental:
+        if args.incremental and _ID_STABILI[0]:
+
+            pre_filter_count = len(src_chunks)
+            src_chunks, orfane = da_incorporare(active_table, src, src_chunks)
+            log.info(
+                f"  [{src}] impronte: {pre_filter_count} pezzi, {len(src_chunks)} da rifare, "
+                f"{orfane} orphan rows (counted, not touched)"
+            )
+            if not src_chunks:
+                update_checkpoint(checkpoint, src, pre_filter_count + partial_done)
+                save_checkpoint(checkpoint, active_checkpoint_file)
+                total_embedded += pre_filter_count
+                continue
+        elif args.incremental:
             existing_ids = _get_existing_ids_for_source(active_table, src)
             if existing_ids:
                 pre_filter_count = len(src_chunks)
@@ -4119,29 +4681,25 @@ def _main_inner(args):
 
             db = lancedb.connect(str(VECTOR_DB_DIR))
             tbl = db.open_table(active_table)
-            rebuild_table_indices(tbl)
-            log.info(f"  Index rebuild completed in {time.time() - t_idx:.1f}s")
 
-            checkpoint["_rebuild_state"] = {
-                "last_rebuilt_rows": tbl.count_rows(),
-                "timestamp": datetime.now(UTC).isoformat(),
-            }
-            save_checkpoint(checkpoint, active_checkpoint_file)
+
+            come = _aggiorna_indici_col_conto(tbl, checkpoint, active_checkpoint_file)
+            log.info(f"  Index rebuild completed in {time.time() - t_idx:.1f}s ({come})")
         except Exception as e:
             log.warning(f"  Final index rebuild failed (non-critical): {e}")
     else:
         log.info("No new chunk written, skip index rebuild")
 
 
-    if active_table == TABLE_NAME:
+    if active_table == primaria:
         _write_model_info(model_name, dim)
 
 
 
 
 
-    if active_table == TABLE_NAME and total_embedded > 0:
-        _auto_retention(active_table, older_than_hours=72)
+    if active_table == primaria:
+        _auto_retention(active_table, older_than_hours=72, tieni_da_versione=partenza)
 
 
     elapsed = time.time() - t_start

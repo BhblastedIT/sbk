@@ -18,6 +18,8 @@ client_secret*.json
 
 # === LOCAL CONFIG & BUILD ===
 sbk.config.json
+# the fake config of the tests (invented owner and addresses), read through tests/fixtures/privato
+!tests/fixtures/privato/sbk.config.json
 .sbk-build/
 __pycache__/
 *.pyc
@@ -75,6 +77,8 @@ cookies.txt
 plaud-wt.json
 conversations.json
 *.jsonl
+# fake data of the tests
+!tests/audio/dati_finti/**/*.jsonl
 *.vcf
 *.mbox
 WhatsApp Chat*

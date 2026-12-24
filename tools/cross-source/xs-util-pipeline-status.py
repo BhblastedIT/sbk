@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sbk_config import (
     DATA_ROOT,
+    EMAIL_ACCOUNTS,
     calendar_labels,
     get_last_run,
     mail_labels,
@@ -27,8 +28,27 @@ from sbk_config import (
 
 SBK_DATA = DATA_ROOT
 STATE_FILE = SBK_DATA / "pipeline-status.json"
-# Google Sheet that --push writes to: pipeline_status.spreadsheet_id in sbk.config.json.
-SPREADSHEET_ID = str(user_cfg("pipeline_status.spreadsheet_id", "") or "").strip()
+
+import dati_propri  # noqa: E402
+
+
+# Google Sheet that --push writes to: your own data first, then pipeline_status.spreadsheet_id
+# in sbk.config.json.
+SPREADSHEET_ID = dati_propri.carica(
+    "xs-util-pipeline-status", "SPREADSHEET_ID", "", facoltativa=True
+) or str(
+    user_cfg("pipeline_status.spreadsheet_id", "") or ""
+).strip()
+
+
+_LISTE_CRM = dati_propri.carica("xs-util-pipeline-status", "LISTE_CRM", {})
+
+
+
+_LISTE_CRM_TUTTE = {
+    **dati_propri.carica("xs-util-pipeline-status", "LISTE_CRM_IN_PIU", {}, facoltativa=True),
+    **_LISTE_CRM,
+}
 SHEET_NAME = "Pipeline Master"
 TOKEN_PATH = Path(
     os.environ.get(
@@ -205,6 +225,38 @@ def _section_header(label):
     return r
 
 
+
+
+_NOTA_ESPORTAZIONE_LINKEDIN = ""
+_COLLEGAMENTO_DOCUSIGN = "eSignature REST API, JWT"
+_ACCOUNT_GOOGLE = "the main"
+
+
+_ACCOUNT_POSTA: list[str] = list(EMAIL_ACCOUNTS)
+_ACCOUNT_CALENDARIO: list[str] = list(EMAIL_ACCOUNTS)
+_URL_SLACK = "https://app.slack.com"
+_URL_PERSONIO = "https://api.personio.de"
+
+_FREQ_MONITOR = "on demand"
+_FREQ_EVENT_BUS = "off"
+_NOTA_EVENT_BUS = "Filesystem event bus for the cascade, off"
+
+
+
+_TITOLO_RUBRICA = "iPhone Address book"
+_RECORD_RUBRICA = ""
+_PROFONDITA_MANUS = "Full (AI task analysis export)"
+_TITOLO_EMAIL_ENRICH = "Email enrich (all accounts)"
+_RECORD_EMAIL_ENRICH = ""
+_PROFONDITA_LINKEDIN_CONTATTI = (
+    "FULL — Name, linkedin_id, date, msg count, headline, company, email"
+)
+_PROFONDITA_LINKEDIN_PROFILI = (
+    "Part — Headline, about, location, industry from scraping (only part of the profiles)"
+)
+_RECORD_GRAFO = ""
+
+
 def build_table() -> list[list[str]]:
     rows: list[list[str]] = [HEADER]
 
@@ -227,11 +279,11 @@ def build_table() -> list[list[str]]:
                 f"Email {acct}",
                 "em-l0-download.py",
                 f"uv run python3 tools/email/em-l0-download.py --account {acct}",
-                "Auto",
+                "A richiesta",
                 "API Gmail IMAP",
                 "OAuth Refresh",
                 "https://mail.google.com",
-                "real-time (IMAP IDLE) / 1d batch",
+                "L0 run, on demand",
                 "0",
                 cnt,
                 sz,
@@ -260,11 +312,11 @@ def build_table() -> list[list[str]]:
                 f"Calendar {acct}",
                 "ca-l0-download.py",
                 "uv run python3 tools/calendar/ca-l0-download.py",
-                "Auto",
+                "A richiesta",
                 "API Google Calendar",
                 "OAuth Refresh",
                 "https://calendar.google.com",
-                "every 15 min (via brief)",
+                "L0 run, on demand",
                 "0",
                 cnt,
                 sz,
@@ -293,11 +345,11 @@ def build_table() -> list[list[str]]:
             f"Slack Channels ({sl_conv_count})",
             "sl-l0-download.py",
             "uv run python3 tools/slack/sl-l0-download.py",
-            "Auto",
+            "A richiesta",
             "API Slack",
             "Personal app user token",
-            "https://app.slack.com",
-            "real-time (Socket Mode) / 1d batch",
+            _URL_SLACK,
+            "L0 run, on demand",
             "0",
             sl_conv_count,
             sl_conv_sz,
@@ -323,10 +375,10 @@ def build_table() -> list[list[str]]:
             f"Slack DM ({sl_dm_count})",
             "sl-l0-download-dm.py",
             "uv run python3 tools/slack/sl-l0-download-dm.py",
-            "Auto",
+            "A richiesta",
             "API Slack (search.messages)",
             "Personal app user token",
-            "https://app.slack.com",
+            _URL_SLACK,
             "1d batch",
             "0",
             sl_dm_count,
@@ -351,20 +403,17 @@ def build_table() -> list[list[str]]:
         ("L0.9", "Attio Call Recordings", "call-recordings.parquet", "1d"),
         ("L0.10", "Attio Meetings", "meetings.parquet", "1w"),
         ("L0.11", "Attio Tasks", "tasks.parquet", "1w"),
-        # Custom Attio lists are user-defined; load names from config. Demo names below.
-        ("L0.12", "Attio List A", "list-a.parquet", "1w"),
-        ("L0.13", "Attio List B", "list-b.parquet", "1w"),
-        ("L0.14", "Attio List C", "list-c.parquet", "1w"),
+        ("L0.12", *_LISTE_CRM.get("L0.12", ["Attio List (missing)", "list-missing.parquet"]), "1w"),
+        ("L0.13", *_LISTE_CRM.get("L0.13", ["Attio List (missing)", "list-missing.parquet"]), "1w"),
         (
-            "L0.15",
-            "Attio List D",
-            "list-d.parquet",
+            "L0.14",
+            *_LISTE_CRM_TUTTE.get("L0.14", ["Attio List (missing)", "list-missing.parquet"]),
             "1w",
         ),
+        ("L0.15", *_LISTE_CRM.get("L0.15", ["Attio List (missing)", "list-missing.parquet"]), "1w"),
         (
             "L0.16",
-            "Attio List E",
-            "list-e.parquet",
+            *_LISTE_CRM_TUTTE.get("L0.16", ["Attio List (missing)", "list-missing.parquet"]),
             "1w",
         ),
     ]
@@ -382,7 +431,7 @@ def build_table() -> list[list[str]]:
                 name,
                 "at-l0-download.py (L0) + at-l1-enrich.py (L1)",
                 "uv run python3 tools/attio/at-l1-enrich.py",
-                "Auto",
+                "A richiesta",
                 "API Attio v2",
                 "Permanent API Key",
                 "https://app.attio.com",
@@ -411,7 +460,7 @@ def build_table() -> list[list[str]]:
             "Attio Call Transcripts",
             "at-util-transcripts.py",
             "uv run python3 tools/attio/at-util-transcripts.py",
-            "Auto",
+            "A richiesta",
             "API Attio v2",
             "Permanent API Key",
             "https://app.attio.com",
@@ -446,10 +495,10 @@ def build_table() -> list[list[str]]:
             "Personio HR (employees)",
             "pe-l0-download.py",
             "uv run python3 tools/personio/pe-l0-download.py",
-            "Auto",
+            "A richiesta",
             "API Personio REST v1",
             "Permanent credentials (client_id+secret)",
-            "https://api.personio.de",
+            _URL_PERSONIO,
             "1w",
             "0",
             _righe_json(SBK_DATA / "personio/employees-flat.json"),
@@ -477,7 +526,7 @@ def build_table() -> list[list[str]]:
             f"Notion ({pages_count} pages)",
             "no-l0-download.py",
             "uv run python3 tools/notion/no-l0-download.py",
-            "Auto",
+            "A richiesta",
             "API Notion v1",
             "Permanent API Key (integration token)",
             "https://www.notion.so",
@@ -508,7 +557,7 @@ def build_table() -> list[list[str]]:
             "Google Drive",
             "gd-l0-download.py",
             "uv run python3 tools/gdrive/gd-l0-download.py",
-            "Auto",
+            "A richiesta",
             "API Google Drive",
             "OAuth Refresh",
             "https://drive.google.com",
@@ -803,7 +852,7 @@ def build_table() -> list[list[str]]:
             _status(li_exp_conn_mt, 720),
             _fmt_dt(li_exp_conn_mt),
             _hours_ago(li_exp_conn_mt),
-            "",
+            _NOTA_ESPORTAZIONE_LINKEDIN,
         )
     )
 
@@ -889,7 +938,7 @@ def build_table() -> list[list[str]]:
     rows.append(
         _row(
             "L0.25",
-            "iPhone Address book",
+            _TITOLO_RUBRICA,
             "-",
             "(VCF export from Contacts app)",
             "Rare",
@@ -898,7 +947,7 @@ def build_table() -> list[list[str]]:
             "(Contacts app > Select All > Share > VCF)",
             "monthly",
             "0",
-            "",
+            _RECORD_RUBRICA,
             "",
             "Struct (name, phone, email)",
             "No",
@@ -924,7 +973,7 @@ def build_table() -> list[list[str]]:
             "ds-l0-api.py",
             "uv run python3 tools/docusign/ds-l0-api.py",
             "API",
-            "eSignature REST API, JWT (app «sbk», demo account)",
+            _COLLEGAMENTO_DOCUSIGN,
             "Keychain sbk-docusign + RSA key",
             "https://eu.docusign.net",
             "on-demand",
@@ -993,7 +1042,7 @@ def build_table() -> list[list[str]]:
             "0",
             manus_count,
             manus_sz,
-            "Full (AI task analysis export)",
+            _PROFONDITA_MANUS,
             "No",
             "No",
             "100%",
@@ -1015,16 +1064,16 @@ def build_table() -> list[list[str]]:
     rows.append(
         _row(
             "L1.1",
-            "Email enrich (all accounts)",
+            _TITOLO_EMAIL_ENRICH,
             "em-l1-enrich.py",
             "uv run python3 tools/email/em-l1-enrich.py --incremental",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL0.1",
+            "chain, on demand",
             "0",
-            1000,
+            _RECORD_EMAIL_ENRICH,
             "",
             "FULL — Header + body_text (HTML stripped, max 10K char) in messages-with-body.parquet",
             "No",
@@ -1045,11 +1094,11 @@ def build_table() -> list[list[str]]:
             "Email L2 export",
             "em-l2-export.py",
             "uv run python3 tools/email/em-l2-export.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL1.1",
+            "chain, on demand",
             "0",
             "",
             "",
@@ -1076,11 +1125,11 @@ def build_table() -> list[list[str]]:
             "Calendar extract",
             "ca-l1-extract.py",
             "uv run python3 tools/calendar/ca-l1-extract.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL0.2",
+            "chain, on demand",
             "0",
             f"{cnt_c or 0} cont + {cnt_i or 0} inter",
             "",
@@ -1107,11 +1156,11 @@ def build_table() -> list[list[str]]:
             "Slack enrich",
             "sl-l1-enrich.py",
             "uv run python3 tools/slack/sl-l1-enrich.py --incremental",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL0.3/L0.4",
+            "chain, on demand",
             "0",
             f"{cnt_c or 0} cont + {cnt_i or 0} inter",
             "",
@@ -1138,11 +1187,11 @@ def build_table() -> list[list[str]]:
             "Attio contacts + companies",
             "at-l1-enrich.py",
             "uv run python3 tools/attio/at-l1-enrich.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL0.5-L0.16",
+            "chain, on demand",
             "0",
             f"{_pq_count(at_cont) or 0} cont + {_pq_count(at_comp) or 0} comp",
             "",
@@ -1162,11 +1211,11 @@ def build_table() -> list[list[str]]:
             "Attio calls + transcripts",
             "at-util-transcripts.py",
             "uv run python3 tools/attio/at-util-transcripts.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL0.9",
+            "chain, on demand",
             "0",
             f"{_pq_count(at_calls) or 0} inter",
             "",
@@ -1229,7 +1278,7 @@ def build_table() -> list[list[str]]:
             "li-l1-enrich.py",
             "uv run python3 tools/linkedin/li-l1-enrich.py",
             "linkedin/processed/contacts-linkedin.parquet",
-            "FULL — Name, linkedin_id, date, msg count, headline, company, email",
+            _PROFONDITA_LINKEDIN_CONTATTI,
         ),
         (
             "L1.10b",
@@ -1245,7 +1294,7 @@ def build_table() -> list[list[str]]:
             "li-util-profile-update.py",
             "uv run python3 tools/linkedin/li-util-profile-update.py",
             "linkedin/processed/contacts-linkedin.parquet",
-            "Part — Headline, about, location, industry from scraping (only part of the profiles)",
+            _PROFONDITA_LINKEDIN_PROFILI,
         ),
         (
             "L1.11",
@@ -1330,11 +1379,11 @@ def build_table() -> list[list[str]]:
                 name,
                 script,
                 cmd,
-                "Cascade",
+                "A richiesta",
                 "Internal",
                 "N/A",
                 "",
-                "cascade fromL0",
+                "chain, on demand",
                 "0",
                 cnt,
                 sz,
@@ -1431,11 +1480,11 @@ def build_table() -> list[list[str]]:
                 name,
                 script,
                 f"uv run python3 tools/cross-source/{script}",
-                "Cascade",
+                "A richiesta",
                 "Internal",
                 "N/A",
                 "",
-                "cascade fromL1",
+                "chain, on demand",
                 "0",
                 cnt,
                 sz,
@@ -1465,11 +1514,11 @@ def build_table() -> list[list[str]]:
             "NER entities (regex)",
             "xs-l3-extract.py",
             "uv run python3 tools/cross-source/xs-l3-extract.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL1",
+            "chain, on demand",
             "0",
             cnt,
             _size_mb(ent_f),
@@ -1523,11 +1572,11 @@ def build_table() -> list[list[str]]:
             "Action items (regex + LLM)",
             "xs-l3-tasks.py",
             "uv run python3 tools/cross-source/xs-l3-tasks.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade",
+            "chain, on demand",
             "0",
             cnt,
             _size_mb(act_f),
@@ -1552,11 +1601,11 @@ def build_table() -> list[list[str]]:
             "Decisions",
             "xs-l3-extract.py",
             "uv run python3 tools/cross-source/xs-l3-extract.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade",
+            "chain, on demand",
             "0",
             cnt,
             _size_mb(dec_f),
@@ -1581,11 +1630,11 @@ def build_table() -> list[list[str]]:
             "Shadow contacts (derived from L3.2)",
             "xs-l3-shadow-extract.py",
             "uv run python3 tools/cross-source/xs-l3-shadow-extract.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL3.2",
+            "chain, on demand",
             "0",
             cnt,
             _size_mb(shad_f),
@@ -1609,11 +1658,11 @@ def build_table() -> list[list[str]]:
             "Fact index",
             "xs-l3-fact-index.py",
             "uv run python3 tools/cross-source/xs-l3-fact-index.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL3.2",
+            "chain, on demand",
             "0",
             "",
             _size_mb(fi_f) if fi_f.exists() else "",
@@ -1635,11 +1684,11 @@ def build_table() -> list[list[str]]:
             "Annotate (person annotations)",
             "xs-l3-annotate.py",
             "uv run python3 tools/cross-source/xs-l3-annotate.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade",
+            "chain, on demand",
             "0",
             "",
             "",
@@ -1663,11 +1712,11 @@ def build_table() -> list[list[str]]:
             "Follow-up tracking",
             "xs-l3-followup.py",
             "uv run python3 tools/cross-source/xs-l3-followup.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade",
+            "chain, on demand",
             "0",
             "",
             "",
@@ -1696,13 +1745,13 @@ def build_table() -> list[list[str]]:
             "Knowledge graph build",
             "xs-l3-graph.py",
             "uv run python3 tools/cross-source/xs-l3-graph.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL2+L3",
+            "chain, on demand",
             "0",
-            "",
+            _RECORD_GRAFO,
             gr_sz,
             "Full (nodes + edges + weights + temporal)",
             "",
@@ -1723,11 +1772,11 @@ def build_table() -> list[list[str]]:
             "Centrality + communities",
             "(included in xs-l3-graph.py)",
             "",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL4.1",
+            "chain, on demand",
             "0",
             "",
             "",
@@ -1777,11 +1826,11 @@ def build_table() -> list[list[str]]:
             "Vector embeddings (LanceDB)",
             "xs-l3-index.py",
             "uv run python3 tools/cross-source/xs-l3-index.py --incremental",
-            "Cascade",
+            "A richiesta",
             "Internal (local MLX embeddings)",
             "Locale",
             "",
-            "cascade fromL0+L1",
+            "chain, on demand",
             "0",
             f"{total_chunks} chunks",
             vec_sz,
@@ -1802,11 +1851,11 @@ def build_table() -> list[list[str]]:
             "Search engine",
             "xs-l3-search.py",
             "uv run python3 tools/cross-source/xs-l3-search.py",
-            "Cascade",
+            "A richiesta",
             "Internal",
             "N/A",
             "",
-            "cascade fromL5.1",
+            "chain, on demand",
             "0",
             "",
             "",
@@ -1826,14 +1875,20 @@ def build_table() -> list[list[str]]:
 
     rows.append(_section_header("R — RUNTIME (live services)"))
 
+
+
+
+
+
+
     runtime_services = [
         (
             "R.1",
             "Decay scores",
             "xs-l3-decay.py",
             "uv run python3 tools/cross-source/xs-l3-decay.py",
-            "Cascade",
-            "cascade",
+            "A richiesta",
+            "chain, on demand",
             "Update of temporal relationship weights",
         ),
         (
@@ -1841,8 +1896,8 @@ def build_table() -> list[list[str]]:
             "Email real-time (IMAP IDLE)",
             "em-realtime.py",
             "uv run python3 tools/email/em-realtime.py",
-            "Auto",
-            "always (daemon)",
+            "A richiesta",
+            "si lancia a mano, nessuno lo avvia",
             "IMAP IDLE monitor for new emails",
         ),
         (
@@ -1850,8 +1905,8 @@ def build_table() -> list[list[str]]:
             "Slack real-time (Socket Mode)",
             "sl-realtime.py",
             "uv run python3 tools/slack/sl-realtime.py",
-            "Auto",
-            "always (daemon)",
+            "A richiesta",
+            "si lancia a mano, nessuno lo avvia",
             "Socket Mode monitor for new messages",
         ),
         (
@@ -1859,8 +1914,8 @@ def build_table() -> list[list[str]]:
             "Daily brief",
             "xs-l3-brief.py",
             "uv run python3 tools/cross-source/xs-l3-brief.py",
-            "Auto",
-            "every 15 min (launchd)",
+            "A richiesta",
+            "si lancia a mano, nessuno lo avvia",
             "Daily brief with highlights",
         ),
         (
@@ -1868,8 +1923,8 @@ def build_table() -> list[list[str]]:
             "Weekly digest",
             "xs-l3-digest-v2.py",
             "uv run python3 tools/cross-source/xs-l3-digest-v2.py",
-            "Auto",
-            "daily (launchd)",
+            "A richiesta",
+            "si lancia a mano, nessuno lo avvia",
             "Weekly digest",
         ),
         (
@@ -1886,8 +1941,8 @@ def build_table() -> list[list[str]]:
             "Monitor daemon",
             "sbk-monitor.py",
             "uv run python3 tools/monitoring/sbk-monitor.py",
-            "Auto",
-            "always (launchd KeepAlive)",
+            "Click",
+            _FREQ_MONITOR,
             "Pipeline health monitoring",
         ),
         (
@@ -1895,8 +1950,8 @@ def build_table() -> list[list[str]]:
             "Pipeline orchestrator",
             "xs-pipeline-run.py",
             "uv run python3 tools/cross-source/xs-pipeline-run.py --propagate",
-            "Auto",
-            "cascade (event bus)",
+            "A richiesta",
+            "on demand",
             "Pipeline orchestrator L2-L5",
         ),
         (
@@ -1904,9 +1959,9 @@ def build_table() -> list[list[str]]:
             "Event bus",
             "xs-event-bus.py",
             "uv run python3 tools/cross-source/xs-event-bus.py",
-            "Auto",
-            "always",
-            "Filesystem event bus for cascade triggers",
+            "A richiesta",
+            _FREQ_EVENT_BUS,
+            _NOTA_EVENT_BUS,
         ),
     ]
 
@@ -1968,7 +2023,7 @@ def push_to_sheets(rows: list[list[str]]):
                 print(f"ERROR: Client secret not found at {CLIENT_SECRET}")
                 return False
             print("Opening browser for Google Sheets authorization...")
-            print("Pick the Google account that owns the sheet in the browser.")
+            print(f"Authorize with {_ACCOUNT_GOOGLE} Google account.")
             flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRET), SCOPES)
             creds = flow.run_local_server(port=0)
 

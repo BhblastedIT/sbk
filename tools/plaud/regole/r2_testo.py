@@ -43,24 +43,94 @@ _REPO = Path(__file__).resolve().parents[3]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from tools import titolare as _titolare  # noqa: E402
 from tools.plaud.pl_context_emit import _NOT_NAMES  # noqa: E402
 from tools.plaud.regole.nomi import (  # noqa: E402
-    OWNER_CANONICO,
     OWNER_TOKENS,
     nome_intero,
     nomi_persona,
     norm,
 )
 
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[3] / "tools")
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
+
+
+
+_MOTORE = str(Path(__file__).resolve().parents[2] / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or F(
+    "il proprietario", "the owner"
+)
+_NOME_PROPRIETARIO_MIN = _NOME_PROPRIETARIO.lower()
+
+
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
+
+
+_NOME_TITOLARE_CERCATO = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["\x00"])[0]
+
 DATA = Path(
-    os.environ.get("SBK_DATA") or os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data"
+    os.environ.get("SBK_DATA")
+    or os.environ.get("SBK_DATA_ROOT")
+    or Path.home() / ".sbk-data"
 ).expanduser()
 RAW = DATA / "plaud" / "raw"
 QUADRO = DATA / "plaud" / "quadro"
 SEGNALI = QUADRO / "segnali" / "r2.jsonl"
 CACHE = QUADRO / "cache" / "r2"
 WRITE_HISTORY = DATA / "plaud" / "write_history.jsonl"
-VERSIONE = "r2-v1"
+VERSIONE = "r2-2026-11-20b"
+
+TERZA_DOPO = re.compile(
+    r"^\s*(?:che\s+)?(?:ha|è|e'|sta|stava|dice|diceva|fa|faceva|vuole|voleva|aveva|era|mi ha|mi dice|ci ha|gli|le|lo|la|"
+    r"non|c'ha|ce l'ha|deve|può|sa|parla|lavora|viene|va)\b",
+    re.I,
+)
+_KB_INTERI: set[str] | None = None
+
+
+def _kb_interi() -> set[str]:
+    ""
+
+    global _KB_INTERI
+    if _KB_INTERI is None:
+        try:
+            from tools.plaud.pl_quadro import nomi_kb
+
+            _KB_INTERI = set(nomi_kb()[1])
+
+        except Exception:  # noqa: BLE001
+            _KB_INTERI = set()
+    return _KB_INTERI
+
+
+def _non_vocativo(t: str, m: re.Match, n: str) -> str | None:
+    ""
+    a, b = m.start(1), m.end(1)
+    kb = _kb_interi()
+    vicini = (
+        re.findall(r"[A-Za-zÀ-ÿ']+", t[max(0, a - 30) : a])[-2:]
+        + re.findall(r"[A-Za-zÀ-ÿ']+", t[b : b + 30])[:2]
+    )
+    pieno = nome_intero(n)
+    for w in vicini:
+        wn = norm(w)
+        if wn != n and (f"{n} {wn}" in kb or f"{wn} {n}" in kb or f"{pieno} {wn}" in kb):
+            return "cognome accanto"
+    dopo = t[b:]
+    if not re.match(r"\s*([,.!?;:]|$)", dopo) and TERZA_DOPO.match(dopo.lstrip(" ,")):
+        return "terza persona dopo il nome"
+    if _riportato(t, m.start()):
+        return "discorso riportato"
+    return None
+
 
 
 
@@ -75,7 +145,7 @@ REGOLE = {
     "R2-06": ("vocativo", 0.45, "vocativo"),
 
 
-    "R2-09": ("vocativo all'owner", 0.35, "owner_testo"),
+    "R2-09": (f"vocativo {_titolare.T.it.a}", 0.35, "owner_testo"),
 
 
     "R2-11": ("presentazione", 0.50, "presentazione"),
@@ -93,6 +163,9 @@ REGOLE = {
     "R2-32": ("lessico", 0.60, "owner_testo"),
     "R2-33": ("struttura", 0.60, "file_spezzati"),
     "R2-34": ("lingua", 0.35, "lingua"),
+
+    "R2-41": ("servizio", 0.0, "non_persona"),
+    "R2-42": ("forma", 0.0, "non_persona"),
 }
 FORZA_NOMI_OWNER = 0.3
 RIPORTATO = 0.5
@@ -107,6 +180,20 @@ VOC = [
     ("coda", None, re.compile(r",\s*" + NAME + r"\s*[.!]?\s*$")),
     ("testa", "R2-02", re.compile(r"^\s*" + NAME + r"\s*[,!]")),
 ]
+
+
+
+EMAIL_VOCE = re.compile(r"\b([a-zà-ÿ]{3,})\s*\.\s*([a-zà-ÿ]{3,})\s*@", re.I)
+EMAIL_AD_ALTRI = re.compile(
+    r"(?:scriv\w*|mand\w*|inoltr\w*|gir\w*|copia|cc)\s+(?:a|ad|anche a)?\s*$", re.I
+)
+
+
+EMAIL_DI_ALTRI_PRIMA = re.compile(
+    r"(?:divent\w*|cre[oai]\w*|facci\w*|fatto|nuov[ao]|account|casella|utente|esempio|tipo|caso)\W+(?:\w+\W+){0,3}$",
+    re.I,
+)
+EMAIL_DI_ALTRI_DOPO = re.compile(r"^\s*(?:ext|external|esterno)\b", re.I)
 PRES = [
     ("pronto_sono", "R2-11", re.compile(r"\b(?:[Pp]ronto|[Cc]iao|[Ss]alve|[Bb]uongiorno|[Bb]uonasera)\s*[,.]?\s*(?:sono|so'|son)\s+" + NAME + r"\b")),
     ("sono", None, re.compile(r"\b(?:[Ii]o sono|[Ss]ono)\s+" + NAME + r"\b")),
@@ -118,16 +205,14 @@ TERZA = [
     ("riferito", "R2-18", re.compile(r"\b(?:ho parlato con|ho sentito|ho chiamato|ho chiesto a|ho visto|parlavo con|ho scritto a|secondo|tramite|da parte di|ho incontrato|sono stato da|sono stata da|ero con)\s+" + NAME + r"\b")),
     ("pronome", "R2-18", re.compile(r"\b" + NAME + r"\s*,?\s+(?:lui|lei)\s+(?:è|ha|fa|dice|vuole|sta|era|aveva)\b")),
 ]
-# Your first name and nicknames (sbk.config.json owner / own_names); never matches when unset.
-_OWN = (
-    "(?i:" + "|".join(re.escape(t) for t in sorted(OWNER_TOKENS, key=len, reverse=True)) + ")"
-    if OWNER_TOKENS
-    else r"(?!x)x"
-)
+
+
 OWNER_SELF = re.compile(
-    r"\b(?:[Ii]o sono|[Ss]ono|[Mm]i chiamo|[Ii]o|I'm|[Tt]his is|[Pp]iacere)\s*,?\s*" + _OWN + r"\b"
+    r"\b(?:[Ii]o sono|[Ss]ono|[Mm]i chiamo|[Ii]o|I'm|[Tt]his is|[Pp]iacere)\s*,?\s*(?:"
+    + re.escape(_NOME_TITOLARE_CERCATO)
+    + r")\b"
 )
-OWNER_VOC = re.compile(r"(?:^\s*" + _OWN + r"\s*[,!?]|,\s*" + _OWN + r"\s*[,.!?]|\b(?:[Cc]iao|[Gg]razie|[Ss]enti|[Dd]immi|[Ss]cusa|[Gg]uarda|[Bb]uongiorno|[Bb]uonasera|[Ss]alve|[Ss]cusi|[Ss]enta)\s*,?\s+" + _OWN + r"\b)")
+OWNER_VOC = re.compile(r"(?:^\s*(?:" + re.escape(_NOME_TITOLARE_CERCATO) + r")\s*[,!?]|,\s*(?:" + re.escape(_NOME_TITOLARE_CERCATO) + r")\s*[,.!?]|\b(?:[Cc]iao|[Gg]razie|[Ss]enti|[Dd]immi|[Ss]cusa|[Gg]uarda|[Bb]uongiorno|[Bb]uonasera|[Ss]alve|[Ss]cusi|[Ss]enta)\s*,?\s+(?:" + re.escape(_NOME_TITOLARE_CERCATO) + r")\b)")
 RIP = re.compile(r"\b(?:gli ho detto|le ho detto|ho detto|mi ha detto|mi fa|gli faccio|dice|diceva|dicendo|mi dice|ha detto|ha scritto|mi scrive|mi ha scritto|fa:)\b|[\"«“:]", re.I)
 
 STEMI = [
@@ -280,21 +365,45 @@ IT_SW = frozenset(
     ]
 )
 
-# Owner voice phrases, loaded from user config (owner_phrases).
-# A couple of neutral examples; the real list is personal and stays out of the repo.
-FRASI_OWNER = ()
+FRASI_OWNER = (
+    "il nostro team", "la nostra azienda", "i nostri clienti", *dati_propri.carica("r2_testo", "FRASI_DI_CASA", []), "la nostra piattaforma",
+
+
+    *(f for f in dati_propri.carica("r2_testo", "FRASI_DEL_TITOLARE", [], facoltativa=True) if f),
+    "il nostro fatturato",
+)
+
+
+
+
+SERVIZIO = {
+    "porto": r"\b(?:vi|ti|le|glie(?:lo|la|li|le)?)\s+(?:posso\s+)?port(?:o|are)\b|\bporto\s+(?:anche\s+)?(?:due|tre|quattro|un[ao']?|il|la|i|le|gli|altr)",
+    "prendete": r"\b(?:cosa|che cosa|che)\s+(?:vi\s+)?(?:prendete|prendiamo|bevete|vi porto)\b|\bda bere\b|\bvolete\s+(?:un|una|altro|altra|qualcos|il|la|del|dell)",
+    "dolce": r"\b(?:un|il|i|qualche)\s+dolc[ei]\b|\btiramis[uù]\b|\bpostres?\b|\bdessert\b",
+    "conto": r"\b(?:per\s+il|il|vi porto il|portare il)\s+conto\b|\bla cuenta\b",
+    "acqua": r"\bacqua\s+(?:naturale|frizzante|liscia|gassata|minerale)\b|\b(?:naturale\s+o\s+frizzante|frizzante\s+o\s+naturale)\b",
+    "abbiamo": r"\b(?:abbiamo|tenemos|oggi\s+c'?\s?è|c'?\s?è\s+anche)\s+(?:la|il|i|le|lo|gli|anche|tres|dos|acá|qui|qua)?\s*(?:\w+\s+){0,3}(?:dolc|gelat|tiramis|antipast|risott|pesce|carne|primi|secondi|empanad|torta|insalat|frutt|vin)",
+    "signori": r"\bsignori\b|\bragazz[ie],\s*(?:caff|dolc|tutto|ecco)",
+    "tavolo": r"\b(?:vi|ti)\s+(?:posso\s+)?(?:tenere|preparo|preparare|do|dare)\s+(?:un\s+)?tavolo\b|\b(?:accomodatevi|prego,?\s+accomod)",
+    "porzione": r"\bporzion[ei]\b|\bper\s+(?:due|tre|quattro)\s+persone\b",
+    "caffe": r"\bcaff[eè]\s+(?:\d+|due|tre|quattro|cinque|sei)\b|\b(?:\d+|due|tre|quattro|cinque)\s+caff[eè]\b|\bmacchiat",
+    "piatto": r"\b(?:il|nel|sul)\s+piatt(?:o|ino)\b|\bva\s+mangiat[oa]\s+con\b|\bcon\s+le\s+mani\b",
+    "altro": r"\b(?:posso\s+)?(?:portarvi|chiedervi)\b|\bdesiderate\b|\bgradite\b|\btutto\s+bene\s+(?:ragazzi|signori)\b|\bqué\s+les\s+parec",
+}
+SERVIZIO_RX = {k: re.compile(v, re.I) for k, v in SERVIZIO.items()}
 GENERICO = re.compile(r"^speaker\s*\d+$", re.I)
 NON_NOMI_ETICHETTA = {
     "r",
     "rumore",
+    "voce di fondo inutile",
     "varie",
     "demo",
     "speaker",
     "unknown",
     "sconosciuto",
 }
-# Your name and aliases (sbk.config.json owner / own_names).
-OWNER_ETICHETTE = set(OWNER_TOKENS) | ({OWNER_CANONICO} if OWNER_CANONICO else set())
+
+OWNER_ETICHETTE = set(dati_propri.carica("r2_testo", "OWNER_ETICHETTE", []))
 
 
 
@@ -393,6 +502,16 @@ def segnali_registrazione(fid: str, segs: list, pool: frozenset[str]) -> list[di
         c["seg"] += 1
         c["ms"] += max(0, s["b"] - s["a"])
         c["q"] += t.count("?")
+
+        nw = len(t.split())
+        c["parole"] += nw
+        c["corti"] += nw <= 3
+        c["q_seg"] += "?" in t
+        if 0 < i < len(S) - 1 and S[i - 1]["slot"] == S[i + 1]["slot"] != slot:
+            c["panino"] += 1
+        for k, rx in SERVIZIO_RX.items():
+            if rx.search(t):
+                c["serv_" + k] += 1
         N, P = _vicino(S, i, 1), _vicino(S, i, -1)
         pos_reg = (
             "apertura"
@@ -420,18 +539,18 @@ def segnali_registrazione(fid: str, segs: list, pool: frozenset[str]) -> list[di
                     bers, dove = (P, "voce prima") if chiude else (N, "voce dopo")
                     if not OWNER_SELF.search(t) and not owner_voc_fatto and bers:
                         f, suf = forza_mod("R2-09", rip)
-                        out.append(_sig(fid, bers, "attributo", "R2-09", f"vocativo all'owner {sub}, {dove}{suf}", "a_favore",
+                        out.append(_sig(fid, bers, "attributo", "R2-09", f"vocativo {_titolare.T.it.a} {sub}, {dove}{suf}", "a_favore",
                                         _prova(t, m.start()), attributo={"e_owner": True}, forza=f))
                         owner_voc_fatto = True
 
                     if not OWNER_SELF.search(t):
-                        out.append(_sig(fid, slot, "attributo", "R2-17", "vocativo, nome dell'owner", "esclude",
+                        out.append(_sig(fid, slot, "attributo", "R2-17", "vocative, the owner's name", "esclude",
                                         _prova(t, m.start()), attributo={"non_owner": True}, forza=FORZA_NOMI_OWNER))
                     continue
                 pieno, nota = dim(n)
                 if rid is not None:
                     regola, bers, st = rid, N, f"{sub}, voce dopo"
-                    if bers:
+                    if bers and not _non_vocativo(t, m, n):
                         f, suf = forza_mod(regola, rip)
                         out.append(_sig(fid, bers, "voce", regola, st + suf, "a_favore", _prova(t, m.start(), nota),
                                         nome=pieno, forza=f))
@@ -443,15 +562,15 @@ def segnali_registrazione(fid: str, segs: list, pool: frozenset[str]) -> list[di
             if m and not OWNER_SELF.search(t):
                 rip = _riportato(t, m.start())
                 f, suf = forza_mod("R2-09", rip)
-                out.append(_sig(fid, N, "attributo", "R2-09", f"vocativo all'owner, voce dopo{suf}", "a_favore",
+                out.append(_sig(fid, N, "attributo", "R2-09", f"vocative to the owner, voice after{suf}", "a_favore",
                                 _prova(t, m.start()), attributo={"e_owner": True}, forza=f))
-                out.append(_sig(fid, slot, "attributo", "R2-17", "vocativo, nome dell'owner", "esclude",
+                out.append(_sig(fid, slot, "attributo", "R2-17", "vocative, the owner's name", "esclude",
                                 _prova(t, m.start()), attributo={"non_owner": True}, forza=FORZA_NOMI_OWNER))
 
         m = OWNER_SELF.search(t)
         if m:
             f, suf = forza_mod("R2-15", _riportato(t, m.start()))
-            out.append(_sig(fid, slot, "attributo", "R2-15", "sono l'owner" + suf, "a_favore", _prova(t, m.start()),
+            out.append(_sig(fid, slot, "attributo", "R2-15", f"sono {_NOME_TITOLARE}" + suf, "a_favore", _prova(t, m.start()),
                             attributo={"e_owner": True}, forza=f))
         visti_p: set[str] = set()
         for sub, rid, pat in PRES:
@@ -466,6 +585,23 @@ def segnali_registrazione(fid: str, segs: list, pool: frozenset[str]) -> list[di
                 f, suf = forza_mod(rid, _riportato(t, m.start()))
                 out.append(_sig(fid, slot, "voce", rid, sub + suf, "a_favore", _prova(t, m.start(), nota), nome=pieno,
                                 forza=f))
+
+        for m in EMAIL_VOCE.finditer(t):
+            n = _nome_ok(m.group(1), pool)
+            if (
+                not n
+                or n in visti_p
+                or n in OWNER_TOKENS
+                or EMAIL_AD_ALTRI.search(t[max(0, m.start() - 25) : m.start()])
+                or EMAIL_DI_ALTRI_PRIMA.search(t[max(0, m.start() - 40) : m.start()])
+                or EMAIL_DI_ALTRI_DOPO.match(t[m.end() :])
+            ):
+                continue
+            visti_p.add(n)
+            pieno = f"{n} {norm(m.group(2))}"
+            f, suf = forza_mod("R2-11", _riportato(t, m.start()))
+            out.append(_sig(fid, slot, "voce", "R2-11", "indirizzo email detto a voce" + suf, "a_favore",
+                            _prova(t, m.start(), f"«{m.group(0).strip()}» = {pieno}"), nome=pieno, forza=f))
 
         visti_t: set[str] = set()
         for sub, rid, pat in TERZA:
@@ -523,29 +659,36 @@ def segnali_registrazione(fid: str, segs: list, pool: frozenset[str]) -> list[di
         if max(m, f) >= 1 and m != f and not (min(m, f) and max(m, f) < 2 * min(m, f)):
             g = "m" if m > f else "f"
             rid = "R2-22" if max(m, f) >= 2 else "R2-23"
-            out.append(_sig(fid, slot, "attributo", rid, f"genere di sé, {max(m, f)} frasi", "esclude",
+            out.append(_sig(fid, slot, "attributo", rid, f"gender said of oneself, {max(m, f)} phrases", "esclude",
                             f"maschile {m}, femminile {f}", attributo={"genere": g}))
         fo, inf = c.get("formale", 0), c.get("informale", 0)
         if fo >= 2 and fo > inf:
-            out.append(_sig(fid, slot, "attributo", "R2-26", "dà del lei", "esclude",
-                            f"formule di cortesia {fo}, informali {inf}", attributo={"non_owner": True}))
+            out.append(_sig(fid, slot, "attributo", "R2-26", "uses the formal «lei»", "esclude",
+                            f"courtesy forms {fo}, informal {inf}", attributo={"non_owner": True}))
         en, it = c.get("en", 0), c.get("it", 0)
         if en + it >= 3 and en / (en + it) >= 0.6:
             out.append(_sig(fid, slot, "attributo", "R2-34", "parla inglese", "a_favore",
                             f"segmenti inglesi {en}, italiani {it}", attributo={"lingua": "en"}))
         if c.get("frasi"):
             frasi = [k[6:] for k in c if k.startswith("frase_")]
-            out.append(_sig(fid, slot, "attributo", "R2-32", "frasi dell'owner", "a_favore",
+            out.append(_sig(fid, slot, "attributo", "R2-32", "the owner's phrases", "a_favore",
                             f"{c['frasi']} volte: " + ", ".join(sorted(frasi))[:170], attributo={"e_owner": True}))
+        out.append(_sig(fid, slot, "attributo", "R2-42", "shape of the voice", "a_favore", f"{c['seg']} pezzi",
+                        attributo={"forma": {"seg": c["seg"], "parole": c.get("parole", 0), "corti": c.get("corti", 0),
+                                             "panino": c.get("panino", 0), "q": c.get("q_seg", 0)}}))
+        serv = sorted(k[5:] for k in c if k.startswith("serv_"))
+        if len(serv) >= 2:
+            out.append(_sig(fid, slot, "attributo", "R2-41", "phrases of someone serving at the table", "a_favore",
+                            ", ".join(serv), attributo={"servizio": len(serv), "tipi": serv}))
     grandi = [(s, c) for s, c in pv.items() if c["ms"] >= 60000]
     if len(grandi) >= 3:
         qs = sorted(grandi, key=lambda z: -z[1]["q"])
         if qs[0][1]["q"] > 0 and qs[0][1]["q"] > qs[1][1]["q"]:
-            out.append(_sig(fid, qs[0][0], "attributo", "R2-27", f"più domande con {len(grandi)} voci", "a_favore",
+            out.append(_sig(fid, qs[0][0], "attributo", "R2-27", f"most questions among {len(grandi)} voices", "a_favore",
                             f"{qs[0][1]['q']} domande contro {qs[1][1]['q']}", attributo={"e_owner": True}))
         ms = sorted(grandi, key=lambda z: -z[1]["ms"])
         if ms[0][1]["ms"] > ms[1][1]["ms"]:
-            out.append(_sig(fid, ms[0][0], "attributo", "R2-28", f"parla di più con {len(grandi)} voci", "a_favore",
+            out.append(_sig(fid, ms[0][0], "attributo", "R2-28", f"talks the most among {len(grandi)} voices", "a_favore",
                             f"{round(ms[0][1]['ms'] / 60000, 1)} min contro {round(ms[1][1]['ms'] / 60000, 1)}",
                             attributo={"e_owner": True}))
     return accorpa(out)
@@ -585,7 +728,7 @@ def etichette_nome(segs: list, nostre: dict[str, str]) -> list[str]:
             or n.startswith("misto")
         ):
             continue
-        if n in OWNER_ETICHETTE or (OWNER_CANONICO and n.startswith(OWNER_CANONICO)):
+        if n in OWNER_ETICHETTE or n.startswith(_NOME_PROPRIETARIO_MIN):
             continue
         if nostre.get(slot) and norm(nostre[slot]) == n:
             continue
@@ -605,7 +748,7 @@ def segnali_spezzati(regs: list[dict], soglia_s: int = 600) -> list[dict]:
         for x, y, verso in ((a, b, "prima"), (b, a, "dopo")):
             for n in x.get("nomi", []):
                 out.append(_sig(y["fid"], None, "roster", "R2-33", f"registrazione {verso} a {round(gap / 60, 1)} min",
-                                "a_favore", f"etichetta «{n}» nella registrazione {x['fid'][:8]}", nome=n))
+                                "a_favore", f"label «{n}» in recording {x['fid'][:8]}", nome=n))
     return out
 
 
@@ -631,16 +774,24 @@ def _id2json() -> dict[str, Path]:
 
 
 def _nostre() -> dict[str, dict[str, str]]:
+    ""
+
+
+
+
+    from tools.plaud.pl_write_history import rinomine_di_voce, scritture_nostre
+
     out: dict[str, dict[str, str]] = defaultdict(dict)
     if WRITE_HISTORY.exists():
+        voci = []
         for line in WRITE_HISTORY.read_text().splitlines():
             try:
-                w = json.loads(line)
+                voci.append(json.loads(line))
             except json.JSONDecodeError:
                 continue
-            for slot, op in (w.get("ops") or {}).items():
-                if isinstance(op, dict) and op.get("new"):
-                    out[w.get("file_id", "")][slot] = op["new"]
+        for _, w, _sicura in scritture_nostre(voci):
+            for slot, op in rinomine_di_voce(w).items():
+                out[w.get("file_id", "")][slot] = op["new"]
     return out
 
 
@@ -657,7 +808,10 @@ def registrazioni_valide():
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description=((__doc__ or "").strip().splitlines() or ["Plaud rules R2, transcript text"])[0]
+        description=F(
+            (__doc__ or "").partition("\n")[0],
+            "Plaud rules R2 (transcript text): who speaks, from names said aloud, greetings, introductions and people talked about in the third person.",
+        )
     )
     ap.add_argument("--from-scratch", dest="da_zero", action="store_true", help="ignore the cache")
     # Older Italian name, kept as a hidden alias.

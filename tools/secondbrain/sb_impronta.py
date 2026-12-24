@@ -12,7 +12,12 @@ import hashlib
 from pathlib import Path
 
 
-DENTRO = ("Package.swift", "Sources", "SBK.icon")
+
+
+
+ICONA = "SecondBrain"
+
+DENTRO = ("Package.swift", "Sources", f"{ICONA}.icon")
 FUORI = frozenset({".build", ".DS_Store"})
 
 

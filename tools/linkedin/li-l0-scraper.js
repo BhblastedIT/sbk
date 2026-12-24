@@ -60,6 +60,10 @@ const CHECKPOINT_FILE = path.join(SBK_DATA, 'raw', '.profiles-checkpoint.json');
 const VOYAGER_BASE = 'https://www.linkedin.com/voyager/api';
 
 
+const dati_propri = require('./dati_propri.js');
+const MY_URN = dati_propri.carica('li-l0-scraper', 'MY_URN', '');
+
+
 
 
 
@@ -98,7 +102,10 @@ function makeHeaders(session, accept = 'application/vnd.linkedin.normalized+json
     'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     'x-li-track': JSON.stringify({
       clientVersion: '1.13.42316', mpVersion: '1.13.42316', osName: 'web',
-      timezoneOffset: 0, timezone: 'UTC', deviceFormFactor: 'DESKTOP',
+
+      timezoneOffset: dati_propri.carica('li-l0-scraper', 'SCARTO_ORE', 0, { facoltativa: true }),
+      timezone: dati_propri.carica('titolare', 'FUSO', 'UTC', { facoltativa: true }),
+      deviceFormFactor: 'DESKTOP',
       mpName: 'voyager-web', displayDensity: 1, displayWidth: 1280, displayHeight: 720,
     }),
   };
@@ -684,7 +691,7 @@ async function main() {
 
   if (!fs.existsSync(INPUT_FILE)) {
     console.error(`  ERROR: Input file not found: ${INPUT_FILE}`);
-    console.error('  Run first: python3 tools/linkedin-extract-urls.py');
+    console.error('  Run first: python3 tools/linkedin/li-l0-extract-urls.py');
     process.exit(1);
   }
 

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Custodian of one run started by the SBK app: it runs a command, logs it, writes a heartbeat and stops it on request.
+""
 
-Usage: sb-run.py RUN_ID RUN_FOLDER -- COMMAND [ARG...]
-"""
+
+
+
+
+
 
 
 
@@ -37,6 +40,7 @@ from __future__ import annotations
 
 import ctypes
 import fcntl
+import importlib.util
 import json
 import os
 import platform
@@ -49,6 +53,15 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from sb_forma import durata_ore  # noqa: E402
+from sb_lingua import F  # noqa: E402
+
 DATA_ROOT = Path(os.environ.get("SBK_DATA_ROOT", str(Path.home() / ".sbk-data")))
 SYSTEM = DATA_ROOT / "system"
 
@@ -61,17 +74,117 @@ FILE_APERTI = 65536
 SCALA = ((signal.SIGINT, 30), (signal.SIGTERM, 15), (signal.SIGKILL, 5))
 
 
+def _carica_copia_ferma():
+    ""
+
+    spec = importlib.util.spec_from_file_location("copia_ferma", ROOT / "tools" / "copia_ferma.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("copia_ferma", mod)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def prepara_il_codice(
+    codice: str, cmd: list[str], env: dict, log
+) -> tuple[list[str], Path, dict, dict]:
+    ""
+
+
+
+
+
+
+
+    if not codice:
+        return cmd, ROOT, env, {}
+
+    def _da_main(perche: str) -> tuple[list[str], Path, dict, dict]:
+
+        perche = " · ".join(
+            p.strip() for p in str(perche).replace("\t", "\n").splitlines() if p.strip()
+        )
+        log.write(
+            F(
+                f"── codice · copia non fatta, il run parte dal codice di oggi: {perche}\n",
+                f"── code · no copy made, the run uses the current code: {perche}\n",
+            )
+        )
+        return cmd, ROOT, dict(env, SB_COPIA_NON_FATTA=perche), {"codice": None}
+
+    try:
+        cf = _carica_copia_ferma()
+
+    except Exception as e:  # noqa: BLE001
+        return _da_main(
+            F(
+                f"lo strumento della copia non si carica, {type(e).__name__} {e}",
+                f"the copy tool does not load, {type(e).__name__} {e}",
+            )
+        )
+    try:
+        dipendenze = cf.sincronizza_da_origine(ROOT, env)
+    except Exception as e:  # noqa: BLE001
+        dipendenze = F(f"non riuscita, {type(e).__name__} {e}", f"failed, {type(e).__name__} {e}")
+    log.write(F(f"── dipendenze · {dipendenze}\n", f"── dependencies · {dipendenze}\n"))
+    try:
+        copia = cf.prepara(ROOT, codice)
+    except cf.CopiaNonFatta as e:
+        return _da_main(str(e))
+    except Exception as e:  # noqa: BLE001
+        return _da_main(f"{type(e).__name__}: {e}")
+    try:
+        esiti = cf.pulisci(tranne=copia.nome)
+
+    except Exception as e:  # noqa: BLE001
+        esiti = []
+        log.write(
+            F(
+                f"── codice · pulizia delle copie vecchie non fatta, {type(e).__name__} {e}\n",
+                f"── code · old copies not cleaned up, {type(e).__name__} {e}\n",
+            )
+        )
+    tolte = [n for n, esito in esiti if esito == "tolta"]
+    log.write(
+        F(
+            f"── codice · {codice[:12]} · copia {copia.esito} in {copia.secondi} s · "
+            f"{copia.fuori} file non salvati in tools/ non entrano",
+            f"── code · {codice[:12]} · copy {copia.esito} in {copia.secondi} s · "
+            f"{copia.fuori} unsaved files in tools/ are left out",
+        )
+        + (
+            F(f" · copie vecchie tolte: {len(tolte)}", f" · old copies removed: {len(tolte)}")
+            if tolte
+            else ""
+        )
+        + "\n"
+    )
+
+
+    for nome, esito in esiti:
+        if esito != "tolta":
+            log.write(
+                F(
+                    f"── codice · copia vecchia {nome} {cf.una_riga(esito)}\n",
+                    f"── code · old copy {nome} {cf.una_riga(esito)}\n",
+                )
+            )
+    env = cf.ambiente(copia.percorso, codice, env, fuori=copia.fuori)
+
+    return (
+        cf.senza_uv(cmd, copia.percorso),
+        copia.percorso,
+        env,
+        {"codice": codice, "copia": str(copia.percorso)},
+    )
+
+
 def _adesso() -> str:
     return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def _durata(s: float) -> str:
-    s = int(s)
-    if s < 60:
-        return f"{s} s"
-    if s < 3600:
-        return f"{s // 60} min"
-    return f"{s // 3600} h {s % 3600 // 60} min"
+
+    return durata_ore(s)
 
 
 def _registra(voce: dict) -> None:
@@ -225,7 +338,12 @@ def ferma_albero(marca: bytes, radice: int | None = None, log=None, figlio=None)
 
             _segnala(pids, signal.SIGCONT)
         if log is not None:
-            log.write(f"── stopping: {signal.Signals(sig).name} to {len(pids)} processes of the run\n")
+            log.write(
+                F(
+                    f"── fermo: {signal.Signals(sig).name} a {len(pids)} processi del run\n",
+                    f"── stop: {signal.Signals(sig).name} to {len(pids)} processes of the run\n",
+                )
+            )
             log.flush()
         _segnala(pids, sig)
         fine = time.monotonic() + attesa
@@ -255,12 +373,49 @@ def _battito(percorso: Path, t0_muro: float, t0_mono: float, figlio_pid: int) ->
     os.replace(tmp, percorso)
 
 
+def chi_della_richiesta(richiesta: Path) -> tuple[str, str]:
+    ""
+
+
+
+    try:
+        campi = richiesta.read_text(encoding="utf-8", errors="replace").strip().split("\t")
+    except OSError:
+        campi = []
+    chi = campi[1].strip() if len(campi) > 1 else ""
+    regola = campi[2].strip() if len(campi) > 2 else ""
+    return (chi if chi in ("app", "terminale") else ""), regola
+
+
+def perche_della_richiesta(richiesta: Path) -> str:
+    ""
+
+
+
+
+
+    chi, _ = chi_della_richiesta(richiesta)
+    if chi == "app":
+        return "richiesta dall'app"
+    if chi == "terminale":
+        return "richiesta da un terminale"
+    return "richiesta di fermata"
+
+
 def main() -> int:
     if sys.argv[1:2] in (["-h"], ["--help"]):
         print((__doc__ or "").strip())
         return 0
     if len(sys.argv) < 5 or "--" not in sys.argv:
-        print((__doc__ or "").strip(), file=sys.stderr)
+
+
+        print(
+            F(
+                (__doc__ or "").partition("\n")[0],
+                "The keeper of a run launched by the app: lock, Mac kept awake, clean stop, outcome written.",
+            ),
+            file=sys.stderr,
+        )
         return 2
     run_id, cartella = sys.argv[1], Path(sys.argv[2])
     cmd = sys.argv[sys.argv.index("--") + 1 :]
@@ -278,7 +433,10 @@ def main() -> int:
     except BlockingIOError:
         with log_path.open("a", encoding="utf-8") as log:
             log.write(
-                f"── not started {datetime.now():%d/%m %H:%M:%S} · another run of the app is already going\n"
+                F(
+                    f"── non partito {datetime.now():%d/%m %H:%M:%S} · gira gia' un altro run dell'app\n",
+                    f"── not started {datetime.now():%d/%m %H:%M:%S} · another app run is already in progress\n",
+                )
             )
         _registra({"run_id": run_id, "fine": _adesso(), "rc": 75, "esito": "non_partito"})
         return 75
@@ -300,29 +458,46 @@ def main() -> int:
 
     fermare: dict[str, str | None] = {"perche": None}
 
+
+    chiesta: dict[str, str] = {}
+
     def _segnale(sig, _frame) -> None:
         fermare["perche"] = fermare["perche"] or f"signal {signal.Signals(sig).name} to the custodian"
 
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(s, _segnale)
 
+
+    codice = os.environ.pop("SBK_RUN_CODICE", "").strip()
     env = dict(os.environ, SBK_RUN_ID=run_id, SBK_RUN_DIR=str(cartella), PYTHONUNBUFFERED="1")
     t0_muro, t0_mono = time.time(), time.monotonic()
     fermato = None
     with log_path.open("a", encoding="utf-8") as log:
-        log.write(f"── start {datetime.now():%d/%m %H:%M:%S} · {' '.join(cmd)}\n")
+        cmd, dove, env, campi_codice = prepara_il_codice(codice, cmd, env, log)
+        if campi_codice:
+            _registra({"run_id": run_id, **campi_codice})
+        log.write(
+            F(
+                f"── avvio {datetime.now():%d/%m %H:%M:%S} · {' '.join(cmd)}\n",
+                f"── start {datetime.now():%d/%m %H:%M:%S} · {' '.join(cmd)}\n",
+            )
+        )
 
 
         log.write(
-            f"── environment · python {platform.python_version()} · LANG {env.get('LANG', 'absent')}"
-            f" · open files {file_aperti}\n"
+            F(
+                f"── ambiente · python {platform.python_version()} · LANG {env.get('LANG', 'assente')}"
+                f" · file aperti {file_aperti}\n",
+                f"── environment · python {platform.python_version()} · LANG {env.get('LANG', 'not set')}"
+                f" · open files {file_aperti}\n",
+            )
         )
         log.flush()
         try:
 
             figlio = subprocess.Popen(
                 cmd,
-                cwd=ROOT,
+                cwd=dove,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
@@ -330,16 +505,23 @@ def main() -> int:
                 process_group=0,
             )
         except OSError as e:
-            log.write(f"── not started: {e}\n")
+            log.write(F(f"── non partito: {e}\n", f"── not started: {e}\n"))
             _registra({"run_id": run_id, "fine": _adesso(), "rc": 127, "esito": "non_partito"})
             return 127
         prossimo = 0.0
         while (rc := figlio.poll()) is None:
             if fermare["perche"] is None and richiesta.exists():
-                fermare["perche"] = "your request via the app"
+                fermare["perche"] = perche_della_richiesta(richiesta)
+                chi, regola = chi_della_richiesta(richiesta)
+                chiesta.update(chiesto_da=chi, regola=regola)
             if fermare["perche"] and fermato is None:
                 fermato = fermare["perche"]
-                log.write(f"── stop requested {datetime.now():%d/%m %H:%M:%S} ({fermato})\n")
+                log.write(
+                    F(
+                        f"── fermo richiesto {datetime.now():%d/%m %H:%M:%S} ({fermato})\n",
+                        f"── stop requested {datetime.now():%d/%m %H:%M:%S} ({fermato})\n",
+                    )
+                )
                 log.flush()
                 ferma_albero(marca, log=log, figlio=figlio)
                 continue
@@ -358,18 +540,31 @@ def main() -> int:
         dormito = max(0.0, muro - (time.monotonic() - t0_mono))
         coda = [f"exit {rc}", _durata(muro)]
         if dormito >= 60:
-            coda.append(f"the Mac slept {_durata(dormito)}")
+            coda.append(
+                F(f"il Mac ha dormito {_durata(dormito)}", f"the Mac slept for {_durata(dormito)}")
+            )
         if fermato:
-            coda.append(f"stopped: {fermato}")
+            coda.append(F(f"fermato: {fermato}", f"stopped: {fermato}"))
         if rimasti:
-            coda.append(f"still alive: {len(rimasti)} processes")
-        log.write(f"── end {datetime.now():%d/%m %H:%M:%S} · {' · '.join(coda)}\n")
+            coda.append(
+                F(
+                    f"rimasti vivi: {len(rimasti)} processi",
+                    f"still alive: {len(rimasti)} processes",
+                )
+            )
+        log.write(
+            F(
+                f"── fine {datetime.now():%d/%m %H:%M:%S} · {' · '.join(coda)}\n",
+                f"── end {datetime.now():%d/%m %H:%M:%S} · {' · '.join(coda)}\n",
+            )
+        )
     _registra(
         {
             "run_id": run_id,
             "fine": _adesso(),
             "rc": rc,
             "fermato": fermato,
+            **(chiesta if fermato else {}),
             "durata_s": round(muro),
             "dormito_s": round(dormito),
             "rimasti": rimasti,

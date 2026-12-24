@@ -1,0 +1,89 @@
+{
+ "status": 0,
+ "msg": "success",
+ "data": {
+  "node": {
+   "node_id": "n_00000000000000000000000000000000",
+   "name": "finto",
+   "type": 2
+  },
+  "meta": {
+   "file_id": "f_0b0b0b0b000000000000000000000002",
+   "file_type": "REC",
+   "status": 1,
+   "duration": 2867040,
+   "size_bytes": 0,
+   "timezone_iana": "Europe/Rome",
+   "start_time": 1,
+   "scene_source": 102,
+   "serial_number": "0",
+   "keywords": [],
+   "task_status": null,
+   "task_status_reason": null,
+   "file_info": null,
+   "created_at": 1,
+   "updated_at": 1,
+   "version_ms": 1,
+   "extra": {}
+  },
+  "objects": [
+   {
+    "object_id": "c_1",
+    "object_type": "TRANSCRIPT",
+    "language": null,
+    "content_id": "c_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/t.json?firma=finta",
+    "mime_type": "text/vnd.plaud.transcript+json",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": 1,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": true
+    },
+    "rating": null
+   },
+   {
+    "object_id": "c_2",
+    "object_type": "AUDIO",
+    "language": null,
+    "content_id": "c_2",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/audio/f_0b0b0b0b000000000000000000000002.ogg?firma=finta",
+    "mime_type": "audio/ogg",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 12233272,
+    "task_id": null,
+    "task_type": null,
+    "task_status": null,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   }
+  ],
+  "task": {
+   "in_progress_tasks": [],
+   "finished_unread_tasks": []
+  },
+  "note_tasks": [],
+  "instruction_prefill": {
+   "mode": "default"
+  },
+  "relation_content_mapping": {}
+ }
+}

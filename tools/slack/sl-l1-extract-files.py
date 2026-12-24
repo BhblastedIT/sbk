@@ -42,6 +42,10 @@ EXTRACTABLE_MIMES = {
 }
 
 
+
+_VOCE_TOKEN, _VARIABILE_TOKEN = "user-token", "SLACK_USER_TOKEN"
+
+
 def _get_slack_token() -> str | None:
     """Your user token (scope files:read): Keychain sbk-slack/user-token, then SLACK_USER_TOKEN."""
     import os
@@ -50,7 +54,7 @@ def _get_slack_token() -> str | None:
     from secrets_adapter import get_secret
 
     load_dotenv(_TOOLS_DIR.parent / ".env", override=True)
-    token = get_secret("sbk-slack", "user-token")
+    token = get_secret("sbk-slack", _VOCE_TOKEN)
     if token and token.startswith("xoxp-"):
         return token
     for var in ("SBK_SLACK_USER_TOKEN", "SLACK_USER_TOKEN"):
@@ -241,10 +245,7 @@ def main():
 
     token = _get_slack_token()
     if not token:
-        log.error(
-            "No Slack user token (xoxp-) found. Copy the User OAuth Token of your Slack app into "
-            "the Keychain (service sbk-slack, account user-token) or into .env as SLACK_USER_TOKEN."
-        )
+        log.error(f"No Slack token found. Set {_VARIABILE_TOKEN} or add to keychain.")
         return
 
     if args.max_files:

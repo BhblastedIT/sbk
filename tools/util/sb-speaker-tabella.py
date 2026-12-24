@@ -3,6 +3,8 @@
 candidate names with their provenance; --md writes it as Markdown.
 """
 
+
+
 from __future__ import annotations
 
 import argparse
@@ -14,6 +16,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import dati_propri  # noqa: E402
 
 import sbk_config as cfg  # noqa: E402
 
@@ -28,11 +32,9 @@ _PREFISSO = re.compile(r"^\d{4}-\d{2}-\d{2}[_ ]+\d{2}-\d{2}\s*")
 _ORARIO = re.compile(r"(\d{4}-\d{2}-\d{2})[ _](\d{2})[_:](\d{2})[_:](\d{2})")
 
 
-# Event-title words treated as noise; extend or override from user config.
-_BLOCCO = re.compile(
-    r"^(office|standup|weekly|daily|go to|meet$|email|travel|check-?in)",
-    re.I,
-)
+
+
+_BLOCCO = re.compile(dati_propri.carica("sb-speaker-tabella", "BLOCCO", r"(?!)"), re.I)
 _RUMORE = re.compile(
     r"^(speaker|team|group|dept|client|customer|company|project|the |a |il |la )", re.I
 )

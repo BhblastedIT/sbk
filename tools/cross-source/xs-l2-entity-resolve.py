@@ -8,11 +8,12 @@ import argparse
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -21,6 +22,12 @@ from rapidfuzz import fuzz
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
+
+import dati_propri  # noqa: E402
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+_NOME_PROPRIETARIO_MIN = _NOME_PROPRIETARIO.lower()
 
 from name_variants import NameEquivalenceDB  # noqa: E402
 from text_utils import normalize_gmail, normalize_phone, strip_accents  # noqa: E402
@@ -33,7 +40,6 @@ from sbk_config import (
     INTERNAL_DOMAINS,
     IPHONE_DIR,
     LINKEDIN_DIR,
-    NICKNAME_ALIASES,
     NOTION_DIR,
     OWN_EMAILS,
     OWN_ORG_NAMES,
@@ -43,9 +49,7 @@ from sbk_config import (
     SLACK_DIR,
     WHATSAPP_DIR,
     confidenza_almeno,
-    is_own_name,
     safe_write_json,
-    user_cfg,
 )
 
 ATTIO_DIR = ATTIO_PROCESSED_DIR
@@ -56,12 +60,8 @@ log = logging.getLogger("entity-resolve")
 
 
 
-# Other spellings of a domain -> the domain to use ("organisations.domain_aliases" in
-# sbk.config.json), e.g. {"democo.co.example": "democo.example"}. Empty by default.
-DOMAIN_ALIASES: dict[str, str] = {
-    str(k).strip().lower(): str(v).strip().lower()
-    for k, v in (user_cfg("organisations.domain_aliases", {}) or {}).items()
-}
+
+DOMAIN_ALIASES = dati_propri.carica("xs-l2-entity-resolve", "DOMAIN_ALIASES", {})
 
 
 
@@ -211,20 +211,14 @@ def build_negative_constraints():
 
 
 
-MANUAL_MERGES: list[dict] = [
-    # Manual identity merges; load from user config. Example format:
-    # {
-    #     "emails": ["sam.s@acme.example", "sam.taylor@example.com"],
-    #     "canonical_name": "Sam Taylor",
-    #     "reason": "manual_override: same person, two addresses",
-    # },
-]
+
+MANUAL_MERGES = dati_propri.carica("xs-l2-entity-resolve", "MANUAL_MERGES", [])
 
 
 
 
-# Manual name overrides keyed on email ({"address": "Name"}). Nothing is built in.
-NAME_OVERRIDES: dict[str, str] = {}
+
+NAME_OVERRIDES: dict[str, str] = dati_propri.carica("xs-l2-entity-resolve", "NAME_OVERRIDES", {})
 
 
 
@@ -234,7 +228,8 @@ MANUAL_REJECTS: list[set] = []
 
 
 
-AMBIGUOUS_PREFIXES = {"samt", "miac", "alexr", "global"}
+
+AMBIGUOUS_PREFIXES = set(dati_propri.carica("xs-l2-entity-resolve", "AMBIGUOUS_PREFIXES", []))
 
 
 SHARED_INBOX_PREFIXES = {
@@ -500,7 +495,7 @@ COMMON_SURNAMES = {
     "yang",
     "nguyen",
     "tran",
-}
+} | set(dati_propri.carica("xs-l2-entity-resolve", "COGNOMI_IN_PIU", []))
 
 
 def _is_common_surname(name_parts: list[str]) -> bool:
@@ -865,6 +860,9 @@ def is_valid_person_name(name: str) -> bool:
     skip_patterns = [
         # names that start with one of your own organisations ("organisations" in sbk.config.json)
         *([rf"^({'|'.join(re.escape(n) for n in sorted(OWN_ORG_NAMES))})"] if OWN_ORG_NAMES else []),
+        *dati_propri.carica(
+            "xs-l2-entity-resolve", "SCHEMI_NON_PERSONA_IN_PIU", []
+        ),
         r"(support|bot|admin|team|service|system|noreply|no-reply)",
         r"^[A-Z0-9]{2,}$",
         r"^\+?\d",
@@ -946,7 +944,8 @@ def load_personio():
                 )
             log.info("Personio: %d employees loaded (parquet L1, %s)", len(result), parquet.name)
             return result
-        except Exception as e:  # noqa: BLE001 — log it and try the fallback
+
+        except Exception as e:  # noqa: BLE001
             log.warning("Personio: parquet unreadable (%s), trying the JSON", e)
 
     path = PERSONIO_DIR / "employees-parsed.json"
@@ -1058,7 +1057,7 @@ def load_whatsapp_contacts():
         if not name or not is_valid_person_name(name):
             continue
 
-        if is_own_name(name):
+        if _NOME_PROPRIETARIO_MIN in name.lower():
             continue
         result.append(
             {
@@ -2896,28 +2895,103 @@ def cleanup_entity_map(
 
     cleaned = {}
     removed = 0
+    tolte_ora: list[tuple[str, object]] = []
     for key, info in entity_map.items():
         pid = info.get("person_id", "") if isinstance(info, dict) else ""
         if pid in valid_pids:
             cleaned[key] = info
         else:
             removed += 1
+            tolte_ora.append((key, info))
+
+
+
+
+
+    tolte_path = entity_map_path.with_name(FILE_TOLTE)
+    adesso = datetime.now(UTC).isoformat(timespec="seconds")
+    rimesse: list[tuple[str, object]] = []
+    for key, voce in _tolte_in_attesa(tolte_path).items():
+        pid = voce.get("person_id", "") if isinstance(voce, dict) else ""
+        if pid in valid_pids and key not in cleaned:
+            cleaned[key] = voce
+            rimesse.append((key, voce))
+    righe = [
+        {
+            "chiave": k,
+            "voce": v,
+            "il": adesso,
+            "azione": "tolta",
+            "motivo": "person outside the address book",
+        }
+        for k, v in tolte_ora
+    ] + [
+        {
+            "chiave": k,
+            "voce": v,
+            "il": adesso,
+            "azione": "rimessa",
+            "motivo": "person back in the address book",
+        }
+        for k, v in rimesse
+    ]
+    if righe:
+        _in_coda(tolte_path, righe)
 
     original_count = len(entity_map)
     cleaned_count = len(cleaned)
 
-    if removed > 0:
+    if removed > 0 or rimesse:
 
         safe_write_json(entity_map_path, cleaned, backup=True)
         log.info(
             f"Entity map cleanup: {original_count} -> {cleaned_count} "
             f"({removed} dangling references removed, "
-            f"{removed / original_count * 100:.1f}%)"
+            f"{removed / max(original_count, 1) * 100:.1f}%, in coda a {tolte_path.name}; "
+            f"{len(rimesse)} put back from the store)"
         )
     else:
         log.info(f"Entity map cleanup: {original_count} entries, 0 dangling — no changes needed")
 
     return original_count, cleaned_count, removed
+
+
+
+
+FILE_TOLTE = "entity-map-tolte.jsonl"
+
+
+def _in_coda(percorso: Path, righe: list[dict]) -> None:
+    ""
+    percorso.parent.mkdir(parents=True, exist_ok=True)
+    with open(percorso, "a", encoding="utf-8") as f:
+        for r in righe:
+            f.write(json.dumps(r, ensure_ascii=False, default=str) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _tolte_in_attesa(percorso: Path) -> dict[str, object]:
+    ""
+
+    if not percorso.exists():
+        return {}
+    ultime: dict[str, dict] = {}
+    rotte = 0
+    with open(percorso, encoding="utf-8") as f:
+        for riga in f:
+            if not riga.strip():
+                continue
+            try:
+                r = json.loads(riga)
+            except ValueError:
+                rotte += 1
+                continue
+            if isinstance(r, dict) and r.get("chiave"):
+                ultime[str(r["chiave"])] = r
+    if rotte:
+        log.warning("%s: %d unreadable lines skipped (the file stays as it is)", percorso.name, rotte)
+    return {k: r.get("voce") for k, r in ultime.items() if r.get("azione") == "tolta"}
 
 
 
@@ -3294,8 +3368,8 @@ def main():
 
     if args.dry_run:
         log.info("\n── Key Resolutions ──")
-        # Spot check on the people you named in sbk.config.json "nickname_aliases".
-        for name in sorted(set(NICKNAME_ALIASES.values())):
+
+        for name in dati_propri.carica("xs-l2-entity-resolve", "NOMI_DI_CONTROLLO_DRY_RUN", []):
             info = find_person(name)
             if info:
                 emails = info.get("all_emails", [])

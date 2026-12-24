@@ -22,6 +22,19 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -38,11 +51,52 @@ _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from tools import titolare as _titolare  # noqa: E402
 from tools.plaud.pl_context_emit import emit_all  # noqa: E402
-from tools.plaud.regole.nomi import OWNER_CANONICO, OWNER_PRIMO, OWNER_TOKENS  # noqa: E402
+
+
+
+
+
+from tools.plaud.pl_write_history import (  # noqa: E402
+    rinomine_di_voce,
+    scritture_valide,
+)
+from tools.plaud.pl_write_history import (  # noqa: E402
+    scritture_nostre as scritture_nostre_dello_storico,
+)
+from tools.plaud.regole.nomi import PROV_PLAUD_O_TITOLARE  # noqa: E402
+
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[2] / "tools")
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
+
+
+
+_MOTORE = str(Path(__file__).resolve().parents[1] / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or F(
+    "il proprietario", "the owner"
+)
+_NOME_PROPRIETARIO_MIN = _NOME_PROPRIETARIO.lower()
+
+_PEZZI_OWNER = dati_propri.carica("sb_plaud", "OWNER", "").split() or ["\x00"]
+
+
+_ETICHETTA_TITOLARE = (dati_propri.carica("sb_plaud", "OWNER", "") or "owner").split()[0]
+_NOME_PROPRIETARIO_PUNTO = _NOME_PROPRIETARIO_MIN.replace(
+    " ", "."
+)
 
 DATA = Path(
-    os.environ.get("SBK_DATA") or os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data"
+    os.environ.get("SBK_DATA")
+    or os.environ.get("SBK_DATA_ROOT")
+    or Path.home() / ".sbk-data"
 ).expanduser()
 RAW = DATA / "plaud" / "raw"
 QUADRO = DATA / "plaud" / "quadro"
@@ -51,6 +105,29 @@ WRITE_HISTORY = DATA / "plaud" / "write_history.jsonl"
 BACKUP_LEDGER = DATA / "plaud" / "backups" / "backup-ledger.jsonl"
 NAME_INDEX = DATA / "plaud" / "pl-name-index.json"
 CALENDARI = DATA / "calendars"
+
+LUNGHE = DATA / "plaud" / "lunghe" / "registro.jsonl"
+
+NOTA_LUNGHE = "da questo giro le lunghe contano una volta"
+
+
+NOTA_RIGHE = "da questo giro i minuti senza nome si contano riga per riga"
+
+
+MINUTI_PERSONA = 0.5
+
+CHIAVE_TITOLARE = "titolare"
+
+
+
+PROV_INCERTA = "noi_incerta"
+
+_DA_NON_NOSTRE = ("plaud", "prova")
+
+
+LUOGO_TELEFONO_RX = re.compile(
+    r"telefon|\btel\b|cellulare|whatsapp|chiamata|\bcall\b|^\s*\+?\d[\d\s./-]{7,}", re.I
+)
 L3 = DATA / "l3" / "nlp"
 
 GENERICO = re.compile(r"^speaker\s*\d+$", re.I)
@@ -64,10 +141,8 @@ NON_NOMI = {
     "unknown",
     "sconosciuto",
 }
-# Your own speaker labels, from sbk.config.json (owner, own_names).
-OWNER = set(OWNER_TOKENS) | ({OWNER_CANONICO} if OWNER_CANONICO else set())
-# The label Plaud gives your own voice: your name as first.last ("alex.demo").
-OWNER_PLAUD_LABEL = OWNER_CANONICO.replace(" ", ".")
+
+OWNER = set(dati_propri.carica("pl_quadro", "OWNER", []))
 PAROLE_COMUNI = frozenset(
     [
         "management",
@@ -219,9 +294,29 @@ PAROLE_COMUNI = frozenset(
         "sir",
         "mister",
     ]
+
+
+
+    + [
+        p.lower()
+        for p in dati_propri.carica("pl_quadro", "PAROLE_COMUNI_DI_CASA", [], facoltativa=True)
+        if isinstance(p, str) and p
+    ]
 )
+
+
 OWNER_EMAIL_LOCALI = re.compile(
-    r"^(?:owner" + "".join("|" + re.escape(t.replace(" ", ".")) for t in sorted(OWNER, key=len, reverse=True)) + r")",
+    r"^("
+    + _PEZZI_OWNER[0]
+    + r"|s\."
+    + _PEZZI_OWNER[-1]
+    + r"|"
+    + _PEZZI_OWNER[0]
+    + r"\."
+    + _PEZZI_OWNER[-1]
+    + r"|"
+    + _PEZZI_OWNER[-1]
+    + r")",
     re.I,
 )
 
@@ -238,13 +333,181 @@ def classe_etichetta(label: str | None) -> str:
         return "generico"
     if n in NON_NOMI or n.startswith("misto") or len(n) <= 1:
         return "non-nome"
-    if n in OWNER or (OWNER_CANONICO and n.startswith(OWNER_CANONICO)):
+    if n in OWNER or n.startswith(_NOME_PROPRIETARIO_MIN):
         return "owner"
     return "nome"
 
 
 def tokens_nome(label: str) -> set[str]:
     return {t for t in norm(label).split() if len(t) >= 3}
+
+
+
+
+
+def _slot_di(s: dict) -> str:
+    ""
+    return s.get("original_speaker") or s.get("speaker") or "?"
+
+
+def _ms(s: dict) -> int:
+    ""
+    try:
+        return max(0, int(s.get("end_time") or 0) - int(s.get("start_time") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _tempo(x) -> int | None:
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def righe_della_voce(segs: list[dict], slot: str) -> list[dict]:
+    ""
+
+
+    per: dict[str, dict] = {}
+    for s in segs:
+        if not isinstance(s, dict) or _slot_di(s) != slot:
+            continue
+        et = s.get("speaker") or ""
+        x = per.setdefault(
+            et, {"etichetta": et, "classe": classe_etichetta(et), "ms": 0, "righe": 0}
+        )
+        x["ms"] += _ms(s)
+        x["righe"] += 1
+    out = sorted(per.values(), key=lambda x: (-x["ms"], x["etichetta"]))
+    for x in out:
+        x["minuti"] = round(x["ms"] / 60000, 1)
+    return out
+
+
+def _pesi_provenienza(
+    segs: list[dict], slot: str, storico: dict | None, incerte: dict | None = None
+) -> dict[str, Counter]:
+    ""
+
+
+
+
+
+    storico = storico or {}
+    incerte = incerte or {}
+    di_voce = [w for w in ((storico.get("voce") or {}).get(slot),) if w]
+    di_voce += list((incerte.get("voce") or {}).get(slot) or [])
+    di_riga = storico.get("righe") or {}
+    di_riga_incerte = incerte.get("righe") or {}
+    pesi: dict[str, Counter] = defaultdict(Counter)
+    for s in segs:
+        if not isinstance(s, dict) or _slot_di(s) != slot:
+            continue
+        et = s.get("speaker") or ""
+        da = "plaud"
+        if s.get("_prova"):
+            da = "prova"
+        else:
+            chiave = (slot, _tempo(s.get("start_time")), _tempo(s.get("end_time")))
+            scelta = None
+            for w in (*di_voce, di_riga.get(chiave), di_riga_incerte.get(chiave)):
+                if w and norm(w[1]) == norm(et) and (scelta is None or w[0] > scelta[0]):
+                    scelta = w
+            if scelta:
+                da = scelta[2]
+        pesi[et][da] += _ms(s) or 1
+    return pesi
+
+
+def provenienze_della_voce(
+    segs: list[dict], slot: str, storico: dict | None, incerte: dict | None = None
+) -> dict[str, str]:
+    ""
+
+
+
+
+
+    pesi = _pesi_provenienza(segs, slot, storico, incerte)
+    return {et: c.most_common(1)[0][0] for et, c in pesi.items()}
+
+
+def conto_per_riga(
+    segs: list[dict], slot: str, storico: dict | None = None, incerte: dict | None = None
+) -> dict:
+    ""
+
+
+
+
+
+
+
+
+    righe = righe_della_voce(segs, slot)
+    pesi = _pesi_provenienza(segs, slot, storico, incerte)
+    tot = sum(x["ms"] for x in righe)
+    con = sum(x["ms"] for x in righe if x["classe"] in ("nome", "owner"))
+    generici = sum(x["ms"] for x in righe if x["classe"] == "generico")
+    per_persona: Counter = Counter()
+    for x in righe:
+        if x["classe"] in ("nome", "owner"):
+            chi = (x["classe"],) if x["classe"] == "owner" else (x["classe"], norm(x["etichetta"]))
+            per_persona[chi] += x["ms"]
+    out_righe = []
+    for x in righe:
+        c = pesi.get(x["etichetta"]) or Counter({"plaud": x["ms"]})
+        da, ms_da = c.most_common(1)[0]
+        out_righe.append(
+            {
+                "etichetta": x["etichetta"],
+                "classe": x["classe"],
+                "minuti": x["minuti"],
+                "righe": x["righe"],
+                "da": da,
+
+                "minuti_da": round(min(ms_da, x["ms"]) / 60000, 1),
+            }
+        )
+    minuti_con_nome = round(con / 60000, 1)
+    return {
+        "righe_nomi": out_righe,
+        "minuti_con_nome": minuti_con_nome,
+        "minuti_senza_nome": round(round(tot / 60000, 1) - minuti_con_nome, 1),
+        "minuti_generici": round(generici / 60000, 1),
+        "persone": sum(1 for ms in per_persona.values() if ms >= MINUTI_PERSONA * 60000),
+    }
+
+
+def etichetta_nostra(
+    segs: list[dict],
+    slot: str,
+    label: str,
+    nome_rinomina: str | None,
+    storico: dict | None,
+    incerte: dict | None = None,
+) -> str:
+    ""
+
+
+
+    if nome_rinomina and norm(nome_rinomina) == norm(label):
+        return "rinomina"
+    if not storico and not incerte:
+        return ""
+    da = provenienze_della_voce(segs, slot, storico, incerte).get(label, "plaud")
+    if da == PROV_INCERTA:
+        return "incerta"
+    return "" if da in _DA_NON_NOSTRE else "righe"
+
+
+def minuti_senza_nome_righe(v: dict) -> float:
+    ""
+
+    if "minuti_senza_nome" in v:
+        return v["minuti_senza_nome"] or 0.0
+    return (v.get("minuti") or 0.0) if v.get("classe") in ("generico", "non-nome") else 0.0
 
 
 
@@ -268,22 +531,95 @@ def mappa_id_json() -> dict[str, Path]:
     return out
 
 
-def scritture_nostre() -> dict[str, dict[str, str]]:
+def voci_dello_storico(p: Path | None = None) -> list[dict]:
     ""
-
-    out: dict[str, dict[str, str]] = defaultdict(dict)
-    if not WRITE_HISTORY.exists():
-        return out
-    for line in WRITE_HISTORY.read_text().splitlines():
+    p = p or WRITE_HISTORY
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text().splitlines():
         try:
             w = json.loads(line)
         except json.JSONDecodeError:
             continue
-        ops = w.get("ops") or {}
-        if isinstance(ops, dict):
-            for slot, op in ops.items():
-                if isinstance(op, dict) and op.get("new"):
-                    out[w.get("file_id", "")][slot] = op["new"]
+        if isinstance(w, dict):
+            out.append(w)
+    return out
+
+
+def scritture_nostre() -> dict[str, dict[str, str]]:
+    ""
+
+    out: dict[str, dict[str, str]] = defaultdict(dict)
+    for _, w in scritture_valide(voci_dello_storico()):
+
+        for slot, op in rinomine_di_voce(w).items():
+            out[w.get("file_id", "")][slot] = op["new"]
+    return out
+
+
+def _righe_scritte(w: dict) -> list[tuple[str, int, int, str, str]]:
+    ""
+
+
+
+
+
+    per_slot = w.get("righe_per_slot")
+    if not isinstance(per_slot, dict):
+        return []
+    out = []
+    for slot, blocco in per_slot.items():
+        if not isinstance(blocco, dict):
+            continue
+        for r in blocco.get("righe") or []:
+            if not isinstance(r, dict):
+                continue
+            nome = r.get("dopo")
+            corsia = str(r.get("perche") or blocco.get("perche") or "noi")
+            a, b = _tempo(r.get("start_time")), _tempo(r.get("end_time"))
+            if nome and a is not None and b is not None:
+                out.append((str(slot), a, b, str(nome), corsia))
+    return out
+
+
+def scritture_nostre_per_riga(p: Path | None = None) -> dict[str, dict]:
+    ""
+
+
+
+
+
+
+
+    out: dict[str, dict] = defaultdict(lambda: {"voce": {}, "righe": {}})
+    for n, w in scritture_valide(voci_dello_storico(p)):
+        if not w.get("file_id"):
+            continue
+        fid = w["file_id"]
+        for slot, a, b, nome, corsia in _righe_scritte(w):
+            out[fid]["righe"][(slot, a, b)] = (n, nome, corsia)
+        for slot, op in rinomine_di_voce(w).items():
+            out[fid]["voce"][slot] = (n, str(op["new"]), str(op.get("perche") or "noi"))
+    return out
+
+
+def scritture_incerte_per_riga(p: Path | None = None) -> dict[str, dict]:
+    ""
+
+
+
+
+
+    out: dict[str, dict] = defaultdict(lambda: {"voce": {}, "righe": {}})
+    for n, w, sicura in scritture_nostre_dello_storico(voci_dello_storico(p)):
+        if sicura or not w.get("file_id"):
+            continue
+        fid = w["file_id"]
+        for slot, a, b, nome, _ in _righe_scritte(w):
+            out[fid]["righe"][(slot, a, b)] = (n, nome, PROV_INCERTA)
+        for slot, op in rinomine_di_voce(w).items():
+            out[fid]["voce"].setdefault(slot, []).append((n, str(op["new"]), PROV_INCERTA))
     return out
 
 
@@ -300,16 +636,69 @@ def scritture_senza_storico(nostre: dict) -> list[str]:
 
 
 def conferme_owner() -> dict[tuple[str, str], dict]:
+
+    from tools.plaud import pl_conferme
+
+    return pl_conferme.per_voce(p=QUADRO / "conferme-owner.jsonl")
+
+
+def risposte_di_owner() -> dict[str, int]:
+    ""
+
     p = QUADRO / "conferme-owner.jsonl"
-    out = {}
-    if p.exists():
-        for line in p.read_text().splitlines():
-            try:
-                c = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            out[(c["file_id"], c["slot"])] = c
-    return out
+    righe = []
+    for line in p.read_text().splitlines() if p.exists() else []:
+        try:
+            c = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(c, dict):
+            righe.append(c)
+    ritirate: set[str] = set()
+    for c in reversed(righe):
+        if c.get("ritira") and c.get("id") not in ritirate:
+            ritirate.add(c["ritira"])
+    valide = [
+        c for c in righe if c.get("file_id") and not c.get("ritira") and c.get("id") not in ritirate
+    ]
+    return {"righe": len(valide), "registrazioni": len({c["file_id"] for c in valide})}
+
+
+def pezzi_delle_lunghe(p: Path | None = None) -> dict[str, list[str | None]]:
+    ""
+
+
+
+
+    from tools.plaud.pl_lunghe import leggi_registro
+
+    per: dict[str, dict[int, dict]] = defaultdict(dict)
+    for r in leggi_registro(p or LUNGHE).values():
+        per[r["orig_id"]][r["k"]] = r
+    return {
+        o: [
+            (pz.get(k) or {}).get("file_id")
+            for k in range(1, max(r.get("n") or 0 for r in pz.values()) + 1)
+            if (pz.get(k) or {}).get("stato") != "vuota"
+        ]
+        for o, pz in per.items()
+    }
+
+
+def marca_sostituite(regs: list[dict], pezzi: dict[str, list[str | None]]) -> list[str]:
+    ""
+
+    ci_sono = {r["id"] for r in regs}
+    a_meta = []
+    for r in regs:
+        pz = pezzi.get(r["id"])
+        if not pz:
+            continue
+        if all(i in ci_sono for i in pz):
+            r["sostituita_da"] = list(pz)
+        elif any(i in ci_sono for i in pz):
+            a_meta.append(r["id"])
+    return a_meta
 
 
 def nomi_kb() -> tuple[frozenset[str], dict[str, int]]:
@@ -370,7 +759,7 @@ def carica_eventi() -> list[dict]:
                 "b": b,
                 "titolo": summary or "",
                 "luogo": (loc or "").strip(),
-                "call": bool(conf),
+                "call": bool(conf) or bool(LUOGO_TELEFONO_RX.search(loc or "")),
                 "invitati": invitati,
             }
         )
@@ -446,6 +835,15 @@ def abbina_kb(fatti: dict[str, int], alias: dict[str, str]) -> dict[str, int]:
     return dict(out)
 
 
+def nel_kb_gratuito() -> dict[str, dict]:
+    ""
+    p = QUADRO / "nel-kb.json"
+    try:
+        return json.loads(p.read_text()) if p.exists() else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def fatti_kb_per_registrazione() -> tuple[dict[str, int], str | None]:
     import duckdb
 
@@ -485,11 +883,8 @@ def analizza(fid: str, meta: dict, segs: list[dict], ctx: dict) -> dict:
     for s in segs:
         if not isinstance(s, dict):
             continue
-        slot = s.get("original_speaker") or s.get("speaker") or "?"
-        try:
-            ms = max(0, int(s.get("end_time") or 0) - int(s.get("start_time") or 0))
-        except (TypeError, ValueError):
-            ms = 0
+        slot = _slot_di(s)
+        ms = _ms(s)
         v = voci.setdefault(slot, {"ms": 0, "etichette": Counter(), "seg": 0})
         v["ms"] += ms
         v["seg"] += 1
@@ -517,16 +912,21 @@ def analizza(fid: str, meta: dict, segs: list[dict], ctx: dict) -> dict:
             elif sig in ("S2_self_intro",):
                 sid, nome = ev.meta.get("speaker_id"), ev.meta.get("self_name")
             elif sig.startswith("S2_owner"):
-                sid, nome = ev.meta.get("speaker_id"), OWNER_PRIMO
+                sid, nome = ev.meta.get("speaker_id"), _ETICHETTA_TITOLARE
             else:
                 continue
             nome = norm(nome)
-            if sid and nome and (nome == OWNER_PRIMO or nome.split()[0] in ctx["pool"]):
+            if sid and nome and (nome == _ETICHETTA_TITOLARE or nome.split()[0] in ctx["pool"]):
                 testo_per_voce[sid][nome] += 1
-    except Exception:  # noqa: BLE001 - a strange file does not stop the quadro
+
+    except Exception:  # noqa: BLE001
         pass
 
     nostre = ctx["nostre"].get(fid, {})
+    storico_righe = (ctx.get("righe_nostre") or {}).get(fid)
+    incerte = (ctx.get("righe_incerte") or {}).get(fid)
+
+
     etichette_per_nome: Counter = Counter()
     righe = []
     for slot, v in voci.items():
@@ -549,25 +949,32 @@ def analizza(fid: str, meta: dict, segs: list[dict], ctx: dict) -> dict:
                 prove.append("testo")
             altri = {n for n in dal_testo if n and not any(t in n.split() for t in tk)}
             if cl == "nome" and sum(dal_testo[n] for n in altri) >= 2 and not prove:
-                contro.append("il testo la chiama con un altro nome")
+                contro.append("the text calls it by another name")
             if nostre.get(slot) and norm(nostre[slot]) == norm(label):
-                prove.append("agenti con citazione")
+                prove.append("agents with a quote")
             if (
                 cl == "owner"
-                and OWNER_PLAUD_LABEL
-                and label == OWNER_PLAUD_LABEL
+                and norm(label) == _NOME_PROPRIETARIO_MIN
+                and label == _NOME_PROPRIETARIO_PUNTO
             ):
                 prove.append("voce (Plaud, proprietario)")
             if cl == "nome" and etichette_per_nome[norm(label)] >= 2:
-                contro.append("stesso nome su più speaker")
+                contro.append("same name on more than one speaker")
             if cl == "owner" and etichette_per_nome[norm(label)] >= 2:
-                avvisi.append("il proprietario su più speaker")
+                avvisi.append(
+                    F(
+                        f"{_titolare.T.it.nome} su più speaker",
+                        f"{_titolare.T.en.Nome} on more than one speaker",
+                    )
+                )
             if cl == "nome" and ctx["kb_full"].get(norm(label), 0) > 1:
-                avvisi.append("nome di più persone nel KB")
+                avvisi.append("name of more than one person in the KB")
             if cl == "nome" and len(tk) <= 1:
-                avvisi.append("solo il nome di battesimo")
+                avvisi.append("first name only")
         nome_noto = ""
-        if conf and conf.get("non_e") and norm(conf["non_e"]) == norm(label):
+        if conf and norm(label) in {
+            norm(x) for x in conf.get("non_e_tutti") or [conf.get("non_e") or ""] if x
+        }:
             livello = "smentito"
         elif conf and conf.get("nome") and cl in ("nome", "owner"):
             livello = "confermato" if norm(conf["nome"]) == norm(label) else "smentito"
@@ -583,12 +990,15 @@ def analizza(fid: str, meta: dict, segs: list[dict], ctx: dict) -> dict:
             livello = "una prova"
         else:
             livello = "solo nome"
+        nostra = etichetta_nostra(segs, slot, label, nostre.get(slot), storico_righe, incerte)
         provenienza = (
-            "il proprietario"
+            "Owner"
             if conf
             else "noi"
-            if nostre.get(slot) and norm(nostre[slot]) == norm(label)
-            else "Plaud o il proprietario"
+            if nostra in ("rinomina", "righe")
+            else PROV_INCERTA
+            if nostra == "incerta"
+            else PROV_PLAUD_O_TITOLARE
             if cl in ("nome", "owner")
             else "-"
         )
@@ -597,21 +1007,30 @@ def analizza(fid: str, meta: dict, segs: list[dict], ctx: dict) -> dict:
             if cl == "generico"
             else []
         )
-        out_voci.append(
-            {
-                "voce": slot,
-                "etichetta": label if cl != "generico" else "",
-                "classe": cl,
-                "minuti": round(v["ms"] / 60000, 1),
-                "livello": livello,
-                "prove": sorted(set(prove)),
-                "contro": contro,
-                "avvisi": avvisi,
-                "provenienza": provenienza,
-                "indizi_testo": candidati,
-                "nome_noto": nome_noto,
-            }
-        )
+        voce = {
+            "voce": slot,
+            "etichetta": label if cl != "generico" else "",
+            "classe": cl,
+            "minuti": round(v["ms"] / 60000, 1),
+            "livello": livello,
+            "prove": sorted(set(prove)),
+            "contro": contro,
+            "avvisi": avvisi,
+            "provenienza": provenienza,
+            "indizi_testo": candidati,
+            "nome_noto": nome_noto,
+        }
+        if nostra:
+
+
+
+
+            voce["etichetta_nostra"] = nostra
+        if len(v["etichette"]) > 1:
+
+
+            voce.update(conto_per_riga(segs, slot, storico_righe, incerte))
+        out_voci.append(voce)
     det = ctx["dettaglio"](fid)
     return {
         "id": fid,
@@ -648,7 +1067,18 @@ def analizza(fid: str, meta: dict, segs: list[dict], ctx: dict) -> dict:
 LIVELLI = ["confermato", "solido", "una prova", "solo nome", "sospetto", "smentito", "senza nome"]
 
 
+def _letta_con_nome(lettura: dict | None, slot: str) -> bool:
+    ""
+    v = ((lettura or {}).get("voci") or {}).get(slot) or {}
+    return v.get("tipo") in ("persona", "owner") and bool((v.get("nome") or "").strip())
+
+
 def aggrega(regs: list[dict], extra: dict) -> dict:
+    ""
+
+    tutte = regs
+    regs = [r for r in tutte if not r.get("sostituita_da")]
+    sostituite = [r for r in tutte if r.get("sostituita_da")]
     voci = [(r, v) for r in regs for v in r["voci"]]
     min_tot = sum(v["minuti"] for _, v in voci) or 1
     per_liv = {lv: {"voci": 0, "minuti": 0.0} for lv in LIVELLI}
@@ -661,11 +1091,18 @@ def aggrega(regs: list[dict], extra: dict) -> dict:
     min_nom = sum(v["minuti"] for v in nominate) or 1
     solidi = sum(v["minuti"] for v in nominate if v["livello"] in ("confermato", "solido"))
     sospetti = sum(v["minuti"] for v in nominate if v["livello"] in ("sospetto", "smentito"))
-    verificate = [v for v in nominate if v["livello"] in ("confermato", "smentito")]
+
+    nominate_tutte = [v for r in tutte for v in r["voci"] if v["livello"] != "senza nome"]
+    verificate = [v for v in nominate_tutte if v["livello"] in ("confermato", "smentito")]
     giuste = sum(1 for v in verificate if v["livello"] == "confermato")
 
+
+
+    letture = extra.get("letture") or {}
     per_mese: dict[str, dict] = {}
-    for r in regs:
+    for r in tutte:
+        if r.get("sostituita_da") and not r["fatti_kb"]:
+            continue
         m = (r["data"] or "?")[:7]
         pm = per_mese.setdefault(
             m,
@@ -677,18 +1114,25 @@ def aggrega(regs: list[dict], extra: dict) -> dict:
                 "minuti": 0.0,
                 "senza_nessun_nome": 0,
                 "minuti_solidi": 0.0,
+                "minuti_letti": 0.0,
                 "nel_kb": 0,
+                "minuti_senza_nome_righe": 0.0,
             },
         )
+        pm["nel_kb"] += 1 if r["fatti_kb"] else 0
+        if r.get("sostituita_da"):
+            continue
         pm["registrazioni"] += 1
         pm["ore"] += r["durata_min"] / 60
-        pm["nel_kb"] += 1 if r["fatti_kb"] else 0
         if all(v["livello"] == "senza nome" for v in r["voci"]):
             pm["senza_nessun_nome"] += 1
         for v in r["voci"]:
             pm["minuti"] += v["minuti"]
+            pm["minuti_senza_nome_righe"] += minuti_senza_nome_righe(v)
             if v["livello"] == "senza nome":
                 pm["minuti_senza_nome"] += v["minuti"]
+                if letture and _letta_con_nome(letture.get(r["id"]), v.get("voce") or ""):
+                    pm["minuti_letti"] += v["minuti"]
             if v["livello"] in ("confermato", "solido"):
                 pm["minuti_solidi"] += v["minuti"]
     for pm in per_mese.values():
@@ -696,7 +1140,15 @@ def aggrega(regs: list[dict], extra: dict) -> dict:
         pm["ore"] = round(pm["ore"], 1)
         pm["pct_senza_nome"] = round(100 * pm["minuti_senza_nome"] / tot)
         pm["pct_solidi"] = round(100 * pm["minuti_solidi"] / tot)
-        for k in ("minuti_senza_nome", "minuti", "minuti_solidi"):
+        pm["pct_letti"] = round(100 * pm["minuti_letti"] / tot)
+        pm["pct_senza_nome_righe"] = round(100 * pm["minuti_senza_nome_righe"] / tot)
+        for k in (
+            "minuti_senza_nome",
+            "minuti",
+            "minuti_solidi",
+            "minuti_letti",
+            "minuti_senza_nome_righe",
+        ):
             pm[k] = round(pm[k])
 
     def mancano(r: dict) -> float:
@@ -725,6 +1177,8 @@ def aggrega(regs: list[dict], extra: dict) -> dict:
         ),
         key=lambda x: -x["minuti_senza_nome"],
     )
+
+    una_sola = [x for x in lista_mancano if x["una_voce_sola"]]
     con_indizi = [x for x in lista_mancano if x["contesto"]["invitati"] or x["indizi"]]
     fuori_kb = sorted((r for r in regs if not r["fatti_kb"]), key=lambda r: -r["durata_min"])
 
@@ -733,8 +1187,11 @@ def aggrega(regs: list[dict], extra: dict) -> dict:
         ("small meeting in the calendar", "one or two invitees, few speakers"),
         ("name said in the text", "someone calls the voice by name or introduces themselves"),
         ("split the voices first", "Plaud put everything on a single speaker"),
-        ("invitees, large meeting", "in the calendar, but with more invitees than speakers"),
-        ("no clue", "no calendar and no names in the text: voice, your confirmations, context"),
+        ("invitees, large meeting", "on the calendar but with more invitees than speakers"),
+        (
+            "no clue",
+            "nothing on the calendar and no names in the text: the voice, your confirmations or the context are needed",
+        ),
     ]
     conta_g = {g: {"voci": 0, "minuti": 0.0} for g, _ in gruppi}
     gruppo_reg: dict[str, int] = {}
@@ -785,17 +1242,20 @@ def aggrega(regs: list[dict], extra: dict) -> dict:
             "registrazioni_senza_nessun_nome": sum(
                 1 for r in regs if all(v["livello"] == "senza nome" for v in r["voci"])
             ),
-            "registrazioni_una_voce_sola": sum(1 for r in regs if r.get("una_voce_sola")),
-            "ore_una_voce_sola": round(
-                sum(r["durata_min"] for r in regs if r.get("una_voce_sola")) / 60
-            ),
+            "registrazioni_una_voce_sola": len(una_sola),
+            "ore_una_voce_sola": round(sum(x["durata_min"] for x in una_sola) / 60),
             "registrazioni_tutte_nominate": sum(
                 1 for r in regs if all(v["livello"] != "senza nome" for v in r["voci"])
             ),
             "voci_owner": sum(1 for _, v in voci if v["classe"] == "owner"),
             "voci_altri": sum(1 for _, v in voci if v["classe"] == "nome"),
             "nomi_scritti_da_noi": sum(1 for _, v in voci if v["provenienza"] == "noi"),
+
+            "nomi_scritti_da_noi_incerti": sum(
+                1 for _, v in voci if v["provenienza"] == PROV_INCERTA
+            ),
         },
+        "nomi_per_riga": _nomi_per_riga(voci, min_tot),
         "solidita": {
             "livelli": per_liv,
             "pct_solidi_sui_nominati": round(100 * solidi / min_nom),
@@ -807,15 +1267,20 @@ def aggrega(regs: list[dict], extra: dict) -> dict:
             "giuste": giuste,
             "sbagliate": len(verificate) - giuste,
             "pct_misurata": round(100 * giuste / len(verificate)) if verificate else None,
-            "copertura_pct": round(100 * len(verificate) / max(1, len(nominate)), 2),
-            "come_si_misura": "only where the owner has confirmed who it is: correct over the verified ones. Below a minimum threshold of verifications it is a signal, not a measure.",
+            "copertura_pct": round(100 * len(verificate) / max(1, len(nominate_tutte)), 2),
+            "come_si_misura": F(
+                f"solo dove {_titolare.T.it.nome} ha detto chi è: giuste sulle verificate. Sotto le 50 verifiche non è una misura, è un segnale.",
+                f"only where {_titolare.T.en.nome} said who it is: right among the checked ones. Under 50 checks it is not a measure, it is a signal.",
+            ),
         },
+        "risposte_di_owner": extra.get("risposte") or {"righe": 0, "registrazioni": 0},
+        "lunghe": _lunghe(tutte, sostituite, extra.get("lunghe_a_meta") or []),
         "piano_nomi": piano_nomi,
         "per_mese": [per_mese[k] for k in sorted(per_mese)],
         "mancano": lista_mancano,
         "mancano_con_indizi": len(con_indizi),
         "kb": {
-            "registrazioni_con_fatti": sum(1 for r in regs if r["fatti_kb"]),
+            "registrazioni_con_fatti": sum(1 for r in tutte if r["fatti_kb"]),
             "registrazioni_fuori": len(fuori_kb),
             "ore_fuori": round(sum(r["durata_min"] for r in fuori_kb) / 60),
             "ultima_registrazione_nel_kb": extra.get("ultima_kb"),
@@ -838,11 +1303,70 @@ def aggrega(regs: list[dict], extra: dict) -> dict:
             "in_call": sum(1 for r in regs if r["contesto"]["call"]),
             "di_persona": sum(1 for r in regs if r["contesto"].get("di_persona")),
             "per_tipo": dict(Counter(r["tipo"] for r in regs)),
-            "trascritta_da": dict(Counter(r["trascritta_da"] or "non letto" for r in regs)),
+            "trascritta_da": dict(Counter(r["trascritta_da"] or "not read" for r in regs)),
         },
         "registro_scritture": {
             "note_con_backup_senza_storico": extra.get("senza_storico", []),
         },
+    }
+
+
+def _piu_persone(v: dict) -> bool:
+    ""
+
+    blocchi = (v.get("persone") or 0) + (
+        1 if (v.get("minuti_senza_nome") or 0) >= MINUTI_PERSONA else 0
+    )
+    return blocchi >= 2
+
+
+def _nomi_per_riga(voci: list[tuple[dict, dict]], min_tot: float) -> dict:
+    ""
+
+
+    senza = sum(minuti_senza_nome_righe(v) for _, v in voci)
+    miste = [v for _, v in voci if "righe_nomi" in v]
+    return {
+        "minuti_senza_nome": round(senza),
+        "pct_minuti_senza_nome": round(100 * senza / min_tot),
+        "voci_con_piu_etichette": len(miste),
+        "voci_con_piu_persone": sum(1 for v in miste if _piu_persone(v)),
+        "voci_con_un_nome_per_ognuna": sum(
+            1
+            for v in miste
+            if _piu_persone(v) and (v.get("minuti_senza_nome") or 0) < MINUTI_PERSONA
+        ),
+        "voci_con_righe_senza_nome": sum(
+            1
+            for v in miste
+            if (v.get("minuti_con_nome") or 0) > 0
+            and (v.get("minuti_senza_nome") or 0) >= MINUTI_PERSONA
+        ),
+        "minuti_col_nome_in_voci_senza_nome": round(
+            sum(v.get("minuti_con_nome") or 0 for v in miste if v["livello"] == "senza nome")
+        ),
+        "minuti_senza_nome_in_voci_col_nome": round(
+            sum(v.get("minuti_senza_nome") or 0 for v in miste if v["livello"] != "senza nome")
+        ),
+        "come_si_conta": "minutes of the lines without a name on Plaud, counted line by line inside each speaker, over the minutes of speech",
+    }
+
+
+def _lunghe(tutte: list[dict], sostituite: list[dict], a_meta: list[str]) -> dict:
+    ""
+
+    def senza_nome(rr: list[dict]) -> int:
+        voci = [v for r in rr for v in r["voci"]]
+        muti = sum(v["minuti"] for v in voci if v["livello"] == "senza nome")
+        return round(100 * muti / (sum(v["minuti"] for v in voci) or 1))
+
+    return {
+        "sostituite": len(sostituite),
+        "ore": round(sum(r["durata_min"] for r in sostituite) / 60),
+        "pezzi": sum(len(r["sostituita_da"]) for r in sostituite),
+        "ancora_contate": a_meta,
+        "con_i_doppi": {"registrazioni": len(tutte), "pct_minuti_senza_nome": senza_nome(tutte)},
+        "nota": NOTA_LUNGHE if sostituite else "",
     }
 
 
@@ -893,7 +1417,7 @@ def impara_indizi(regs: list[dict], conferme: dict, nostre_storia: dict) -> list
         if not nome:
             return
         if conf.get("non_e"):
-            ok = norm(nome) != norm(conf["non_e"])
+            ok = norm(nome) not in {norm(x) for x in conf.get("non_e_tutti") or [conf["non_e"]]}
         else:
             ok = norm(nome) == norm(conf.get("nome"))
         conta[k]["giusti" if ok else "sbagliati"] += 1
@@ -907,7 +1431,7 @@ def impara_indizi(regs: list[dict], conferme: dict, nostre_storia: dict) -> list
             vecchio = storia[0]["old"]
             if classe_etichetta(vecchio) in ("nome", "owner"):
                 segna(
-                    "plaud_voce_tua" if OWNER_PLAUD_LABEL and vecchio == OWNER_PLAUD_LABEL else "plaud_etichetta",
+                    "plaud_voce_tua" if vecchio == _NOME_PROPRIETARIO_PUNTO else "plaud_etichetta",
                     vecchio,
                     conf,
                     fid,
@@ -915,9 +1439,17 @@ def impara_indizi(regs: list[dict], conferme: dict, nostre_storia: dict) -> list
                 )
             for w in storia:
                 segna("agenti", w["new"], conf, fid, slot)
-        elif v and v["classe"] in ("nome", "owner"):
+        elif (
+            v
+            and v["classe"] in ("nome", "owner")
+            and v.get("etichetta_nostra") not in ("righe", "incerta")
+        ):
+
+
             chi = (
-                "plaud_voce_tua" if OWNER_PLAUD_LABEL and v["etichetta"] == OWNER_PLAUD_LABEL else "plaud_etichetta"
+                "plaud_voce_tua"
+                if v["etichetta"] == _NOME_PROPRIETARIO_PUNTO
+                else "plaud_etichetta"
             )
             segna(chi, v["etichetta"], conf, fid, slot)
         if v and v["classe"] in ("nome", "owner"):
@@ -944,27 +1476,137 @@ def impara_indizi(regs: list[dict], conferme: dict, nostre_storia: dict) -> list
 
 def storia_nostre_scritture() -> dict:
     ""
+
     out: dict = defaultdict(list)
-    if WRITE_HISTORY.exists():
-        for line in WRITE_HISTORY.read_text().splitlines():
-            try:
-                w = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            for slot, op in (w.get("ops") or {}).items():
-                if isinstance(op, dict):
-                    out[(w.get("file_id"), slot)].append(
-                        {"old": op.get("old"), "new": op.get("new")}
-                    )
+    for _, w in scritture_valide(voci_dello_storico()):
+
+
+        for slot, op in rinomine_di_voce(w).items():
+            out[(w.get("file_id"), slot)].append({"old": op.get("old"), "new": op.get("new")})
     return out
 
 
-def calcola() -> tuple[dict, list[dict]]:
+def leggi_proposte_righe(p: Path) -> dict[str, list[dict]]:
+    ""
+
+
+
+    out: dict[str, list[dict]] = defaultdict(list)
+    for line in p.read_text(encoding="utf-8").splitlines():
+        try:
+            x = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if (
+            isinstance(x, dict)
+            and x.get("file_id")
+            and x.get("slot")
+            and isinstance(x.get("righe"), list)
+        ):
+            out[x["file_id"]].append(x)
+    return dict(out)
+
+
+def ingressi_del_piano() -> dict:
+    ""
+
+
+
+    from tools.plaud import pl_verifica
+
+    return {
+        "conferme": conferme_owner(),
+
+        "nome_titolare": dati_propri.carica("sb_plaud", "NOME_OWNER", ""),
+        "verificati": pl_verifica.nomi_verificati(),
+
+        "alias": dati_propri.carica("r4_voce", "LIB_ALIAS", {}),
+    }
+
+
+def piano_della_prova(proposte: list[dict], ingressi: dict) -> list[dict]:
+    ""
+
+
+    from tools.plaud import pl_scrivi
+
+    piano = pl_scrivi.piano_righe(
+        proposte,
+        ingressi.get("conferme") or {},
+        ingressi.get("nome_titolare") or "",
+        ingressi.get("verificati") or {},
+        ingressi.get("alias") or {},
+    )
+    return [r for righe in piano.values() for r in righe]
+
+
+def sovrapponi(
+    segs: list[dict],
+    proposte: list[dict],
+    conti: Counter | None = None,
+    ingressi: dict | None = None,
+) -> list[dict]:
+    ""
+
+
+
+
+
+    conti = conti if conti is not None else Counter()
+    if ingressi is None:
+        ingressi = ingressi_del_piano()
+    copia = [dict(s) if isinstance(s, dict) else s for s in segs]
+    dove: dict[tuple, list[int]] = defaultdict(list)
+    for i, s in enumerate(copia):
+        if isinstance(s, dict):
+            dove[(_slot_di(s), _tempo(s.get("start_time")), _tempo(s.get("end_time")))].append(i)
+    con_nome = 0
+    for voce in proposte:
+        for r in voce.get("righe") or []:
+            if isinstance(r, dict) and r.get("nome"):
+                con_nome += 1
+            else:
+                conti["righe_senza_nome"] += 1
+    piano = piano_della_prova(proposte, ingressi)
+    if con_nome - len(piano):
+        conti["righe_che_la_scrittura_scarta"] += con_nome - len(piano)
+    for r in piano:
+        trovate = dove.get(
+            (r.get("slot"), _tempo(r.get("start_time")), _tempo(r.get("end_time"))), []
+        )
+        if not trovate:
+            conti["righe_non_trovate"] += 1
+            continue
+        if len(trovate) > 1:
+            conti["righe_doppie"] += 1
+            continue
+        s = copia[trovate[0]]
+        if r.get("speaker_ora") is not None and (s.get("speaker") or "") != r["speaker_ora"]:
+            conti["righe_con_etichetta_cambiata"] += 1
+            continue
+        if r.get("segment_uid") and s.get("segment_uid") and r["segment_uid"] != s["segment_uid"]:
+
+            conti["righe_con_segment_uid_diverso"] += 1
+            continue
+        s["speaker"] = str(r["nome"])
+        s["_prova"] = True
+        conti["righe_sovrapposte"] += 1
+        conti["ms_sovrapposti"] += _ms(s)
+    return copia
+
+
+def calcola(proposte: dict[str, list[dict]] | None = None) -> tuple[dict, list[dict]]:
+    ""
+
     indice = carica_indice()
     id2json = mappa_id_json()
     pool, kb_full = nomi_kb()
     fatti_chiave, ultima_kb = fatti_kb_per_registrazione()
     fatti = abbina_kb(fatti_chiave, alias_nomi(id2json))
+
+
+    for fid, x in nel_kb_gratuito().items():
+        fatti[fid] = fatti.get(fid, 0) + 1 + int(x.get("incontri_sicuri") or 0)
     nostre = scritture_nostre()
     ctx = {
         "eventi": carica_eventi(),
@@ -974,8 +1616,15 @@ def calcola() -> tuple[dict, list[dict]]:
         "nostre": nostre,
         "conferme": conferme_owner(),
         "dettaglio": dettaglio,
+        "righe_nostre": scritture_nostre_per_riga(),
+        "righe_incerte": scritture_incerte_per_riga(),
     }
     regs = []
+    originali: dict[str, dict] = {}
+    conti_prova: Counter = Counter()
+
+    conti_per_fid: dict[str, Counter] = {}
+    ingressi = ingressi_del_piano() if proposte else None
     for fid, meta in indice.items():
         if meta.get("is_trash") or fid not in id2json:
             continue
@@ -988,9 +1637,52 @@ def calcola() -> tuple[dict, list[dict]]:
         if not isinstance(segs, list):
             continue
         ctx["json_path"] = str(id2json[fid])
+        if proposte and any(x.get("righe") for x in proposte.get(fid, [])):
+
+            originali[fid] = analizza(fid, meta, segs, ctx)
+            conti_per_fid[fid] = Counter()
+            segs = sovrapponi(segs, proposte[fid], conti_per_fid[fid], ingressi)
         regs.append(analizza(fid, meta, segs, ctx))
     regs.sort(key=lambda r: r["inizio"] or r["data"])
-    agg = aggrega(regs, {"ultima_kb": ultima_kb, "senza_storico": scritture_senza_storico(nostre)})
+    extra = {
+        "ultima_kb": ultima_kb,
+        "senza_storico": scritture_senza_storico(nostre),
+        "risposte": risposte_di_owner(),
+        "lunghe_a_meta": marca_sostituite(regs, pezzi_delle_lunghe()),
+        "letture": leggi_json(QUADRO / "letture-cieche.json", {}),
+    }
+
+
+    sostituite = {r["id"] for r in regs if r.get("sostituita_da")}
+    for fid, c in conti_per_fid.items():
+        if fid in sostituite:
+            conti_prova["registrazioni_con_proposte_sostituite"] += 1
+            conti_prova.update({f"{k}_su_sostituite": n for k, n in c.items()})
+        else:
+            conti_prova["registrazioni_con_proposte"] += 1
+            conti_prova.update(c)
+    agg = aggrega(regs, extra)
+    if proposte is not None:
+        prima_regs = [
+            {
+                **originali[r["id"]],
+                **({"sostituita_da": r["sostituita_da"]} if r.get("sostituita_da") else {}),
+            }
+            if r["id"] in originali
+            else r
+            for r in regs
+        ]
+        prima = aggrega(prima_regs, extra)
+        con_righe = {f for f, xs in proposte.items() if any(x.get("righe") for x in xs)}
+        conti_prova["registrazioni_nel_file"] = len(proposte)
+        conti_prova["registrazioni_proposte_non_nel_quadro"] = len(
+            con_righe - {r["id"] for r in regs}
+        )
+        agg["prova_righe"] = {
+            "conti": dict(conti_prova),
+            "prima": {"nomi": prima["nomi"], "nomi_per_riga": prima["nomi_per_riga"]},
+            "dopo": {"nomi": agg["nomi"], "nomi_per_riga": agg["nomi_per_riga"]},
+        }
     dispositivi_p = DETTAGLI / "_dispositivi.json"
     agg["indizi"] = impara_indizi(regs, ctx["conferme"], storia_nostre_scritture())
     punteggi = {i["chiave"]: i["punteggio"] for i in agg["indizi"]}
@@ -1000,10 +1692,16 @@ def calcola() -> tuple[dict, list[dict]]:
             if v["classe"] not in ("nome", "owner"):
                 continue
             segnali = []
-            if v["provenienza"] in ("Plaud o il proprietario", "il proprietario") and v["etichetta"]:
+
+
+            if (
+                v["provenienza"] in (PROV_PLAUD_O_TITOLARE, "Owner")
+                and v["etichetta"]
+                and v.get("etichetta_nostra") not in ("righe", "incerta")
+            ):
                 segnali.append(
                     "plaud_voce_tua"
-                    if OWNER_PLAUD_LABEL and v["etichetta"] == OWNER_PLAUD_LABEL
+                    if v["etichetta"] == _NOME_PROPRIETARIO_PUNTO
                     else "plaud_etichetta"
                 )
             if v["provenienza"] == "noi":
@@ -1023,13 +1721,14 @@ def calcola() -> tuple[dict, list[dict]]:
                 if v["punteggio"] >= 0.5
                 else "sotto il 50%"
             )
-            dist[fascia] += 1
+            if not r.get("sostituita_da"):
+                dist[fascia] += 1
     agg["fiducia_nomi"] = {
         f: dist.get(f, 0) for f in ("90% e oltre", "70-90%", "50-70%", "sotto il 50%")
     }
     agg["dispositivi"] = json.loads(dispositivi_p.read_text()) if dispositivi_p.exists() else {}
     agg["contesto"]["per_registratore"] = dict(
-        Counter(r["registratore"] or "non letto" for r in regs)
+        Counter(r["registratore"] or "not read" for r in regs if not r.get("sostituita_da"))
     )
     agg["senza_trascrizione"] = sum(
         1 for m in indice.values() if not m.get("has_transcript") and not m.get("is_trash")
@@ -1050,7 +1749,9 @@ SIGLE = {
     "presenta_altri": "introduced by another",
     "pronto_iniziale": "«hello» at the start",
     "pronto_sono": "«hello, this is»",
-    "owner_si_presenta": "the owner introduces themselves",
+    "owner_si_presenta": F(
+        f"{_titolare.T.it.Nome} si presenta", f"{_titolare.T.en.Nome} introduces themselves"
+    ),
     "studio_clienti": "firm and clients",
     "titolo_vocativo": "«ma'am», «doctor»",
     "KB": "knowledge base",
@@ -1160,9 +1861,53 @@ def leggi_json(p: Path, default):
         return default
 
 
-def main() -> int:
+def _ha_nota(x: dict, nota: str) -> bool:
+    ""
+    return nota in str(x.get("nota") or "").split("; ")
+
+
+def riga_storia(agg: dict, adesso: str, storia: list[dict]) -> dict:
+    ""
+
+
+    riga = {
+        "quando": adesso,
+        "registrazioni": agg["totali"]["registrazioni"],
+        "minuti_parlato": agg["totali"]["minuti_parlato"],
+        "pct_minuti_senza_nome": agg["nomi"]["pct_minuti_senza_nome"],
+        "voci_senza_nome": agg["nomi"]["voci_senza_nome"],
+        "pct_solidi_sui_nominati": agg["solidita"]["pct_solidi_sui_nominati"],
+        "pct_sospetti_sui_nominati": agg["solidita"]["pct_sospetti_sui_nominati"],
+        "verificate_da_owner": agg["veridicita"]["voci_verificate_da_owner"],
+        "registrazioni_fuori_kb": agg["kb"]["registrazioni_fuori"],
+        "livelli": {k: v["voci"] for k, v in agg["solidita"]["livelli"].items()},
+        "risposte_di_owner": agg["risposte_di_owner"]["righe"],
+        "pct_minuti_senza_nome_righe": (agg.get("nomi_per_riga") or {}).get(
+            "pct_minuti_senza_nome"
+        ),
+    }
+    note = []
+    if agg["lunghe"]["sostituite"] and not any(_ha_nota(x, NOTA_LUNGHE) for x in storia):
+        note.append(NOTA_LUNGHE)
+        riga["con_i_doppi"] = agg["lunghe"]["con_i_doppi"]
+    if (
+        storia
+        and not any("pct_minuti_senza_nome_righe" in x for x in storia)
+        and not any(_ha_nota(x, NOTA_RIGHE) for x in storia)
+    ):
+
+        note.append(NOTA_RIGHE)
+    if note:
+        riga["nota"] = "; ".join(note)
+    return riga
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        description=((__doc__ or "").strip().splitlines() or ["Plaud speaker overview"])[0]
+        description=F(
+            (__doc__ or "").partition("\n")[0],
+            "Plaud speaker overview: who speaks in each recording, the minutes still without a name and how solid each name is; writes quadro.json (--print-only only prints).",
+        )
     )
     ap.add_argument(
         "--print-only",
@@ -1172,7 +1917,27 @@ def main() -> int:
     )
     # Older Italian name, kept as a hidden alias.
     ap.add_argument("--stampa", dest="stampa", action="store_true", help=argparse.SUPPRESS)
-    args = ap.parse_args()
+    ap.add_argument(
+        "--prova",
+        metavar="FILE",
+        type=Path,
+        help="lays the per-line proposals of the file over the labels of the raw files and prints the counts before and after, without writing",
+    )
+    args = ap.parse_args(argv)
+    if args.prova is not None:
+        if not args.prova.is_file():
+
+            print(
+                F(
+                    f"il file delle proposte per riga {args.prova} non c'è, niente calcolato e niente scritto",
+                    f"the per-row proposals file {args.prova} does not exist, nothing computed and nothing written",
+                ),
+                file=sys.stderr,
+            )
+            return 1
+        agg, _ = calcola(leggi_proposte_righe(args.prova))
+        print(json.dumps(agg["prova_righe"], ensure_ascii=False, indent=1))
+        return 0
     agg, regs = calcola()
     adesso = dt.datetime.now().astimezone().isoformat(timespec="seconds")
     quadro = {
@@ -1198,22 +1963,22 @@ def main() -> int:
         **agg,
         "registrazioni": regs,
     }
-    riga = {
-        "quando": adesso,
-        "registrazioni": agg["totali"]["registrazioni"],
-        "minuti_parlato": agg["totali"]["minuti_parlato"],
-        "pct_minuti_senza_nome": agg["nomi"]["pct_minuti_senza_nome"],
-        "voci_senza_nome": agg["nomi"]["voci_senza_nome"],
-        "pct_solidi_sui_nominati": agg["solidita"]["pct_solidi_sui_nominati"],
-        "pct_sospetti_sui_nominati": agg["solidita"]["pct_sospetti_sui_nominati"],
-        "verificate_da_owner": agg["veridicita"]["voci_verificate_da_owner"],
-        "registrazioni_fuori_kb": agg["kb"]["registrazioni_fuori"],
-        "livelli": {k: v["voci"] for k, v in agg["solidita"]["livelli"].items()},
-    }
     if args.stampa:
         print(
             json.dumps(
-                {k: agg[k] for k in ("totali", "nomi", "solidita", "veridicita", "contesto")},
+                {
+                    k: agg[k]
+                    for k in (
+                        "totali",
+                        "nomi",
+                        "nomi_per_riga",
+                        "solidita",
+                        "veridicita",
+                        "risposte_di_owner",
+                        "lunghe",
+                        "contesto",
+                    )
+                },
                 ensure_ascii=False,
                 indent=1,
             )
@@ -1228,14 +1993,18 @@ def main() -> int:
         if storia_p.exists()
         else []
     )
+    riga = riga_storia(agg, adesso, storia)
     quadro["storia"] = storia + [riga]
+    dal = next((x["quando"] for x in quadro["storia"] if _ha_nota(x, NOTA_LUNGHE)), None)
+    quadro["lunghe"] = {**agg["lunghe"], "dal": dal}
     tmp = QUADRO / "quadro.json.tmp"
     tmp.write_text(json.dumps(quadro, ensure_ascii=False))
     tmp.replace(QUADRO / "quadro.json")
     with storia_p.open("a") as f:
         f.write(json.dumps(riga, ensure_ascii=False) + "\n")
     print(
-        f"quadro written: {len(regs)} recordings, {agg['nomi']['pct_minuti_senza_nome']}% of minutes without a name, "
+        f"quadro written: {agg['totali']['registrazioni']} recordings ({agg['lunghe']['sostituite']} long ones counted "
+        f"with their pieces), {agg['nomi']['pct_minuti_senza_nome']}% of the minutes without a name, "
         f"solid {agg['solidita']['pct_solidi_sui_nominati']}% of named minutes"
     )
     return 0

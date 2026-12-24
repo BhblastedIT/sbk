@@ -33,14 +33,19 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+
+
 DIR = Path(
-    os.environ.get("SBK_INBOX_ZERO_DIR")
+    os.environ.get("SB_INBOX_ZERO_DIR")
+    or os.environ.get("SBK_INBOX_ZERO_DIR")
     or Path(os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data") / "work/sbk/inbox-zero/rules"
 )
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import google_accesso  # noqa: E402
+
 LIMITE_QUERY = 1300
 LIMITE_GMAIL = 1500
-# Email label taxonomy: load from user config. Demo defaults below.
-OWN_LABELS = ["@Newsletter", "@Receipts", "@Events"]
+ETICHETTE_NOSTRE = ["@Newsletter", "@Notifiche", "@Ricevute", "@Eventi", "@Cold", "@PEC", "@Firme"]
 SENZA_REGOLA = {"PRINCIPALE", "DA DECIDERE"}
 SCHEDE = ["CATEGORY_UPDATES", "CATEGORY_FORUMS", "CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS"]
 
@@ -315,10 +320,6 @@ def gmail(casella: str, scope: str):
     `em-l0-auth.py <label> --settings`; labels and messages use the mailbox login
     made by `em-l0-auth.py <label>`.
     """
-    tools = str(Path(__file__).resolve().parent.parent)
-    if tools not in sys.path:
-        sys.path.insert(0, tools)
-    import google_accesso
     from googleapiclient.discovery import build
 
     service = "sbk-gmail-settings" if scope.startswith("gmail.settings") else "sbk-gmail"

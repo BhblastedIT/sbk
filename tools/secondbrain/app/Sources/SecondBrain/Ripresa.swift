@@ -12,19 +12,28 @@ struct PulsantePausa: View {
                 Button {
                     Task { await store.continua(run) }
                 } label: {
-                    Label("Continue", systemImage: "play.fill")
+                    Label(L.l("Continua", "Continue"), systemImage: "play.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
-                .help("The run resumes from the step where it was waiting")
+                .help(L.l("Il run riparte dal passo dove aspettava", "The run resumes from the step where it was waiting"))
+            } else if let togli = c.togli_pausa, togli.possibile {
+
+                Button {
+                    Task { await store.continua(run) }
+                } label: {
+                    Label(togli.etichetta, systemImage: "play.fill")
+                }
+                .buttonStyle(.bordered)
+                .help(togli.aiuto ?? "")
             } else if c.pausa.possibile {
                 Button {
                     Task { await store.pausa(run) }
                 } label: {
-                    Label("Pause", systemImage: "pause.fill")
+                    Label(L.l("Pausa", "Pause"), systemImage: "pause.fill")
                 }
                 .buttonStyle(.bordered)
-                .help(c.pausa.frase ?? "The current step finishes, then the run waits")
+                .help(c.pausa.frase ?? L.l("Il passo in corso finisce, poi il run aspetta", "The current step finishes, then the run waits"))
             }
         }
     }
@@ -55,13 +64,18 @@ struct RigaPausa: View {
 
 struct SchedaRipresa: View {
     let ripresa: Ripresa
+
+
+    var dentro = false
     @Environment(Store.self) private var store
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            TesseraIcona(simbolo: "arrow.clockwise", colore: ripresa.spende ? .purple : .blue, lato: 40)
+        let corpo = HStack(alignment: .top, spacing: 14) {
+            TesseraIcona(simbolo: "arrow.clockwise", colore: ripresa.spende ? .purple : .blue, lato: dentro ? 32 : 40)
             VStack(alignment: .leading, spacing: 6) {
-                Text("A full run did not finish").font(.headline)
+                if !dentro {
+                    Text(L.l("Un full run non ha chiuso", "A full run did not finish")).font(.headline)
+                }
                 Text(ripresa.frase).fixedSize(horizontal: false, vertical: true)
                 if let perche = store.fermo(ripresa.azione) {
                     Text(perche).font(Testo.secondario).foregroundStyle(.secondary)
@@ -73,12 +87,23 @@ struct SchedaRipresa: View {
                 Button(ripresa.azione.etichetta) { store.foglio = .riprendi(ripresa) }
                     .buttonStyle(.borderedProminent)
                     .tint(ripresa.spende ? .purple : .accentColor)
-                    .controlSize(.large)
+                    .controlSize(dentro ? .regular : .large)
             }
         }
-        .scheda(interno: 16, tinta: ripresa.spende ? .purple : .blue)
+        if dentro {
+            corpo
+        } else {
+            corpo.scheda(interno: 16, tinta: ripresa.spende ? .purple : .blue)
+        }
     }
 }
+
+
+
+
+
+
+
 
 
 struct SchedaLottiSospesi: View {
@@ -88,13 +113,13 @@ struct SchedaLottiSospesi: View {
     var body: some View {
         if !lotti.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Label("Paid batches to collect", systemImage: "shippingbox.fill")
+                Label(L.l("Lotti a pagamento da raccogliere", "Paid batches to collect"), systemImage: "shippingbox.fill")
                     .font(.headline)
                     .foregroundStyle(.purple)
                 ForEach(lotti) { l in
                     Text(riga(l)).fixedSize(horizontal: false, vertical: true)
                     if l.dati_nuovi_dopo == true {
-                        Label("New data has arrived since then. Before resuming, the batch ids must be fixed, otherwise the answers can end up on the wrong documents.",
+                        Label(L.l("Da allora sono arrivati dati nuovi. Prima di riprendere serve la correzione degli id dei lotti, altrimenti le risposte possono finire sui documenti sbagliati.", "New data has arrived since then. Before resuming, the batch ids must be fixed, otherwise the answers can end up on the wrong documents."),
                               systemImage: Simbolo.attenzione)
                             .font(Testo.secondario)
                             .foregroundStyle(.orange)
@@ -102,7 +127,7 @@ struct SchedaLottiSospesi: View {
                     }
                 }
                 if store.stato?.ripresa?.spende == true {
-                    Text("Resume the full run to collect them without paying again.")
+                    Text(L.l("Riprendi la Full run completa per raccoglierli senza pagarli di nuovo.", "Resume the full run to collect them without paying again."))
                         .font(Testo.secondario).foregroundStyle(.secondary)
                 }
             }
@@ -113,9 +138,9 @@ struct SchedaLottiSospesi: View {
 
     private func riga(_ l: LottoSospeso) -> String {
         guard l.leggibile, let n = l.lotti else {
-            return "\(l.nome), the batch status can't be read."
+            return L.l("\(l.nome), lo stato dei lotti non si legge.", "\(l.nome), the batch status can't be read.")
         }
-        let quanti = n == 1 ? "one batch already paid and not yet collected" : "\(n) batches already paid and not yet collected"
-        return "\(l.nome), \(quanti), sent \(Quando.frase(l.inviati))."
+        let quanti = n == 1 ? L.l("un lotto già pagato e non ancora raccolto", "one batch already paid and not yet collected") : L.l("\(n) lotti già pagati e non ancora raccolti", "\(n) batches already paid and not yet collected")
+        return L.l("\(l.nome), \(quanti), inviati \(Quando.frase(l.inviati)).", "\(l.nome), \(quanti), sent \(Quando.frase(l.inviati)).")
     }
 }

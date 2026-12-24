@@ -1,0 +1,22 @@
+{
+ "episode_id": "ep_7af97481ab21b9dc",
+ "episode_type": "meeting",
+ "source_type": "plaud",
+ "record_id": "2026-11-20_10-00 Riunione di avanzamento",
+ "source_file": "plaud/raw/2026-11-20_10-00 Riunione di avanzamento.txt",
+ "title": "11-20 Riunione di avanzamento",
+ "occurred_at": "2026-11-20T10:00:00+01:00",
+ "ingested_at": "2026-11-29T14:10:00+00:00",
+ "participants": [
+  {
+   "entity_id": "person_0000a001",
+   "name": "Persona Uno",
+   "role": "participant"
+  }
+ ],
+ "subjects": [],
+ "referenced_entity_ids": [
+  "person_0000a001"
+ ],
+ "n_facts": 3
+}

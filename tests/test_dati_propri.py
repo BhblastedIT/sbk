@@ -472,7 +472,7 @@ def test_le_frasi_seguono_la_lingua(tmp_path):
         assert esito.returncode == 0, esito.stderr[-400:]
         err[lingua] = esito.stderr
     frase_en = "missing file "
-    frase_it = "missing file "
+    frase_it = "manca il file "
     assert frase_en in err["en"] and frase_it in err["it"]
 
     assert (err["it"] == err["en"]) == (frase_it == frase_en)

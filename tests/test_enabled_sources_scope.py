@@ -125,8 +125,11 @@ def test_dry_run_names_the_sources_left_out(tmp_path):
         tmp_path, {"enabled_sources": ["slack"]}, "--dry-run", "--only", "slack,hubspot"
     )
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
-    assert "sl-l0-download.py" in r.stdout
-    assert "hs-l0-download.py" not in r.stdout
+    # the dry run prints one row per step (step name, lane, cap), never the script or its arguments
+    rows = r.stdout.splitlines()
+    for step in ("slack-index", "slack-canali", "slack-dm"):
+        assert any(row.startswith(step + " ") for row in rows), step
+    assert not any(row.startswith("hubspot ") for row in rows)
     assert "(not run) hubspot" in r.stdout and "not in enabled_sources" in r.stdout
     assert not (tmp_path / "data").exists() or not any((tmp_path / "data").rglob("*.tsv"))
 

@@ -14,11 +14,37 @@ the connectors document in ``.env.example`` and ``docs/CONNECTING.md``.
 Secrets are never logged: a failed lookup logs the service and account only.
 """
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import logging
 import os
 import re
+import sys
+from pathlib import Path
+
+
+
+_MOTORE = str(Path(__file__).resolve().parent / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import L  # noqa: E402
 
 log = logging.getLogger("sbk.secrets")
 
@@ -87,11 +113,139 @@ _ENV_MAP = {
 }
 
 
+
+CHI_AL_MAC = L("chi usa questo Mac", "the person who uses this Mac")
+
+
+class SegretoNonLeggibile(RuntimeError):
+    ""
+
+
+
+
+
+    def __init__(self, servizio: str, account: str, causa: str):
+        self.servizio = servizio
+        self.account = account
+        self.causa = causa
+        super().__init__(
+            L(
+                f"serve {CHI_AL_MAC} al Mac per la voce «{servizio}» ({account}) del Portachiavi, che adesso non la "
+                f"da' ({causa}). Niente accesso nuovo e niente riscrittura della voce, si riprova quando il "
+                "Portachiavi e' aperto.",
+                f"{CHI_AL_MAC} is needed at the Mac for the Keychain item “{servizio}” ({account}), which the Keychain "
+                f"won't hand over right now ({causa}). No new sign-in and no rewrite of the item, try again once the "
+                "Keychain is open.",
+            )
+        )
+
+    def riga_ripiego(self) -> str:
+        ""
+
+
+
+        return L(
+            f"Portachiavi chiuso o voce rifiutata per «{self.servizio}» ({self.account}): si va avanti come se la "
+            f"voce mancasse ({self.causa}).",
+            f"Keychain locked or item refused for “{self.servizio}” ({self.account}): carrying on as if the item "
+            f"were missing ({self.causa}).",
+        )
+
+
 def get_secret(service: str, account: str) -> str | None:
     """The secret stored for (service, account), or None when it is not set."""
     if _CONTAINERIZED:
         return _get_from_env(service, account)
     return _get_from_keyring(service, account)
+
+
+
+
+
+SERVIZIO_COPIA_TERMINALE = "sbk-copia-shell"
+
+REGISTRO_COPIE = "copie-chiavi.jsonl"
+
+
+VOCI_DI_SEMPRE: dict[str, tuple[str, str]] = {
+    "CLICKUP_API_KEY": ("sbk-clickup", "api-token"),
+    "SLACK_BOT_TOKEN": ("sbk-slack", "bot-token"),
+    "SLACK_USER_TOKEN": ("sbk-slack", "user-token"),
+    "BING_WMT_API_KEY": ("sbk-bing-webmaster", "api-key"),
+    "LEMLIST_API_KEY": ("sbk-lemlist", "api-key"),
+}
+
+
+def _righe_del_registro_copie() -> list:
+    ""
+    import json
+    import os
+
+    lettore = globals().get("_lettore")
+    if lettore is None:
+        return []
+    try:
+        with open(os.path.join(lettore.cartella(), REGISTRO_COPIE), encoding="utf-8") as fh:
+            righe = []
+            for x in fh:
+                try:
+                    righe.append(json.loads(x))
+                except ValueError:
+                    continue
+            return righe
+    except OSError:
+        return []
+
+
+def conti_delle_copie(nome: str, righe: list | None = None) -> list[str]:
+    ""
+
+
+    righe = _righe_del_registro_copie() if righe is None else righe
+    ordine: list[str] = []
+    vive: dict[str, bool] = {}
+    for r in righe:
+        if not isinstance(r, dict) or r.get("servizio") != SERVIZIO_COPIA_TERMINALE:
+            continue
+        conto = r.get("conto")
+        if not isinstance(conto, str):
+            continue
+        if r.get("creata") and r.get("nome") == nome:
+            if conto in ordine:
+                ordine.remove(conto)
+            ordine.append(conto)
+            vive[conto] = True
+        elif r.get("rimessa") and conto in vive:
+            vive[conto] = False
+    conti = [c for c in reversed(ordine) if vive.get(c)]
+    if nome not in conti:
+        conti.append(nome)
+    return conti
+
+
+def chiave_con_ripiego(nome: str, *voci: tuple[str, str]) -> str | None:
+    ""
+
+
+
+
+
+
+    import os
+
+    v = os.environ.get(nome)
+    if v:
+        return v
+    copie = [(SERVIZIO_COPIA_TERMINALE, c) for c in conti_delle_copie(nome)]
+    for servizio, conto in (*voci, *copie):
+        try:
+            v = get_secret(servizio, conto)
+        except SegretoNonLeggibile as e:
+            log.warning("%s", e.riga_ripiego())
+            continue
+        if v:
+            return v
+    return None
 
 
 def set_secret(service: str, account: str, value: str) -> None:
@@ -127,11 +281,31 @@ def _get_from_env(service: str, account: str) -> str | None:
 
 
 def _get_from_keyring(service: str, account: str) -> str | None:
-    """Read from the system keyring; any keyring error counts as "not set"."""
+    ""
     try:
         import keyring
+        from keyring.errors import NoKeyringError
+    except ImportError as e:
 
-        return keyring.get_password(service, account)
-    except Exception as e:
         log.warning("keyring.get_password(%s, %s) failed: %s", service, account, e)
         return None
+    try:
+
+        return keyring.get_password(service, account)
+    except NoKeyringError as e:
+
+        log.warning("keyring.get_password(%s, %s) failed: %s", service, account, e)
+        return None
+    except Exception as e:
+        from keyring.errors import KeyringError
+
+        if isinstance(e, KeyringError):
+
+            causa = f"{type(e).__name__}: {e}"
+            log.warning("keyring.get_password(%s, %s) failed: %s", service, account, causa)
+            raise SegretoNonLeggibile(service, account, causa) from e
+
+
+        causa = type(e).__name__
+        log.warning("keyring.get_password(%s, %s) failed: %s", service, account, causa)
+        raise SegretoNonLeggibile(service, account, causa) from None

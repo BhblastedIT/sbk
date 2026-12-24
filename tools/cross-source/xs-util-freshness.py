@@ -21,7 +21,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sbk_config import (
     ATTIO_DIR,
     ATTIO_PROCESSED_DIR,
-    ATTIO_WORKSPACE_DIRS,
     CALENDARS_DIR,
     CHATGPT_DIR,
     DATA_ROOT,
@@ -41,6 +40,13 @@ from sbk_config import (
     VOICE_MEMOS_PROCESSED_DIR,
     WHATSAPP_DIR,
 )
+
+
+
+_MOTORE = str(Path(__file__).resolve().parent.parent / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F
 
 NOW = datetime.now()
 
@@ -294,8 +300,10 @@ def collect_sources() -> list[dict]:
 
 
     threads = ENRICHED_DIR / "threads.parquet"
-    email_ts = ss.get("email", {}).get("last_check")
-    email_l0 = datetime.fromisoformat(email_ts.replace("+00:00", "")) if email_ts else None
+
+
+
+    email_l0 = newest_file(DATA_ROOT / "emails", "*/messages.parquet")
     sources.append(
         {
             "source": "Email (Gmail)",
@@ -307,10 +315,10 @@ def collect_sources() -> list[dict]:
             "data_range": parquet_date_range(threads, ["date_start"]),
             "size_mb": os.path.getsize(threads) / (1024 * 1024) if threads.exists() else 0,
             "category": "live",
-            "method": "API OAuth + monitor",
+            "method": "API OAuth, giro L0",
             "freq": "continuous",
             "freq_days": 1,
-            "gap": "Live monitor blocked (OAuth)"
+            "gap": "Download stopped for more than a day"
             if email_l0 and (NOW - email_l0).days > 1
             else "",
         }
@@ -677,6 +685,35 @@ def collect_sources() -> list[dict]:
 
 
 def generate_html(sources: list[dict]) -> str:
+
+
+    W = {
+        "lingua": F("it", "en"),
+        "rigenera": F("Rigenera il report", "Regenerate the report"),
+        "aggiorna": F("Aggiorna", "Refresh"),
+        "generato": F("Generato", "Generated"),
+        "sorgenti_dati": F("sorgenti dati", "data sources"),
+        "record_in": F("record in", "records across"),
+        "sorgenti": F("sorgenti", "sources"),
+        "l1_contatti": F("L1 Contatti", "L1 Contacts"),
+        "contatti_estratti": F("contatti estratti", "contacts extracted"),
+        "l1_interazioni": F("L1 Interazioni", "L1 Interactions"),
+        "interazioni_estratte": F("interazioni estratte", "interactions extracted"),
+        "contatti_unificati": F("contatti unificati", "unified contacts"),
+        "critico": F("Critico", "Critical"),
+        "sorgente": F("Sorgente", "Source"),
+        "frequenza": F("Frequenza", "Frequency"),
+        "stato": F("Stato", "Status"),
+        "ultimo": F("Ultimo", "Last"),
+        "contatti": F("Contatti", "Contacts"),
+        "interaz": F("Interaz.", "Interac."),
+        "in_aggiornamento": F("Aggiornamento...", "Refreshing..."),
+        "server_spento": F("Server non attivo", "Server not running"),
+        "lancia": F("Lancia", "Run"),
+        "componente": F("Componente", "Component"),
+        "ultimo_build": F("Ultimo build", "Last build"),
+        "tempo_fa": F("Tempo fa", "Ago"),
+    }
     status_colors = {
         "OK": "#22c55e",
         "STALE": "#eab308",
@@ -788,7 +825,7 @@ def generate_html(sources: list[dict]) -> str:
         subsystems = [
             ("Knowledge Graph", ex.get("graph")),
             ("Decay Scores", ex.get("decay")),
-            ("NLP (decisions + action items)", ex.get("nlp")),
+            (F("NLP (decisioni + action items)", "NLP (decisions + action items)"), ex.get("nlp")),
             ("Vector Index", ex.get("vector")),
         ]
         for name, dt in subsystems:
@@ -806,12 +843,12 @@ def generate_html(sources: list[dict]) -> str:
         l3_html = f"""
         <h2 style="font-size:18px;margin-top:32px">L3 Intelligence Subsystems</h2>
         <table style="max-width:500px">
-        <thead><tr><th>Component</th><th>Last build</th><th>Ago</th></tr></thead>
+        <thead><tr><th>{W["componente"]}</th><th>{W["ultimo_build"]}</th><th>{W["tempo_fa"]}</th></tr></thead>
         <tbody>{l3_rows}</tbody>
         </table>"""
 
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{W["lingua"]}">
 <head>
 <meta charset="utf-8">
 <title>SBK Data Freshness</title>
@@ -846,60 +883,60 @@ def generate_html(sources: list[dict]) -> str:
 <body>
 <div class="header">
   <h1>SBK Data Freshness</h1>
-  <button class="btn-refresh" onclick="refreshReport(this)" title="Regenerate the report">&#8635; Refresh</button>
+  <button class="btn-refresh" onclick="refreshReport(this)" title="{W["rigenera"]}">&#8635; {W["aggiorna"]}</button>
 </div>
-<div class="subtitle">Generated: {NOW.strftime("%d/%m/%Y %H:%M")} &mdash; {n_sources} data sources</div>
+<div class="subtitle">{W["generato"]}: {NOW.strftime("%d/%m/%Y %H:%M")} &mdash; {n_sources} {W["sorgenti_dati"]}</div>
 
 <div class="pipeline">
   <div class="stage">
     <div class="label">L0 Raw</div>
     <div class="num">{total_l0_records:,}</div>
-    <div class="detail">records across {n_sources} sources</div>
+    <div class="detail">{W["record_in"]} {n_sources} {W["sorgenti"]}</div>
   </div>
   <div class="arrow">&#10132;</div>
   <div class="stage">
-    <div class="label">L1 Contacts</div>
+    <div class="label">{W["l1_contatti"]}</div>
     <div class="num">{total_l1_contacts:,}</div>
-    <div class="detail">contacts extracted</div>
+    <div class="detail">{W["contatti_estratti"]}</div>
   </div>
   <div class="arrow">&#10132;</div>
   <div class="stage">
-    <div class="label">L1 Interactions</div>
+    <div class="label">{W["l1_interazioni"]}</div>
     <div class="num">{total_l1_interactions:,}</div>
-    <div class="detail">interactions extracted</div>
+    <div class="detail">{W["interazioni_estratte"]}</div>
   </div>
   <div class="arrow">&#10132;</div>
   <div class="stage">
     <div class="label">L2 Merge</div>
     <div class="num">{l2_total:,}</div>
-    <div class="detail">unified contacts</div>
+    <div class="detail">{W["contatti_unificati"]}</div>
   </div>
 </div>
 
 <div class="cards">
   <div class="card ok">OK: {ok}</div>
   <div class="card stale">Stale: {stale}</div>
-  <div class="card critico">Critical: {critico}</div>
+  <div class="card critico">{W["critico"]}: {critico}</div>
 </div>
 <table>
 <thead>
 <tr>
-  <th>Source</th>
+  <th>{W["sorgente"]}</th>
   <th colspan="2" style="text-align:center;border-bottom:3px solid #3b82f6">L0 (raw)</th>
   <th colspan="3" style="text-align:center;border-bottom:3px solid #8b5cf6">L1 (enriched)</th>
   <th colspan="2" style="text-align:center;border-bottom:3px solid #ec4899">L2 (merge)</th>
-  <th>Frequency</th>
-  <th>Status</th>
+  <th>{W["frequenza"]}</th>
+  <th>{W["stato"]}</th>
   <th>Gap / Note</th>
 </tr>
 <tr>
   <th></th>
   <th style="text-align:right;font-weight:400;font-style:italic">Records</th>
-  <th style="font-weight:400;font-style:italic">Last</th>
-  <th style="text-align:right;font-weight:400;font-style:italic">Contacts</th>
-  <th style="text-align:right;font-weight:400;font-style:italic">Interac.</th>
-  <th style="font-weight:400;font-style:italic">Last</th>
-  <th style="text-align:right;font-weight:400;font-style:italic">Contacts</th>
+  <th style="font-weight:400;font-style:italic">{W["ultimo"]}</th>
+  <th style="text-align:right;font-weight:400;font-style:italic">{W["contatti"]}</th>
+  <th style="text-align:right;font-weight:400;font-style:italic">{W["interaz"]}</th>
+  <th style="font-weight:400;font-style:italic">{W["ultimo"]}</th>
+  <th style="text-align:right;font-weight:400;font-style:italic">{W["contatti"]}</th>
   <th style="text-align:center;font-weight:400;font-style:italic">L1&#8594;L2</th>
   <th></th>
   <th></th>
@@ -914,15 +951,15 @@ def generate_html(sources: list[dict]) -> str:
 <script>
 function refreshReport(btn) {{
   btn.classList.add('loading');
-  btn.innerHTML = '&#8987; Refreshing...';
+  btn.innerHTML = '&#8987; {W["in_aggiornamento"]}';
   fetch('http://127.0.0.1:19876/refresh', {{mode:'cors'}})
     .then(r => {{ if(r.ok) location.reload(); else throw new Error(); }})
     .catch(() => {{
-      btn.innerHTML = '&#9888; Server not running';
-      btn.title = 'Run: python xs-util-freshness.py --serve';
+      btn.innerHTML = '&#9888; {W["server_spento"]}';
+      btn.title = '{W["lancia"]}: python xs-util-freshness.py --serve';
       setTimeout(() => {{
         btn.classList.remove('loading');
-        btn.innerHTML = '&#8635; Refresh';
+        btn.innerHTML = '&#8635; {W["aggiorna"]}';
       }}, 3000);
     }});
 }}
@@ -1020,42 +1057,76 @@ def stampa_copertura_attio(bold: str = "", reset: str = "") -> None:
 
 
 
-    f = DATA_ROOT / "attio" / "_coverage.json"
-    if not f.exists():
-        return
-    try:
-        c = json.loads(f.read_text())
-    except (OSError, ValueError):
-        return
-    meeting = c.get("meetings") or 0
-    reg = c.get("recordings_in_api") or 0
-    quota = f"{reg / meeting * 100:.0f}%" if meeting else "n/a"
-    print(f"{bold}Attio coverage{reset} (from _coverage.json of {str(c.get('at', ''))[:16]})")
-    print(f"  meetings: {meeting}  ·  recordings in API: {reg}  ·  covered: {quota}")
-    per_stato = c.get("per_stato") or {}
-    if per_stato:
-        print("  by status: " + " · ".join(f"{k} {v}" for k, v in sorted(per_stato.items())))
-    spariti = c.get("stub_marcati_recording_gone") or 0
-    if spariti:
-        print(f"  stubs with recording gone: {spariti}")
-    errori = c.get("meeting_con_errore") or []
-    if errori:
-        print(f"  ⚠️  {len(errori)} meetings not scanned: {errori[:5]}")
 
 
 
 
-    for ws_dir in ATTIO_WORKSPACE_DIRS.values():
-        ws = ws_dir.name
-        m = ws_dir / "lookups" / "people-emails.json"
-        if not m.exists():
-            continue
+    from sbk_config import ATTIO_WORKSPACE_DIRS
+
+    def _json(p: Path) -> dict | None:
         try:
-            n = len(json.loads(m.read_text()))
+            d = json.loads(p.read_text())
         except (OSError, ValueError):
-            continue
-        print(f"  {ws}: {n} records with mapped email (lookups/people-emails.json)")
-    print()
+            return None
+        return d if isinstance(d, dict) else None
+
+    stampato = False
+    for cartella in ATTIO_WORKSPACE_DIRS.values():
+        ws = cartella.name
+        chiave = _json(cartella / "_chiave.json")
+        if chiave and chiave.get("chiave") == "assente":
+            print(
+                f"{bold}Attio coverage, {ws}{reset}: no key (since {str(chiave.get('at', ''))[:16]})"
+            )
+            stampato = True
+
+
+        f = cartella / "_coverage.json"
+        c = _json(f) if f.exists() else None
+        if c is not None:
+            meeting = c.get("meetings") or 0
+            reg = c.get("recordings_in_api") or 0
+            quota = f"{reg / meeting * 100:.0f}%" if meeting else "n/d"
+            print(
+                f"{bold}Attio coverage, {ws}{reset} (from _coverage.json of {str(c.get('at', ''))[:16]})"
+            )
+            print(f"  meetings: {meeting}  ·  recordings in API: {reg}  ·  covered: {quota}")
+            per_stato = c.get("per_stato") or {}
+            if per_stato:
+                print(
+                    "  per stato: " + " · ".join(f"{k} {v}" for k, v in sorted(per_stato.items()))
+                )
+            spariti = c.get("stub_marcati_recording_gone") or 0
+            if spariti:
+                print(f"  stubs with a vanished recording: {spariti}")
+            non_piu = c.get("non_piu_su_attio") or 0
+            if non_piu:
+                print(f"  recordings no longer on Attio (kept here): {non_piu}")
+            errori = c.get("meeting_con_errore") or []
+            if errori:
+                print(f"  ⚠️  {len(errori)} meetings not scanned: {errori[:5]}")
+            stampato = True
+        a = _json(cartella / "_audio.json")
+        if a is not None:
+            print(
+                f"  audio: {a.get('audio_sul_disco', 0)} on disk · {a.get('audio_da_prendere', 0)} to fetch"
+                f" · {a.get('senza_video', 0)} without video on Attio · {a.get('errori', 0)} with an error"
+                f" (run of {str(a.get('at', ''))[:16]})"
+            )
+            stampato = True
+
+
+
+
+        m = cartella / "lookups" / "people-emails.json"
+        if m.exists():
+            try:
+                n = len(json.loads(m.read_text()))
+            except (OSError, ValueError):
+                continue
+            print(f"  {ws}: {n} records with a mapped email (lookups/people-emails.json)")
+    if stampato:
+        print()
 
 
 

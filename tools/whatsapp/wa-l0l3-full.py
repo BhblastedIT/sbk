@@ -10,8 +10,7 @@ with --zip-dir, searched recursively):
   - iPhone:  "WhatsApp Chat - <name>.zip" (with "_chat.txt" inside), or the same name as .txt
   - Android: "WhatsApp Chat with <name>.zip" or "WhatsApp Chat with <name>.txt"
 Lines with a 24-hour or a 12-hour (AM/PM) clock, dates with "/", "." or "-", day/month or
-month/day (worked out from the file). Your own messages are recognised through "owner" and
-"own_names" in sbk.config.json and written under the "owner" name.
+month/day (worked out from the file).
 
 Phases:
   1 extract  find the exports, keep the largest when the same chat was exported twice
@@ -73,15 +72,10 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 PROJECT_DIR = _TOOLS_DIR
+import dati_propri  # noqa: E402
 from text_utils import normalize_name, normalize_phone  # noqa: E402
 
-from sbk_config import (  # noqa: E402
-    DATA_ROOT,
-    OWN_NAMES_NORMALIZED,
-    OWNER_NAME,
-    safe_write_json,
-    user_cfg,
-)
+from sbk_config import DATA_ROOT, safe_write_json  # noqa: E402
 
 
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -150,6 +144,8 @@ def find_zips(
     return out
 
 
+
+
 CHATS_DIR = SBK_DATA / "whatsapp" / "chats"
 ANALYSIS_DIR = SBK_DATA / "whatsapp" / "analysis"
 
@@ -166,10 +162,10 @@ log = logging.getLogger("whatsapp-pipeline")
 
 
 
-# You, as sbk.config.json says: "owner" plus every spelling in "own_names".
-OWNER_CANONICAL = OWNER_NAME
-OWNER_NAMES = {normalize_name(n) for n in OWN_NAMES_NORMALIZED} | {normalize_name(OWNER_NAME)}
 
+OWNER_NAMES = set(dati_propri.carica("wa-l0l3-full", "OWNER_NAMES", []))
+
+OWNER_CANONICAL = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
 
 
 
@@ -195,7 +191,7 @@ MSG_PATTERN_NOBRACKET = re.compile(
 SYS_PATTERN_BRACKET = re.compile(rf"^\[({_DATE}),?\s+({_TIME}){_AMPM}\]\s+(.+)", re.DOTALL)
 
 
-# Android system line (no sender): "14/03/2025, 21:05 - Mia Conti added Leo Park".
+# Android system line (no sender): "14/03/2025, 21:05 - <name> added <name>".
 SYS_PATTERN_NOBRACKET = re.compile(rf"^({_DATE}),?\s+({_TIME}){_AMPM}\s+-\s+(.+)", re.DOTALL)
 
 
@@ -255,12 +251,25 @@ MONEY_RE = re.compile(
 )
 
 
-
-# Company names counted in the analysis: "whatsapp.company_keywords" in sbk.config.json (empty = none).
-COMPANY_KEYWORDS: list[str] = [
-    str(k) for k in (user_cfg("whatsapp.company_keywords", []) or []) if str(k).strip()
+COMPANY_KEYWORDS = [
+    *dati_propri.carica(
+        "wa-l0l3-full", "ALTRE_AZIENDE_TERZI", []
+    ),
+    *dati_propri.carica(
+        "wa-l0l3-full", "PAROLE_AZIENDE_TERZI_B", []
+    ),
+    *dati_propri.carica(
+        "wa-l0l3-full", "PAROLE_AZIENDE_TERZI", []
+    ),
 ]
 
+
+
+
+
+
+_PAROLA_LEGALE = "legal"
+_TEMA_SALUTE = "health"
 
 TOPIC_KEYWORDS = {
     "fundraising": [
@@ -310,7 +319,7 @@ TOPIC_KEYWORDS = {
         "avvocato",
         "lawyer",
         "causa",
-        "legal",
+        _PAROLA_LEGALE,
         "tribunale",
         "court",
         "dispute",
@@ -325,7 +334,11 @@ TOPIC_KEYWORDS = {
         "ristrutturazione",
         "renovation",
     ],
-    "health": ["health", "salute", "grant"],
+    _TEMA_SALUTE: [
+        "health",
+        "salute",
+        "grant",
+    ],
     "deals_ma": [
         "acquisition",
         "acquisizione",
@@ -379,7 +392,6 @@ TOPIC_KEYWORDS = {
 
 
 def is_owner(name: str) -> bool:
-    """True when `name` is you (sbk.config.json "owner" / "own_names")."""
     return normalize_name(name) in OWNER_NAMES
 
 
@@ -1379,6 +1391,14 @@ def extract_action_items(messages: list[dict], max_items: int = 30) -> list[dict
     return items[-max_items:]
 
 
+
+
+CHIAVE_TITOLARE = dati_propri.carica(
+    "wa-l0l3-full", "CHIAVE_TITOLARE", "is_owner", facoltativa=True
+)
+SEZIONE_TITOLARE = dati_propri.carica("wa-l0l3-full", "SEZIONE_TITOLARE", "owner", facoltativa=True)
+
+
 def analyze_single_chat(chat_data: dict) -> dict:
     ""
     messages = chat_data.get("messages", [])
@@ -1447,7 +1467,7 @@ def analyze_single_chat(chat_data: dict) -> dict:
                 "avg_msg_length": round(chars / count, 1) if count else 0,
                 "first_message": first_ts,
                 "last_message": last_ts,
-                "is_owner": is_owner(name),
+                CHIAVE_TITOLARE: is_owner(name),
                 "is_phone_number": is_phone_number(name),
             }
         )
@@ -1644,7 +1664,7 @@ def phase3_analysis(all_parsed: list[dict], skip: bool = False) -> dict:
             "date_range_start": min(all_starts) if all_starts else None,
             "date_range_end": max(all_ends) if all_ends else None,
         },
-        "owner": {
+        SEZIONE_TITOLARE: {
             "messages_sent": owner_msgs,
             "chars_sent": owner_chars,
             "chats_participated": len(analyses),
@@ -1855,9 +1875,7 @@ def phase4_phone_resolution(all_parsed: list[dict]) -> dict:
             continue
 
 
-        real_names = [
-            n for n in participants.keys() if not is_owner(n) and not is_phone_number(n)
-        ]
+        real_names = [n for n in participants.keys() if not is_owner(n) and not is_phone_number(n)]
         phone_names = [n for n in participants.keys() if is_phone_number(n)]
 
 

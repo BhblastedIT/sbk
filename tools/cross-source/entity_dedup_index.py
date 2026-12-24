@@ -13,7 +13,7 @@ import unicodedata
 from datetime import datetime, timezone  # noqa: UP017
 from pathlib import Path
 
-from rapidfuzz import fuzz
+from rapidfuzz import fuzz, process
 
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
@@ -169,6 +169,71 @@ def _epoch(iso) -> float:
         return 0.0
 
 
+
+
+_MANCA = object()
+
+
+def _ordina_token(nome: str) -> str:
+    ""
+
+
+
+
+    return " ".join(sorted(nome.split()))
+
+
+class _NomiConVersione(dict):
+    ""
+
+
+
+
+
+
+    __slots__ = ("versione",)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.versione = 0
+
+    def __setitem__(self, chiave, valore):
+        super().__setitem__(chiave, valore)
+        self.versione += 1
+
+    def __delitem__(self, chiave):
+        super().__delitem__(chiave)
+        self.versione += 1
+
+    def __ior__(self, altro):
+        risultato = super().__ior__(altro)
+        self.versione += 1
+        return risultato
+
+    def pop(self, *args):
+        valore = super().pop(*args)
+        self.versione += 1
+        return valore
+
+    def popitem(self):
+        coppia = super().popitem()
+        self.versione += 1
+        return coppia
+
+    def clear(self):
+        super().clear()
+        self.versione += 1
+
+    def update(self, *args, **kwargs):
+        super().update(*args, **kwargs)
+        self.versione += 1
+
+    def setdefault(self, chiave, predefinito=None):
+        valore = super().setdefault(chiave, predefinito)
+        self.versione += 1
+        return valore
+
+
 class EntityDedupIndex:
     ""
 
@@ -196,7 +261,21 @@ class EntityDedupIndex:
 
         self._email_to_id: dict[str, str] = {}
 
-        self._all_names: dict[str, str] = {}
+        self._all_names: dict[str, str] = _NomiConVersione()
+
+
+
+
+
+
+
+        self._memoria_fuzzy: dict[str, tuple | None] = {}
+
+        self._firma_fuzzy: tuple | None = None
+        self._fuzzy_ids: list[str] = []
+        self._fuzzy_nomi: list[str] = []
+        self._fuzzy_ordinati: list[str] = []
+        self._per_primo_nome: dict[str, list[str]] = {}
 
 
 
@@ -377,53 +456,113 @@ class EntityDedupIndex:
                 return (self._email_to_id[email_lower], 0.95, "email_exact")
 
 
-        if len(self._all_names) > 0:
+
+        self._strutture_fuzzy()
+        esito = self._memoria_fuzzy.get(normalized, _MANCA)
+        if esito is _MANCA:
+            esito = self._fuzzy_e_primo_nome(normalized, name)
+            self._memoria_fuzzy[normalized] = esito
+        return esito
+
+    def invalida_memoria(self) -> None:
+        ""
+
+
+
+
+        self._firma_fuzzy = None
+        self._memoria_fuzzy.clear()
+
+    def _strutture_fuzzy(self) -> None:
+        ""
+
+
+
+
+        nomi = self._all_names
+        firma = (id(nomi), getattr(nomi, "versione", None), len(nomi))
+        if firma == self._firma_fuzzy:
+            return
+        ids: list[str] = []
+        testi: list[str] = []
+        per_primo: dict[str, list[str]] = {}
+        for eid, existing_name in nomi.items():
+            if not existing_name:
+                continue
+            ids.append(eid)
+            testi.append(existing_name)
+            parts = existing_name.split()
+            if parts:
+                per_primo.setdefault(parts[0], []).append(eid)
+        self._fuzzy_ids = ids
+        self._fuzzy_nomi = testi
+        self._fuzzy_ordinati = [_ordina_token(t) for t in testi]
+        self._per_primo_nome = per_primo
+        self._memoria_fuzzy.clear()
+        self._firma_fuzzy = firma
+
+    def _fuzzy_e_primo_nome(self, normalized: str, name: str) -> tuple[str, float, str] | None:
+        ""
+
+
+
+
+
+
+
+        if self._fuzzy_nomi:
             threshold = self._get_dynamic_threshold(normalized)
-            best_match = None
-            best_score = 0
 
-            for eid, existing_name in self._all_names.items():
-                if not existing_name:
+
+
+
+
+
+            candidati = process.extract(
+                _ordina_token(normalized),
+                self._fuzzy_ordinati,
+                scorer=fuzz.ratio,
+                score_cutoff=max(threshold - 1, 0),
+                limit=None,
+            )
+
+
+
+
+
+
+
+
+
+
+
+            passano = []
+            for _testo, _setaccio, i in candidati:
+                score = fuzz.token_sort_ratio(normalized, self._fuzzy_nomi[i])
+                if score >= threshold:
+                    passano.append((-score, i, score))
+
+
+            passano.sort()
+            for _meno, i, score in passano:
+                existing_name = self._fuzzy_nomi[i]
+
+                if score - fuzz.ratio(normalized, existing_name) >= _DIVARIO_ANAGRAMMA and sorted(
+                    normalized.split()
+                ) != sorted(existing_name.split()):
                     continue
-                score = fuzz.token_sort_ratio(normalized, existing_name)
-                if score >= threshold and score > best_score:
-
-
-
-
-
-
-
-
-
-
-
-                    if score - fuzz.ratio(
-                        normalized, existing_name
-                    ) >= _DIVARIO_ANAGRAMMA and sorted(normalized.split()) != sorted(
-                        existing_name.split()
-                    ):
-                        continue
-                    best_score = score
-                    best_match = eid
-
-            if best_match:
-                confidence = round(best_score / 100.0, 3)
-                return (best_match, confidence, "fuzzy_name")
+                confidence = round(score / 100.0, 3)
+                return (self._fuzzy_ids[i], confidence, "fuzzy_name")
 
 
         if " " not in normalized and len(normalized) >= 3:
-            first_name_matches = []
-            for eid, existing_name in self._all_names.items():
-                if not existing_name:
-                    continue
 
-                parts = existing_name.split()
-                if parts and parts[0] == normalized:
-                    first_name_matches.append((eid, existing_name))
+            first_name_matches = self._per_primo_nome.get(normalized, [])
             if len(first_name_matches) == 1:
-                eid, full_name = first_name_matches[0]
-                log.debug("FIRST-NAME UNIVOCAL: '%s' -> '%s' (%s)", name, full_name, eid)
+                eid = first_name_matches[0]
+                log.debug(
+                    "FIRST-NAME UNIVOCAL: '%s' -> '%s' (%s)", name, self._all_names.get(eid), eid
+                )
                 return (eid, 0.75, "first_name_univocal")
 
         return None

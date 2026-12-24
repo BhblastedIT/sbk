@@ -25,7 +25,6 @@ from text_utils import normalize_email  # noqa: E402
 
 from sbk_config import (
     ATTIO_DIR,
-    ATTIO_PRIMARY_WORKSPACE,
     ATTIO_SECONDA_CLASSE_PARQUET,
     ATTIO_WORKSPACE_DIRS,
     ENRICHED_DIR,
@@ -67,16 +66,23 @@ SECONDA_CLASSE_PARQUET = ATTIO_SECONDA_CLASSE_PARQUET
 seconda_classe_attiva = attio_seconda_classe_attiva
 
 
-def _workspaces_to_read() -> dict[str, Path]:
+
+
+
+
+_SPAZIO_PRINCIPALE = next((k for k, d in ATTIO_WORKSPACE_DIRS.items() if d == ATTIO_DIR), "attio")
+
+
+def _workspace_da_leggere() -> dict[str, Path]:
     ""
 
 
-    if ATTIO_WORKSPACE_DIRS[ATTIO_PRIMARY_WORKSPACE] == ATTIO_DIR:
+    if ATTIO_WORKSPACE_DIRS.get(_SPAZIO_PRINCIPALE) == ATTIO_DIR:
         return dict(ATTIO_WORKSPACE_DIRS)
-    return {ATTIO_PRIMARY_WORKSPACE: ATTIO_DIR}
+    return {_SPAZIO_PRINCIPALE: ATTIO_DIR}
 
 
-def _across_workspaces(build, key: str | None) -> pd.DataFrame:
+def _da_tutti_i_workspace(build, chiave: str | None) -> pd.DataFrame:
     ""
 
 
@@ -84,38 +90,38 @@ def _across_workspaces(build, key: str | None) -> pd.DataFrame:
 
 
     global ATTIO_DIR
-    original = ATTIO_DIR
-    parts = []
+    originale = ATTIO_DIR
+    parti = []
     try:
-        for ws_name, ws_dir in _workspaces_to_read().items():
-            if not ws_dir.exists():
+        for nome, cartella in _workspace_da_leggere().items():
+            if not cartella.exists():
                 continue
-            ATTIO_DIR = ws_dir
-            log.info(f"  Attio workspace: {ws_name} ({ws_dir})")
+            ATTIO_DIR = cartella
+            log.info(f"  Attio workspace: {nome} ({cartella})")
             df = build()
             if len(df):
-                parts.append(df.assign(attio_workspace=ws_name))
+                parti.append(df.assign(attio_workspace=nome))
     finally:
-        ATTIO_DIR = original
-    if not parts:
+        ATTIO_DIR = originale
+    if not parti:
         return pd.DataFrame()
-    out = pd.concat(parts, ignore_index=True)
-    if key and key in out.columns and len(parts) > 1:
+    out = pd.concat(parti, ignore_index=True)
+    if chiave and chiave in out.columns and len(parti) > 1:
 
 
-        first = parts[0]
-        seen = set(first[key].fillna("").astype(str).str.strip()) - {""}
-        kept = [first]
-        dropped = 0
-        for df in parts[1:]:
-            k = df[key].fillna("").astype(str).str.strip()
-            dup = k.isin(seen) & (k != "")
-            dropped += int(dup.sum())
-            kept.append(df[~dup])
-            seen |= set(k) - {""}
-        out = pd.concat(kept, ignore_index=True)
-        if dropped:
-            log.info(f"  {dropped} rows with {key} already present in a previous workspace")
+        primo = parti[0]
+        gia = set(primo[chiave].fillna("").astype(str).str.strip()) - {""}
+        tenute = [primo]
+        tolte = 0
+        for df in parti[1:]:
+            k = df[chiave].fillna("").astype(str).str.strip()
+            doppia = k.isin(gia) & (k != "")
+            tolte += int(doppia.sum())
+            tenute.append(df[~doppia])
+            gia |= set(k) - {""}
+        out = pd.concat(tenute, ignore_index=True)
+        if tolte:
+            log.info(f"  {tolte} rows with {chiave} already present in an earlier workspace")
     return out
 
 
@@ -126,7 +132,7 @@ def parse_pipe_separated(val) -> list:
     return [v.strip() for v in val.split("|||") if v.strip()]
 
 
-def useful_emails(p) -> list[str]:
+def emails_utili(p) -> list[str]:
     ""
 
 
@@ -166,7 +172,7 @@ def build_contacts():
     rows = []
     for _, p in people.iterrows():
 
-        emails = useful_emails(p)
+        emails = emails_utili(p)
 
         if not emails:
 
@@ -367,20 +373,20 @@ def build_contacts_seconda_classe() -> pd.DataFrame:
     company_names = _load_company_lookup()
     notes_count = _count_notes_per_record("people")
 
-    rows_sc = []
+    righe = []
     for _, p in people.iterrows():
-        if useful_emails(p):
+        if emails_utili(p):
             continue
 
-        person_name = str(p.get("name", "")).strip() if pd.notna(p.get("name")) else ""
+        nome = str(p.get("name", "")).strip() if pd.notna(p.get("name")) else ""
         record_id = str(p.get("record_id", "")).strip()
         if not record_id:
             continue
 
         company_uuid = str(p.get("company", "")).strip() if pd.notna(p.get("company")) else ""
-        rows_sc.append(
+        righe.append(
             {
-                "name": person_name,
+                "name": nome,
                 "company_name": company_names.get(company_uuid, ""),
                 "job_title": str(p.get("job_title", "")).strip()
                 if pd.notna(p.get("job_title"))
@@ -404,15 +410,15 @@ def build_contacts_seconda_classe() -> pd.DataFrame:
             }
         )
 
-    df = pd.DataFrame(rows_sc)
+    df = pd.DataFrame(righe)
     if len(df) > 0:
         df.drop_duplicates(subset="attio_record_id", keep="first", inplace=True)
 
-    with_linkedin = int((df["linkedin"] != "").sum()) if len(df) > 0 else 0
+    con_linkedin = int((df["linkedin"] != "").sum()) if len(df) > 0 else 0
     elapsed = time.time() - t0
     log.info(
         f"  Second class: {len(df)} people without email "
-        f"({with_linkedin} with LinkedIn) in {elapsed:.1f}s"
+        f"({con_linkedin} with LinkedIn) in {elapsed:.1f}s"
     )
     return df
 
@@ -646,15 +652,15 @@ def _sha256_file(path: Path) -> str:
 def _attio_input_fingerprints() -> dict[str, str]:
     ""
     fingerprints = {}
-    for ws, ws_dir in _workspaces_to_read().items():
-        prefix = "" if ws == ATTIO_PRIMARY_WORKSPACE else f"{ws}/"
+    for ws, cartella in _workspace_da_leggere().items():
+        prefisso = "" if ws == _SPAZIO_PRINCIPALE else f"{ws}/"
         for name in ["people.parquet", "companies.parquet"]:
-            path = ws_dir / name
+            path = cartella / name
             if path.exists():
-                fingerprints[prefix + name] = _sha256_file(path)
+                fingerprints[prefisso + name] = _sha256_file(path)
 
 
-        notes_dir = ws_dir / "notes"
+        notes_dir = cartella / "notes"
         if notes_dir.exists():
             note_hashes = []
             for f in sorted(notes_dir.glob("*.json")):
@@ -663,7 +669,7 @@ def _attio_input_fingerprints() -> dict[str, str]:
                 import hashlib
 
                 combined = hashlib.sha256("".join(note_hashes).encode()).hexdigest()
-                fingerprints[prefix + "notes"] = combined
+                fingerprints[prefisso + "notes"] = combined
 
     return fingerprints
 
@@ -791,11 +797,11 @@ def main():
 
 
 
-        missing_seconda_classe = (
+        manca_seconda_classe = (
             seconda_classe_attiva(args.seconda_classe)
             and not (PROCESSED_DIR / SECONDA_CLASSE_PARQUET).exists()
         )
-        if current_fps and current_fps == saved_fps and not missing_seconda_classe:
+        if current_fps and current_fps == saved_fps and not manca_seconda_classe:
             log.info("Incremental: Attio input files unchanged — skipping enrichment")
             try:
                 from event_bus import EventBus
@@ -808,7 +814,7 @@ def main():
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 
 
-    contacts_df = _across_workspaces(build_contacts, "email")
+    contacts_df = _da_tutti_i_workspace(build_contacts, "email")
 
 
     contacts_df = _backfill_from_merged(contacts_df)
@@ -816,12 +822,12 @@ def main():
 
     seconda_classe_df = pd.DataFrame()
     if seconda_classe_attiva(args.seconda_classe):
-        seconda_classe_df = _across_workspaces(build_contacts_seconda_classe, None)
+        seconda_classe_df = _da_tutti_i_workspace(build_contacts_seconda_classe, None)
     else:
         log.info("Contacts without email: lane OFF (use --contacts-without-email to enable it)")
 
 
-    companies_df = _across_workspaces(build_companies, "domain")
+    companies_df = _da_tutti_i_workspace(build_companies, "domain")
 
 
     summary = build_summary(contacts_df, companies_df)
@@ -892,7 +898,7 @@ def main():
 from pipeline_decorator import pipeline_step
 
 
-def run_transcripts() -> None:
+def trascrizioni() -> None:
     ""
 
 
@@ -911,7 +917,7 @@ def run_transcripts() -> None:
 @pipeline_step(name="l1-attio-enrich", source="attio-l1", stage="l1")
 def run():
     main()
-    run_transcripts()
+    trascrizioni()
 
 
 if __name__ == "__main__":

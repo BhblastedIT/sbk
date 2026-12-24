@@ -12,7 +12,14 @@
    "dove_scrive": "~/.sbk-data/emails/",
    "limiti": "nothing in particular",
    "regole_di_owner": [
-    "Connect only the mailboxes you need."
+    {
+     "regola": "Connect only the mailboxes you need.",
+     "regola_en": "Connect only the mailboxes you need.",
+     "quando": "",
+     "fonte": "",
+     "rispettata": "",
+     "prova": ""
+    }
    ],
    "prove": [
     "The pipeline re-reads the folder on the next run."
@@ -28,7 +35,14 @@
    "dove_scrive": "~/.sbk-data/slack/",
    "limiti": "the service's rate limit",
    "regole_di_owner": [
-    "Respect the service's limits."
+    {
+     "regola": "Respect the service's limits.",
+     "regola_en": "Respect the service's limits.",
+     "quando": "",
+     "fonte": "",
+     "rispettata": "",
+     "prova": ""
+    }
    ],
    "prove": [
     "Demo example."

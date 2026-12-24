@@ -79,7 +79,10 @@ from zoneinfo import ZoneInfo
 QUI = Path(__file__).resolve().parent
 ROOT = QUI.parents[1]
 sys.path.insert(0, str(QUI))
-import sb_cose as C  # noqa: E402 the timezone, the fixable current time, the names of months and days
+
+import sb_cose as C  # noqa: E402
+from sb_forma import calendario  # noqa: E402
+from sb_lingua import Coppie, F, scegli  # noqa: E402
 
 FUSO = C.FUSO
 VENV = ROOT / ".venv" / "bin" / "python"
@@ -127,27 +130,24 @@ SETTIMANA_PARTENZA = {
     "alle": 19 * 60,
     "giornata_minuti": 8 * 60,
 }
-GIORNI_BREVI = ("lun", "mar", "mer", "gio", "ven", "sab", "dom")
+_GIORNI_BREVI: Coppie = {
+    "voci": (
+        ("lun", "mon"),
+        ("mar", "tue"),
+        ("mer", "wed"),
+        ("gio", "thu"),
+        ("ven", "fri"),
+        ("sab", "sat"),
+        ("dom", "sun"),
+    )
+}
+GIORNI_BREVI = scegli(_GIORNI_BREVI)["voci"]
+
+
 NOMI_GIORNI = {
-    "lunedi": 0,
-    "lunedì": 0,
-    "lun": 0,
-    "martedi": 1,
-    "martedì": 1,
-    "mar": 1,
-    "mercoledi": 2,
-    "mercoledì": 2,
-    "mer": 2,
-    "giovedi": 3,
-    "giovedì": 3,
-    "gio": 3,
-    "venerdi": 4,
-    "venerdì": 4,
-    "ven": 4,
-    "sabato": 5,
-    "sab": 5,
-    "domenica": 6,
-    "dom": 6,
+    k: i
+    for i, (g, c) in enumerate(zip(calendario("it")["giorni"], calendario("it")["giorni_corti"]))
+    for k in dict.fromkeys((g.replace("ì", "i"), g, c))
 }
 
 RISPOSTE = {
@@ -214,98 +214,171 @@ COLONNE_INDICE = (
     "self_status",
 )
 
-TESTI = {
+_TESTI: Coppie = {
 
-    "titolo_settimana_mese": "{da}-{a} {mese} {anno}",
-    "titolo_settimana_due_mesi": "{da} {mese_da}-{a} {mese_a} {anno}",
-    "titolo_settimana_due_anni": "{da} {mese_da} {anno_da}-{a} {mese_a} {anno_a}",
-    "titolo_giorno": "{giorno} {n} {mese} {anno}",
-    "quando_giorno": "{giorno} {n}",
-    "fuso_nome": "{citta} time",
-    "scala_giorno": "Day",
-    "scala_settimana": "Week",
-    "scala_mese": "Month",
-    "oggi": "Today",
-    "aggiorna": "Refresh",
-    "aiuto_aggiorna": "Download the Google calendars now. Meanwhile the week stays as it is.",
-    "calendari": "Calendars",
-    "aiuto_calendari": "Choose which calendars to see.",
-    "mostra_rifiutati": "Also show declined events",
-    "tutto_il_giorno": "All day",
-    "altri_n": "{n} more",
-    "apri_in_google": "Open in Google Calendar",
-    "videochiamata": "Join the video call",
-    "togli_dal_calendario": "Remove from the calendar",
-    "trova_un_posto": "Find a time",
-    "da_ripianificare": "To reschedule",
-    "aiuto_da_ripianificare": "You'd put them at a time already past and they're not done.",
+    "titolo_settimana_mese": ("{da}-{a} {mese} {anno}", "{da}-{a} {mese} {anno}"),
+    "titolo_settimana_due_mesi": (
+        "{da} {mese_da}-{a} {mese_a} {anno}",
+        "{da} {mese_da}-{a} {mese_a} {anno}",
+    ),
+    "titolo_settimana_due_anni": (
+        "{da} {mese_da} {anno_da}-{a} {mese_a} {anno_a}",
+        "{da} {mese_da} {anno_da}-{a} {mese_a} {anno_a}",
+    ),
+    "titolo_giorno": ("{giorno} {n} {mese} {anno}", "{giorno} {n} {mese} {anno}"),
+    "quando_giorno": ("{giorno} {n}", "{giorno} {n}"),
+    "fuso_nome": ("ora di {citta}", "{citta} time"),
+    "scala_giorno": ("Giorno", "Day"),
+    "scala_settimana": ("Settimana", "Week"),
+    "scala_mese": ("Mese", "Month"),
+    "oggi": ("Oggi", "Today"),
+    "aggiorna": ("Aggiorna", "Refresh"),
+    "aiuto_aggiorna": (
+        "Scarica adesso i calendari di Google. Intanto la settimana resta com'è.",
+        "Download the Google calendars now. Meanwhile the week stays as it is.",
+    ),
+    "calendari": ("Calendari", "Calendars"),
+    "aiuto_calendari": ("Scegli quali calendari vedere.", "Choose which calendars to see."),
+    "mostra_rifiutati": ("Mostra anche gli eventi rifiutati", "Also show declined events"),
+    "tutto_il_giorno": ("Tutto il giorno", "All day"),
+    "altri_n": ("Altri {n}", "{n} more"),
+    "apri_in_google": ("Apri in Google Calendar", "Open in Google Calendar"),
+    "videochiamata": ("Entra nella videochiamata", "Join the video call"),
+    "togli_dal_calendario": ("Togli dal calendario", "Remove from the calendar"),
+    "trova_un_posto": ("Trova un orario", "Find a time"),
+    "da_ripianificare": ("Da ripianificare", "To reschedule"),
+    "aiuto_da_ripianificare": (
+        "Le avevi messe in un'ora già passata e non sono fatte.",
+        "You'd put them at a time already past and they're not done.",
+    ),
 
-    "aggiornati": "Calendars updated {quando}",
-    "aggiornata_casella": "Updated {quando}",
-    "quando_adesso": "just now",
-    "quando_alle": "at {ora}",
-    "quando_ieri": "at {ora} yesterday",
-    "quando_il": "{il} at {ora}",
-    "aggiornati_mai": "The calendars have never been updated",
-    "aggiornati_in_corso": "Updating the calendars",
-    "calendari_mancano": "I can't find the Google calendars on this Mac",
-    "casella_ferma": "{nome} didn't update",
+    "aggiornati": ("Calendari aggiornati {quando}", "Calendars updated {quando}"),
+    "aggiornata_casella": ("Aggiornato {quando}", "Updated {quando}"),
+    "quando_adesso": ("adesso", "just now"),
+    "quando_alle": ("alle {ora}", "at {ora}"),
+    "quando_ieri": ("alle {ora} di ieri", "at {ora} yesterday"),
+    "quando_il": ("{il} alle {ora}", "{il} at {ora}"),
+    "aggiornati_mai": (
+        "I calendari non si sono mai aggiornati",
+        "The calendars have never been updated",
+    ),
+    "aggiornati_in_corso": ("Sto aggiornando i calendari", "Updating the calendars"),
+    "calendari_mancano": (
+        "Non trovo i calendari di Google su questo Mac",
+        "I can't find the Google calendars on this Mac",
+    ),
+    "casella_ferma": ("{nome} non si è aggiornato", "{nome} didn't update"),
 
-    "casella_senza_nome": "A mailbox without a name",
-    "motivo_senza_login": "It needs to be reconnected to Google. The browser can't open from here.",
-    "motivo_accesso": "Google didn't grant access.",
-    "motivo_identita": "The access belongs to another mailbox.",
-    "motivo_errore": "Google responded with an error.",
-    "motivo_mai": "It has never updated.",
-    "motivo_indietro": "The latest update didn't arrive.",
-    "motivo_rotto": "The downloaded calendar can't be read.",
-    "aggiorna_partito": "Updating the calendars",
-    "aggiorna_gia": "Already updating the calendars",
-    "aggiorna_fatto": "Calendars updated",
-    "aggiorna_occupato": "Another calendar update was already running. I'm showing you the week with what's there.",
-    "aggiorna_errore": "Some calendars didn't update.",
-    "aggiorna_tempo": "Google didn't respond in time. I'm showing you the week with what was there.",
-    "aggiorna_memoria": "The Mac is under strain and I didn't update the calendars. Try again in a few minutes.",
-    "aggiorna_manca": "I can't find the program that downloads the calendars.",
+    "casella_senza_nome": ("Una casella senza nome", "A mailbox without a name"),
+    "motivo_senza_login": (
+        "Va ricollegato a Google. Da qui il browser non si apre.",
+        "It needs to be reconnected to Google. The browser can't open from here.",
+    ),
+    "motivo_accesso": ("Google non ha dato l'accesso.", "Google didn't grant access."),
+    "motivo_identita": (
+        "L'accesso risulta di un'altra casella.",
+        "The access belongs to another mailbox.",
+    ),
+    "motivo_errore": ("Google ha risposto con un errore.", "Google responded with an error."),
+    "motivo_mai": ("Non si è mai aggiornato.", "It has never updated."),
+    "motivo_indietro": (
+        "L'ultimo aggiornamento non è arrivato.",
+        "The latest update didn't arrive.",
+    ),
+    "motivo_rotto": (
+        "Il calendario scaricato non si legge.",
+        "The downloaded calendar can't be read.",
+    ),
+    "aggiorna_partito": ("Sto aggiornando i calendari", "Updating the calendars"),
+    "aggiorna_gia": ("Sto già aggiornando i calendari", "Already updating the calendars"),
+    "aggiorna_fatto": ("Calendari aggiornati", "Calendars updated"),
+    "aggiorna_occupato": (
+        "C'era già un altro aggiornamento dei calendari in corso. Ti mostro la settimana con quello che c'è.",
+        "Another calendar update was already running. I'm showing you the week with what's there.",
+    ),
+    "aggiorna_errore": (
+        "Alcuni calendari non si sono aggiornati.",
+        "Some calendars didn't update.",
+    ),
+    "aggiorna_tempo": (
+        "Google non ha risposto in tempo. Ti mostro la settimana con quello che c'era.",
+        "Google didn't respond in time. I'm showing you the week with what was there.",
+    ),
+    "aggiorna_memoria": (
+        "Il Mac è sotto sforzo e non ho aggiornato i calendari. Riprova fra qualche minuto.",
+        "The Mac is under strain and I didn't update the calendars. Try again in a few minutes.",
+    ),
+    "aggiorna_manca": (
+        "Non trovo il programma che scarica i calendari.",
+        "I can't find the program that downloads the calendars.",
+    ),
 
-    "senza_titolo": "Untitled",
-    "orario": "from {da} to {a}",
-    "orario_giorni": "from {giorno_da} at {da} to {giorno_a} at {a}",
-    "aiuto_evento": "{orario}, {calendario}.",
-    "aiuto_evento_tutto_il_giorno": "All day, {calendario}.",
-    "risposta_forse": "You replied maybe.",
-    "risposta_da_rispondere": "You haven't replied yet.",
-    "risposta_rifiutato": "You declined it.",
-    "evento_libero": "Marked as free.",
-    "evento_incerto": "Not yet confirmed.",
-    "continua_prima": "Starts the day before.",
-    "continua_dopo": "Ends the next day.",
-    "calendario_altro": "Another calendar of {casella}",
-    "calendario_altro_n": "Another calendar of {casella} {n}",
+    "senza_titolo": ("Senza titolo", "Untitled"),
+    "orario": ("dalle {da} alle {a}", "from {da} to {a}"),
+    "orario_giorni": (
+        "da {giorno_da} alle {da} a {giorno_a} alle {a}",
+        "from {giorno_da} at {da} to {giorno_a} at {a}",
+    ),
+    "aiuto_evento": ("{orario}, {calendario}.", "{orario}, {calendario}."),
+    "aiuto_evento_tutto_il_giorno": ("Tutto il giorno, {calendario}.", "All day, {calendario}."),
+    "risposta_forse": ("Hai risposto forse.", "You replied maybe."),
+    "risposta_da_rispondere": ("Non hai ancora risposto.", "You haven't replied yet."),
+    "risposta_rifiutato": ("L'hai rifiutato.", "You declined it."),
+    "evento_libero": ("Segnato come libero.", "Marked as free."),
+    "evento_incerto": ("Non ancora confermato.", "Not yet confirmed."),
+    "continua_prima": ("Comincia il giorno prima.", "Starts the day before."),
+    "continua_dopo": ("Finisce il giorno dopo.", "Ends the next day."),
+    "calendario_altro": ("Altro calendario di {casella}", "Another calendar of {casella}"),
+    "calendario_altro_n": (
+        "Altro calendario di {casella} {n}",
+        "Another calendar of {casella} {n}",
+    ),
 
-    "aiuto_task": "Scheduled {orario}.",
-    "aiuto_task_senza_durata": "There's no time estimate, I count it as {durata}.",
-    "aiuto_task_oltre_scadenza": "It's scheduled after the due date.",
-    "aiuto_task_sovrapposta": "It overlaps with an appointment.",
+    "aiuto_task": ("Pianificata {orario}.", "Scheduled {orario}."),
+    "aiuto_task_senza_durata": (
+        "Il tempo stimato non c'è, la conto {durata}.",
+        "There's no time estimate, I count it as {durata}.",
+    ),
+    "aiuto_task_oltre_scadenza": (
+        "È pianificata dopo la scadenza.",
+        "It's scheduled after the due date.",
+    ),
+    "aiuto_task_sovrapposta": ("Si sovrappone a un impegno.", "It overlaps with an appointment."),
 
-    "buco": "{quando} at {ora}",
-    "buco_oggi": "today",
-    "buco_domani": "tomorrow",
-    "buco_giorno": "{giorno} {n}",
-    "buchi_uno": "One free slot for {durata}.",
-    "buchi_tanti": "{n} free slots for {durata}.",
-    "buchi_nessuno": "In this week's and next week's working hours there's no free slot for {durata}.",
-    "breve_minuti": "{m} min",
-    "breve_ore": "{h} h",
-    "breve_ore_minuti": "{h} h {mm}",
+    "buco": ("{quando} alle {ora}", "{quando} at {ora}"),
+    "buco_oggi": ("oggi", "today"),
+    "buco_domani": ("domani", "tomorrow"),
+    "buco_giorno": ("{giorno} {n}", "{giorno} {n}"),
+    "buchi_uno": ("Un orario libero per {durata}.", "One free slot for {durata}."),
+    "buchi_tanti": ("{n} orari liberi per {durata}.", "{n} free slots for {durata}."),
+    "buchi_nessuno": (
+        "Nelle ore di lavoro di questa settimana e della prossima non c'è un orario libero per {durata}.",
+        "In this week's and next week's working hours there's no free slot for {durata}.",
+    ),
+    "breve_minuti": ("{m} min", "{m} min"),
+    "breve_ore": ("{h} h", "{h} h"),
+    "breve_ore_minuti": ("{h} h {mm}", "{h} h {mm}"),
 
-    "errore_comando": "I don't know this calendar command.",
-    "errore_giorno": "I don't understand this day.",
-    "errore_task": "This task no longer exists.",
-    "errore_durata": "The time must be written in minutes, from 1 to 1440.",
-    "errore_pianificata": "I don't understand this time. Write the day and time, for example tomorrow at 15:00.",
-    "errore_interno": "The calendar had a problem. Try again.",
+    "errore_comando": (
+        "Questo comando per il calendario non lo conosco.",
+        "I don't know this calendar command.",
+    ),
+    "errore_giorno": ("Questo giorno non lo capisco.", "I don't understand this day."),
+    "errore_task": ("Questa task non c'è più.", "This task no longer exists."),
+    "errore_durata": (
+        "Il tempo va scritto in minuti, da 1 a 1440.",
+        "The time must be written in minutes, from 1 to 1440.",
+    ),
+    "errore_pianificata": (
+        "Quest'ora non la capisco. Scrivi il giorno e l'ora, per esempio domani alle 15:00.",
+        "I don't understand this time. Write the day and time, for example tomorrow at 15:00.",
+    ),
+    "errore_interno": (
+        "Il calendario ha avuto un problema. Riprova.",
+        "The calendar had a problem. Try again.",
+    ),
 }
+TESTI = scegli(_TESTI)
 
 
 class Errore(Exception):
@@ -443,7 +516,8 @@ def _log(riga: str) -> None:
 def _lucchetto(percorso: Path, blocca: bool):
     ""
     percorso.parent.mkdir(parents=True, exist_ok=True)
-    fh = open(percorso, "a+")  # noqa: SIM115 closed in the finally
+
+    fh = open(percorso, "a+")  # noqa: SIM115
     preso = False
     try:
         try:
@@ -551,7 +625,8 @@ def _propri(vive: dict[str, str]) -> set[str]:
         from sbk_config import OWN_EMAILS
 
         out |= {e.lower() for e in OWN_EMAILS}
-    except Exception:  # noqa: BLE001 without the config the mailboxes remain
+
+    except Exception:  # noqa: BLE001
         pass
     return out
 
@@ -833,13 +908,24 @@ def rifai_indice(dal: date | None = None, al: date | None = None, salva: bool = 
 
                 for c in ("start_datetime", "end_datetime"):
                     if c in nomi and not _tipo_date_leggibile(pf.schema_arrow.field(c).type):
-                        raise TypeError(f"{c} di tipo {pf.schema_arrow.field(c).type}")
+                        raise TypeError(
+                            F(
+                                f"{c} di tipo {pf.schema_arrow.field(c).type}",
+                                f"{c} of type {pf.schema_arrow.field(c).type}",
+                            )
+                        )
                 usa = [c for c in COLONNE_INDICE if c in nomi]
                 tab = pf.read(columns=usa)
                 cols = {c: tab.column(c).to_pylist() for c in usa if c in COLONNE_SUBITO}
                 n = tab.num_rows
-            except Exception as e:  # noqa: BLE001 a broken file doesn't stop the others
-                _log(f"index: {casella} can't be read ({type(e).__name__})")
+
+            except Exception as e:  # noqa: BLE001
+                _log(
+                    F(
+                        f"indice: {casella} non si legge ({type(e).__name__})",
+                        f"index: {casella} can't be read ({type(e).__name__})",
+                    )
+                )
                 rotti.append(casella)
                 continue
             letti.append((casella, cols, tab, n))
@@ -1998,9 +2084,13 @@ def _con_memoria(fai):
         if str(ROOT / "tools") not in sys.path:
             sys.path.insert(0, str(ROOT / "tools"))
         import sbk_resources as sr
-    except Exception:  # noqa: BLE001 without the module it runs, as before it existed
+
+    except Exception:  # noqa: BLE001
         return fai()
-    soglia = min(float(os.environ.get("SB_SOGLIA_AMMISSIONE") or 65) / 100, sr.SEG_YIELD - 0.02)
+    soglia = min(
+        float(os.environ.get("SB_SOGLIA_AMMISSIONE") or round(sr.SEG_ADMIT_MAX * 100)) / 100,
+        sr.SEG_YIELD - 0.02,
+    )
     if sr.pressure().seg_ratio >= soglia:
         return None
     lz = sr.Lease("sb-attivita-calendario", need_frac=QUOTA_MEMORIA)
@@ -2059,8 +2149,14 @@ def sottofondo_aggiorna() -> dict:
         eventi = None
         try:
             eventi = len(_rifai_sotto_lucchetto(forza=True)["eventi"])
-        except Exception as e:  # noqa: BLE001 the old index stays, it's noted in the log
-            _log(f"refresh: index not rebuilt ({type(e).__name__}: {e})")
+
+        except Exception as e:  # noqa: BLE001
+            _log(
+                F(
+                    f"aggiorna: indice non rifatto ({type(e).__name__}: {e})",
+                    f"refresh: index not rebuilt ({type(e).__name__}: {e})",
+                )
+            )
         _stato_aggiorna(
             in_corso=False, finito=_ora_mac(), esito=esito, uscita=uscita, eventi=eventi
         )

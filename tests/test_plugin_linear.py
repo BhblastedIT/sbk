@@ -16,7 +16,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -67,6 +67,12 @@ BO = user("u-bo", "Bo Demo", "bo@acme.example")
 BOT = user("u-bot", "Demo Bot", "", app=True)
 
 
+def _days_ago(days: int) -> str:
+    """A Linear timestamp `days` before the real clock: the first run's window is counted back from the real start of
+    the run (history_days), so fixed dates would fall out of it once the calendar moves on."""
+    return (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
 def issue(
     n,
     *,
@@ -75,7 +81,7 @@ def issue(
     subs=(),
     state=("In Progress", "started"),
     due=None,
-    updated="2026-11-20T10:00:00.000Z",
+    updated=None,
     archived=None,
     project="Launch",
 ):
@@ -89,7 +95,7 @@ def issue(
         "priorityLabel": "High",
         "dueDate": due,
         "createdAt": f"2026-10-{n:02d}T09:00:00.000Z",
-        "updatedAt": updated,
+        "updatedAt": updated or _days_ago(4),
         "startedAt": None,
         "completedAt": "2026-11-10T00:00:00.000Z" if state[1] == "completed" else None,
         "canceledAt": "2026-11-11T00:00:00.000Z" if state[1] == "canceled" else None,
@@ -106,7 +112,8 @@ def issue(
     }
 
 
-def comment(cid, issue_n, *, by=None, ext=None, created="2026-11-15T12:00:00.000Z"):
+def comment(cid, issue_n, *, by=None, ext=None, created=None):
+    created = created or _days_ago(9)
     return {
         "id": cid,
         "body": f"Comment {cid}",

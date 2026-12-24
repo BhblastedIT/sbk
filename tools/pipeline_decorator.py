@@ -37,6 +37,10 @@ from sbk_config import mark_last_run
 log = logging.getLogger("sbk-pipeline")
 
 
+USCITA_NON_ADESSO = 75
+STATO_NON_ADESSO = "non_adesso"
+
+
 class PermanentAPIError(Exception):
     ""
 
@@ -67,6 +71,9 @@ def pipeline_step(
             step_log.info("Starting: %s", name)
             start = time.time()
             inizio_iso = datetime.now(UTC).isoformat()
+
+
+            _SEG_INIZIO[name] = _seg_ratio()
 
             try:
                 result = func(*args, **kwargs)
@@ -99,6 +106,20 @@ def pipeline_step(
                         "Exited (sys.exit 0) without marking the run: %s (%.1fs)", name, elapsed
                     )
                     _log_metrics(name, stage, source, "exited", elapsed, exit_code=0)
+                elif e.code == USCITA_NON_ADESSO:
+
+
+
+
+
+                    step_log.warning(
+                        "Not now (sys.exit 75), retrying at the next run: %s (%.1fs)",
+                        name,
+                        elapsed,
+                    )
+                    _log_metrics(
+                        name, stage, source, STATO_NON_ADESSO, elapsed, exit_code=USCITA_NON_ADESSO
+                    )
                 else:
 
                     messaggio = _con_il_perche(f"sys.exit({e.code})")
@@ -138,6 +159,14 @@ def pipeline_step(
                 elapsed = time.time() - start
                 error_type = type(e).__name__
                 error_msg = str(e)
+                if error_type == "PortaChiusa":
+
+
+
+
+                    step_log.error("Porta chiusa: %s (%.1fs) — %s", name, elapsed, error_msg)
+                    _log_metrics(name, stage, source, "porta_chiusa", elapsed)
+                    raise
                 tb = traceback.format_exc()
                 step_log.error(
                     "Failed: %s (%.1fs) — %s: %s\n%s",
@@ -185,9 +214,31 @@ def _log_metrics(
             duration_s=elapsed,
             exit_code=exit_code,
             caller="pipeline_decorator",
+
+
+            stadio_id=os.environ.get(VARIABILE_STADIO_ID) or None,
+            seg_ratio_inizio=_SEG_INIZIO.pop(name, None),
+            seg_ratio_fine=_seg_ratio(),
         )
     except Exception as metrics_err:
         log.debug("pipeline metrics logging failed: %s", metrics_err)
+
+
+
+VARIABILE_STADIO_ID = "SBK_STADIO_ID"
+
+_SEG_INIZIO: dict[str, float | None] = {}
+
+
+def _seg_ratio() -> float | None:
+    ""
+
+    try:
+        from sbk_resources import pressure
+
+        return float(pressure().seg_ratio)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _da_argparse(e: SystemExit, codice: int = 2) -> bool:
@@ -210,6 +261,7 @@ def _con_il_perche(messaggio: str) -> str:
     for flusso in (sys.stdout, sys.stderr):
         try:
             flusso.flush()
+
         except Exception:  # noqa: BLE001 — a closed stream must not stop the recording
             pass
     try:

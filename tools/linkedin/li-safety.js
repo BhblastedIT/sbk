@@ -51,6 +51,20 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const dati_propri = require('./dati_propri.js');
+
+
+
+
+function _titolare() {
+  try {
+    const nome = dati_propri.carica('titolare', 'NOME_BREVE', '', { facoltativa: true });
+    if (nome) return { nome, di: `${nome}'s` };
+  } catch (_e) {
+
+  }
+  return { nome: 'the account owner', di: "the account owner's" };
+}
 
 
 
@@ -154,7 +168,7 @@ function checkKillswitch() {
         `  lock:   ${KILLSWITCH_LOCK}\n` +
         `  reason: ${reason}\n` +
         `  since:  ${ts}\n` +
-        '  Remove the lock manually (account owner) to resume.\n'
+        `  Remove the lock manually (${_titolare().nome}) to resume.\n`
     );
     process.exit(2);
   }
@@ -336,7 +350,7 @@ class LinkedInSafetyGuard {
     if (sessionCap > DEFAULT_SESSION_CAP) {
       throw new Error(
         `sessionCap ${sessionCap} exceeds policy max ${DEFAULT_SESSION_CAP}; ` +
-          "raising requires an explicit override + the account owner's confirmation"
+          `raising requires an explicit override + ${_titolare().di} confirmation`
       );
     }
     this.sessionCap = sessionCap;

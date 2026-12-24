@@ -21,6 +21,8 @@ import pandas as pd
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
+import dati_propri  # noqa: E402
+
 from sbk_config import DATA_ROOT, safe_write_json, safe_write_parquet, user_cfg
 
 
@@ -32,9 +34,8 @@ BLOCKS_DIR = DATA_DIR / "blocks"
 PROCESSED_DIR = DATA_DIR / "processed"
 
 
-SKIP_DB_IDS = {
-    "00000000-0000-0000-0000-000000000000",
-}
+
+SKIP_DB_IDS = set(dati_propri.carica("no-l1-enrich", "SKIP_DB_IDS", []))
 
 
 TASK_DB_KEYWORDS = {"task", "to do", "todo"}
@@ -98,6 +99,10 @@ CONTACT_DB_TITLES = _env_set("SBK_NOTION_CONTACT_DB_TITLES")
 
 
 COMPANY_DB_TITLES = _env_set("SBK_NOTION_COMPANY_DB_TITLES")
+# Free-text properties that hold a person's name; "delegate" is generic, the rest comes from user config.
+RICH_TEXT_PERSON_PROPERTIES = {"delegate"} | _env_set("SBK_NOTION_RICH_TEXT_PERSON_PROPERTIES")
+# Title of the Notion database that lists brands; unset = the brands phase is skipped.
+BRANDS_DB_TITLE = os.environ.get("SBK_NOTION_BRANDS_DB_TITLE", "").strip()
 
 log = logging.getLogger("notion-enrich")
 
@@ -395,7 +400,7 @@ def extract_entities_from_databases() -> list[dict]:
                             )
 
 
-                elif ptype == "rich_text" and pname_lower in {"delegate", "referente / note"}:
+                elif ptype == "rich_text" and pname_lower in RICH_TEXT_PERSON_PROPERTIES:
                     text = extract_rich_text(pdata.get("rich_text", []))
                     if text and len(text) < 60 and not any(c in text for c in ".@/"):
 
@@ -772,6 +777,9 @@ def extract_brands_database() -> list[dict]:
     t0 = time.time()
 
     brands = []
+    if not BRANDS_DB_TITLE:
+        log.info("  no brands database title (SBK_NOTION_BRANDS_DB_TITLE): skipped")
+        return []
     db_files = sorted(DB_DIR.glob("*.json"))
 
 
@@ -782,12 +790,12 @@ def extract_brands_database() -> list[dict]:
             continue
         schema = data.get("schema", {})
         title = get_db_title(schema)
-        if title.lower().strip() == "lista brand":
+        if title.lower().strip() == BRANDS_DB_TITLE.lower():
             target_db = data
             break
 
     if target_db is None:
-        log.warning("  'Lista brand' database not found!")
+        log.warning(f"  '{BRANDS_DB_TITLE}' database not found!")
         return []
 
     rows = target_db.get("rows", [])

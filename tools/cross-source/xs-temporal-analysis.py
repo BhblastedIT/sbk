@@ -12,6 +12,8 @@ size. --no-ai is still accepted: it forces the local analysis even when the conf
 --dry-run sends nothing and writes nothing.
 """
 
+
+
 from __future__ import annotations
 
 import argparse
@@ -31,7 +33,9 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from sbk_config import DATA_ROOT, EMAILS_DIR, OWNER_LABEL, is_own_email
+import dati_propri  # noqa: E402
+
+from sbk_config import DATA_ROOT, EMAILS_DIR, is_own_email
 
 log = logging.getLogger("xs-temporal-analysis")
 
@@ -345,20 +349,29 @@ def analyze_deals(deals_df: pd.DataFrame) -> dict:
 
 
 
-INSIGHT_PROMPT = """You are {owner}'s AI Chief of Staff. Generate 3-5 actionable insights from the week just passed.
+_DEL_TITOLARE = dati_propri.carica(
+    "xs-temporal-analysis", "DEL_TITOLARE", "of the owner", facoltativa=True
+)
 
-WEEK DATA {week}:
+
+
+INSIGHT_PROMPT = (
+    """You are the AI Chief of Staff """
+    + _DEL_TITOLARE
+    + """. Generate 3-5 actionable insights from the week that just ended.
+
+DATA FOR THE WEEK {week}:
 - Emails sent: {sent}, received: {received}
 - Slack messages: {slack_msgs}
 - Meetings: {meetings}
 - Unique contacts: {unique_contacts}
 
-PRODUCTIVITY PATTERN:
+PRODUCTIVITY PATTERNS:
 - Peak hours: {peak_hours}
 - Most productive day: {peak_day}
-- % emails in peak: {pct_peak}%
+- % emails in the peak: {pct_peak}%
 
-DORMANT CONTACTS (were active, now 0 interactions for 14+ days):
+DORMANT CONTACTS (they were active, now 0 interactions for 14+ days):
 {dormant_text}
 
 DEAL ANOMALIES:
@@ -367,14 +380,15 @@ DEAL ANOMALIES:
 TOP 5 CONTACTS (by interaction frequency):
 {top_contacts_text}
 
-Generate ONLY a JSON array of insights (no markdown, no backtick), each with:
+Generate ONLY a JSON array of insights (no markdown, no backticks), each with:
 {{"id": "ins_NNN", "type": "productivity|relational|deal", "severity": "info|warning|alert", "title": "short title", "content": "actionable insight in 1-2 sentences"}}
 
 Rules:
 - Max 5 insights, min 3
-- Each insight must suggest a concrete ACTION
-- Use specific data (numbers, names), not generalities
+- Every insight must suggest a concrete ACTION
+- Use specific data (numbers, names), not generic statements
 - Sort by severity (alert first)"""
+)
 
 
 WHAT_IS_SENT = (
@@ -432,7 +446,6 @@ def build_insight_prompt(
         top_contacts_text = "Insufficient data"
 
     return INSIGHT_PROMPT.format(
-        owner=OWNER_LABEL,
         week=week,
         sent=stats.get("emails_sent", 0),
         received=stats.get("emails_received", 0),

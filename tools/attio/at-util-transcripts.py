@@ -29,8 +29,6 @@ from sbk_config import (  # noqa: E402
     ATTIO_TRANSCRIPTS_DIR,
     ATTIO_WORKSPACE_DIRS,
     ENRICHED_DIR,
-    OWNER_LABEL,
-    OWNER_SPEAKER_LABELS,
     attio_transcript_files,
     safe_write_parquet,
 )
@@ -44,8 +42,43 @@ PROCESSED_DIR = ATTIO_PROCESSED_DIR
 log = logging.getLogger("attio-transcripts-enrich")
 
 
-# Your names and speaker labels, from sbk.config.json (owner, own_names).
-OWNER_NAMES = {normalize_name(x) for x in OWNER_SPEAKER_LABELS}
+
+import dati_propri  # noqa: E402
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
+
+
+OWNER_NAMES = set(dati_propri.carica("at-util-transcripts", "OWNER_NAMES", []))
+
+
+
+CHIAVE_TITOLARE = dati_propri.carica(
+    "at-util-transcripts", "CHIAVE_TITOLARE", "is_owner", facoltativa=True
+)
+CHIAVE_SEGMENTI_TITOLARE = dati_propri.carica(
+    "at-util-transcripts", "CHIAVE_SEGMENTI_TITOLARE", "owner_segments", facoltativa=True
+)
+CHIAVE_CARATTERI_TITOLARE = dati_propri.carica(
+    "at-util-transcripts", "CHIAVE_CARATTERI_TITOLARE", "owner_chars", facoltativa=True
+)
+CHIAVE_CHIAMATE_TITOLARE = dati_propri.carica(
+    "at-util-transcripts", "CHIAVE_CHIAMATE_TITOLARE", "owner_present_in", facoltativa=True
+)
+CHIAVE_PRESENZA_TITOLARE = dati_propri.carica(
+    "at-util-transcripts", "CHIAVE_PRESENZA_TITOLARE", "owner_presence_rate", facoltativa=True
+)
+CHIAVE_CORPUS_TITOLARE = dati_propri.carica(
+    "at-util-transcripts", "CHIAVE_CORPUS_TITOLARE", "owner_corpus", facoltativa=True
+)
+FILE_CORPUS_TITOLARE = dati_propri.carica(
+    "at-util-transcripts",
+    "FILE_CORPUS_TITOLARE",
+    "owner-speech-corpus-attio.json",
+    facoltativa=True,
+)
 
 
 NOISE_SPEAKERS = {
@@ -57,7 +90,6 @@ NOISE_SPEAKERS = {
     "otter.ai",
     "fireflies.ai",
     "meeting notes",
-    "security bot",
     "notetaker",
 }
 
@@ -65,7 +97,7 @@ NOISE_SPEAKERS = {
 
 
 
-def is_owner_name(name: str) -> bool:
+def is_owner(name: str) -> bool:
     ""
     n = normalize_name(name)
     return n in OWNER_NAMES
@@ -96,12 +128,12 @@ def load_call_recordings_index() -> dict:
 
 
 
-    existing_paths = [p for p in INDEX_PATHS if p.exists()]
-    if not existing_paths:
+    presenti = [p for p in INDEX_PATHS if p.exists()]
+    if not presenti:
         log.warning(f"Index not found: {INDEX_PATHS}")
         return {}
 
-    df = pd.concat([pd.read_parquet(p) for p in existing_paths], ignore_index=True)
+    df = pd.concat([pd.read_parquet(p) for p in presenti], ignore_index=True)
     lookup = {}
     for _, row in df.iterrows():
         mid = str(row.get("meeting_id", ""))
@@ -398,13 +430,13 @@ def build_interactions(transcripts: list[dict]) -> pd.DataFrame:
         duration = t["duration_s"]
         speakers = [s for s in t["speaker_stats"] if not is_noise_speaker(s)]
 
-        has_owner = any(is_owner_name(s) for s in speakers)
-        non_owner_speakers = [s for s in speakers if not is_owner_name(s)]
+        has_owner = any(is_owner(s) for s in speakers)
+        non_owner_speakers = [s for s in speakers if not is_owner(s)]
 
         for speaker in non_owner_speakers:
             if has_owner:
 
-                key = (OWNER_LABEL, speaker)
+                key = (_NOME_PROPRIETARIO, speaker)
                 e = edges[key]
                 e["call_count"] += 1
                 e["total_duration"] += duration
@@ -460,17 +492,17 @@ def build_owner_corpus(transcripts: list[dict]) -> dict:
 
 
 
-    log.info("Phase 4: Building owner speech corpus...")
+    log.info(f"Phase 4: Building {_NOME_TITOLARE} speech corpus...")
 
     corpus_calls = []
     total_segments = 0
     total_chars = 0
 
     for t in transcripts:
-        owner_segments = []
+        segmenti_titolare = []
         for seg in t["segments"]:
-            if is_owner_name(seg["speaker"]) and seg["text"]:
-                owner_segments.append(
+            if is_owner(seg["speaker"]) and seg["text"]:
+                segmenti_titolare.append(
                     {
                         "text": seg["text"],
                         "start": seg["start"],
@@ -480,9 +512,9 @@ def build_owner_corpus(transcripts: list[dict]) -> dict:
                     }
                 )
 
-        if owner_segments:
-            total_segments += len(owner_segments)
-            total_chars += sum(s["chars"] for s in owner_segments)
+        if segmenti_titolare:
+            total_segments += len(segmenti_titolare)
+            total_chars += sum(s["chars"] for s in segmenti_titolare)
 
             corpus_calls.append(
                 {
@@ -490,9 +522,9 @@ def build_owner_corpus(transcripts: list[dict]) -> dict:
                     "title": t["title"],
                     "date": t["date"],
                     "duration_min": t["duration_min"],
-                    "owner_segments": len(owner_segments),
-                    "owner_chars": sum(s["chars"] for s in owner_segments),
-                    "segments": owner_segments,
+                    CHIAVE_SEGMENTI_TITOLARE: len(segmenti_titolare),
+                    CHIAVE_CARATTERI_TITOLARE: sum(s["chars"] for s in segmenti_titolare),
+                    "segments": segmenti_titolare,
                 }
             )
 
@@ -506,7 +538,7 @@ def build_owner_corpus(transcripts: list[dict]) -> dict:
     }
 
     log.info(
-        f"Owner corpus: {len(corpus_calls)} calls, {total_segments} segments, {total_chars:,} chars"
+        f"{_NOME_TITOLARE} corpus: {len(corpus_calls)} calls, {total_segments} segments, {total_chars:,} chars"
     )
     return corpus
 
@@ -541,12 +573,12 @@ def build_summary(
 
 
     top_speakers = [
-        {"name": name, "calls": count, "is_owner": is_owner_name(name)}
+        {"name": name, "calls": count, CHIAVE_TITOLARE: is_owner(name)}
         for name, count in speaker_counts.most_common(20)
     ]
 
 
-    owner_calls = sum(1 for t in transcripts if any(is_owner_name(s) for s in t["speaker_stats"]))
+    owner_calls = sum(1 for t in transcripts if any(is_owner(s) for s in t["speaker_stats"]))
 
     summary = {
         "generated": datetime.now(UTC).isoformat(),
@@ -572,13 +604,13 @@ def build_summary(
             if participant_counts
             else 0,
             "max_per_call": max(participant_counts) if participant_counts else 0,
-            "owner_present_in": owner_calls,
-            "owner_presence_rate": round(owner_calls / len(transcripts) * 100, 1)
+            CHIAVE_CHIAMATE_TITOLARE: owner_calls,
+            CHIAVE_PRESENZA_TITOLARE: round(owner_calls / len(transcripts) * 100, 1)
             if transcripts
             else 0,
         },
         "top_speakers": top_speakers,
-        "owner_corpus": {
+        CHIAVE_CORPUS_TITOLARE: {
             "calls": corpus["total_calls"],
             "segments": corpus["total_segments"],
             "chars": corpus["total_chars"],
@@ -635,7 +667,7 @@ def main():
 
     corpus = build_owner_corpus(transcripts)
     if not args.dry_run:
-        out = PROCESSED_DIR / "owner-speech-corpus-attio.json"
+        out = PROCESSED_DIR / FILE_CORPUS_TITOLARE
         out.write_text(json.dumps(corpus, ensure_ascii=False, indent=2))
         log.info(f"  Saved -> {out}")
 

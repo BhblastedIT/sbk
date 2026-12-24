@@ -18,7 +18,15 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
+
 from sbk_config import safe_write_json  # noqa: E402
+
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "vm-util-transcribe-audio", "NOME_DI_BATTESIMO", "the owner", facoltativa=True
+)
 
 
 WHISPER_MODEL = os.path.expanduser("~/whisper-models/ggml-large-v3-turbo.bin")
@@ -416,7 +424,7 @@ def build_output(filename, aligned_segments, diarization, duration, metadata, nu
             "creation_time": metadata.get("creation_time"),
             "num_speakers_detected": num_speakers,
             "dominant_speaker": dominant_speaker,
-            "dominant_speaker_note": "Likely the recorder (you) - most speaking time",
+            "dominant_speaker_note": f"Likely the recorder ({_NOME_DI_BATTESIMO}) - most speaking time",
             "transcribed_at": datetime.now().isoformat(),
             "model": "whisper-large-v3-turbo",
             "diarization": "speechbrain-ecapa-voxceleb",

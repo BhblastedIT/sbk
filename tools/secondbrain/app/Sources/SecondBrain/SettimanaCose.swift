@@ -4,6 +4,13 @@ import UniformTypeIdentifiers
 
 
 
+private var fusoDiRipiego: String {
+    var nome = "UTC"
+    return nome
+}
+
+
+
 
 
 
@@ -459,7 +466,7 @@ extension Store {
 
 
     var settimanaNonArrivata: String {
-        cose?.testi?["settimana_non_arrivata"] ?? "The week hasn't arrived."
+        cose?.testi?["settimana_non_arrivata"] ?? L.l("La settimana non è arrivata.", "The week hasn't arrived.")
     }
 
 
@@ -473,7 +480,7 @@ extension Store {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: settimanaVista?.fuso ?? "UTC") ?? .current
+        f.timeZone = TimeZone(identifier: settimanaVista?.fuso ?? fusoDiRipiego) ?? .current
         f.dateFormat = "yyyy-MM-dd"
         return f.string(from: Date())
     }
@@ -1223,7 +1230,7 @@ struct LineaAdesso: View {
 
     static func minuto(_ d: Date, _ fuso: String?) -> Int {
         var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: fuso ?? "UTC") ?? .current
+        c.timeZone = TimeZone(identifier: fuso ?? fusoDiRipiego) ?? .current
         let x = c.dateComponents([.hour, .minute], from: d)
         return (x.hour ?? 0) * 60 + (x.minute ?? 0)
     }

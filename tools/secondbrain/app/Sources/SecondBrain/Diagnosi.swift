@@ -7,11 +7,11 @@ enum ChiRisolve {
     static func parola(_ chi: String?) -> String {
         if let p = Vocabolario.parola("chi", chi ?? "") { return p }
         return switch chi {
-        case "app": "Fixed from here"
-        case "tu": "Your turn"
-        case "claude": "Claude fixes it"
-        case "nessuno": "Nothing to do"
-        default: "To review"
+        case "app": L.l("Si sistema da qui", "Fixed from here")
+        case "tu": L.l("Tocca a te", "Your turn")
+        case "claude": L.l("Lo sistema Claude", "Claude fixes it")
+        case "nessuno": L.l("Non serve fare niente", "Nothing to do")
+        default: L.l("Da guardare", "To review")
         }
     }
 
@@ -55,7 +55,7 @@ struct SchedaDiagnosi: View {
                 HStack(spacing: Spazio.fratelli) { pulsanti }
                 VStack(alignment: .leading, spacing: 6) { pulsanti }
             }
-            DisclosureGroup("Details") {
+            DisclosureGroup(L.l("Dettagli", "Details")) {
                 VStack(alignment: .leading, spacing: 6) {
                     if let riga = diagnosi.riga, !riga.isEmpty {
                         Text(riga).font(Testo.log)
@@ -63,10 +63,10 @@ struct SchedaDiagnosi: View {
                     if let nota = diagnosi.nota, !nota.isEmpty {
                         Text(nota).font(Testo.secondario).foregroundStyle(.secondary)
                     }
-                    Text("entry \(diagnosi.id)" + (diagnosi.rc.map { " · exit \($0)" } ?? ""))
+                    Text(L.l("voce \(diagnosi.id)", "entry \(diagnosi.id)") + (diagnosi.rc.map { L.l(" · uscita \($0)", " · exit \($0)") } ?? ""))
                         .font(Testo.log).foregroundStyle(.secondary)
                     if let log = diagnosi.log {
-                        Button("Show the log in Finder") {
+                        Button(L.l("Mostra il registro nel Finder", "Show the log in Finder")) {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: log)])
                         }
                         .buttonStyle(.link)
@@ -95,11 +95,12 @@ struct SchedaDiagnosi: View {
         Button {
             Task { await store.apriAgente(diagnosi) }
         } label: {
-            Label("Open the agent in the terminal", systemImage: "terminal")
+
+            Label(L.l("Apri agente \(NomeTerminale.su)", "Open the agent \(NomeTerminale.su)"), systemImage: "terminal")
         }
         .buttonStyle(.bordered)
         .disabled(store.apriAgenteInCorso)
-        .help("Opens an agent in the terminal with the problem details and starts it")
+        .help(L.l("Apre \(NomeTerminale.su) un agente col dettaglio del problema e lo fa partire", "Opens an agent \(NomeTerminale.su) with the problem details and starts it"))
     }
 
 
@@ -136,8 +137,8 @@ struct DiagnosiPasso: View {
                     }
                     .controlSize(.small)
                     .disabled(store.apriAgenteInCorso)
-                    .help("Open agent in the terminal")
-                    .accessibilityLabel("Open agent in the terminal")
+                    .help(L.l("Apri agente \(NomeTerminale.su)", "Open agent \(NomeTerminale.su)"))
+                    .accessibilityLabel(L.l("Apri agente \(NomeTerminale.su)", "Open agent \(NomeTerminale.su)"))
                 }
             }
             ForEach(avvisi, id: \.id) { a in

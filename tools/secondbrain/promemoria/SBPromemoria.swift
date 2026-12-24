@@ -14,17 +14,12 @@
 import EventKit
 import Foundation
 
-let NOME_LISTA = "SBK"
-// The repo folder: SB_RADICE (the LaunchAgent written by costruisci.py sets it), then the folder the SBK app uses
-// (its "radice" setting, recorded by installa.py), then the usual clone places. The first one with the engine wins.
-let RADICE: String = {
-    var candidate: [String] = []
-    if let r = ProcessInfo.processInfo.environment["SB_RADICE"], !r.isEmpty { candidate.append(r) }
-    if let r = UserDefaults(suiteName: "local.sbk.secondbrain")?.string(forKey: "radice"), !r.isEmpty { candidate.append(r) }
-    let casa = NSHomeDirectory()
-    candidate += [casa + "/sbk", casa + "/Projects/sbk", casa + "/Developer/sbk", casa + "/Projects/SBK"]
-    return candidate.first { FileManager.default.fileExists(atPath: $0 + "/tools/secondbrain/sb_promemoria.py") } ?? candidate[0]
-}()
+
+
+var NOME_LISTA = (Bundle.main.object(forInfoDictionaryKey: "SBSigla") as? String) ?? "Tasks"
+let RADICE = ProcessInfo.processInfo.environment["SB_RADICE"]
+    ?? (Bundle.main.object(forInfoDictionaryKey: "SBRadice") as? String)
+    ?? FileManager.default.currentDirectoryPath
 let PYTHON = RADICE + "/.venv/bin/python"
 let SCRIPT = RADICE + "/tools/secondbrain/sb_promemoria.py"
 
@@ -192,7 +187,7 @@ func esegui(_ ops: [[String: Any]], in c: EKCalendar) -> [[String: Any]] {
         for k in ["titolo", "note", "priorita", "scadenza", "fatto"] { esito[k] = op[k] ?? NSNull() }
         fatti.append((r, esito))
     }
-    do { try store.commit() } catch { errore("Promemoria non salvati: \(error)") }
+    do { try store.commit() } catch { errore("Reminders not saved: \(error)") }
     return fatti.map { r, e in
         var e = e
         if let r = r {

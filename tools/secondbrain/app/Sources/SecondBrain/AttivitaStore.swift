@@ -68,13 +68,35 @@ final class ScatolaVista {
 extension Store {
 
 
-    func apriCose() async { await caricaCose() }
+
+
+
+
+
+
+    func coseCambiateFuori() {
+        guard !modoIstantanea else { return }
+        coseLetteAlle = nil
+        Task { await caricaCose() }
+    }
+
+    func apriCose() async {
+        if cose != nil, let l = coseLetteAlle, Date().timeIntervalSince(l) < Store.coseFrescaEntrando {
+            Lentezza.riga("salto cose_fresca eta_s=\(Int(Date().timeIntervalSince(l)))")
+            return
+        }
+        await caricaCose()
+    }
+
+
+
+    nonisolated static let coseFrescaEntrando: TimeInterval = 30
 
 
 
     func caricaCose(rileggi: Bool = false) async {
-        traccia("caricaCose reading \(coseInLettura)")
-        defer { traccia("caricaCose end") }
+        traccia(L.l("caricaCose in lettura \(coseInLettura)", "caricaCose reading \(coseInLettura)"))
+        defer { traccia(L.l("caricaCose fine", "caricaCose end")) }
         coseDaRileggere = true
         if coseInLettura {
             while coseInLettura { try? await Task.sleep(nanoseconds: 20_000_000) }
@@ -101,9 +123,15 @@ extension Store {
         let inVoloAllaPartenza = coseOrdiniInVolo
         let r = await motore.chiedi(argomenti, scadenza: 30)
         coseLetteAlle = Date()
-        let inizio = ContinuousClock.now
-        let decodificata = try? JSONDecoder().decode(Cose.self, from: r.dati)
-        Store.misuraDecodifica = (ContinuousClock.now - inizio, r.dati.count)
+
+
+        let dati = r.dati
+        let (decodificata, durata) = await Lentezza.fuori { () -> (Cose?, Duration) in
+            let inizio = ContinuousClock.now
+            let c = Lentezza.decodifica(Cose.self, dati, "cose")
+            return (c, ContinuousClock.now - inizio)
+        }
+        Store.misuraDecodifica = (durata, dati.count)
         if let nuove = decodificata {
             if nuove.ok {
                 cose = nuove
@@ -127,6 +155,8 @@ extension Store {
                     let d = Dictionary(stati.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                     if d != Store.statiDef { Store.statiDef = d; RegistroStati.condiviso.def = d }
                 }
+
+                coseDispGiro &+= 1
                 erroreCose = nil
 
                 let vive = coseScelte.filter { coseIndice[$0] != nil }
@@ -141,7 +171,8 @@ extension Store {
                 }
 
 
-                if !modoIstantanea, !Store.senzaCache { Store.scriviCache(r.dati, fileCacheCose) }
+
+                if !modoIstantanea, !Store.senzaCache { Store.scriviCacheDietro(dati, fileCacheCose) }
             } else if cose == nil {
                 erroreCose = nuove.errore ?? cose?.t("errore_lettura")
             } else {
@@ -150,7 +181,7 @@ extension Store {
             }
         } else if cose == nil {
 
-            erroreCose = r.scaduto ? "The task engine did not respond in time." : "Your task file cannot be read."
+            erroreCose = r.scaduto ? L.l("Il motore delle task non ha risposto in tempo.", "The task engine did not respond in time.") : L.l("Il file delle tue task non si legge.", "Your task file cannot be read.")
             if argomenti.contains("--settimana") { StatoSettimana.condiviso.errore = settimanaNonArrivata }
         } else {
 
@@ -255,7 +286,21 @@ extension Store {
 
 
 
+
+
+
+
     func disposizione() -> [GruppoVisto] {
+        _ = (cose?.ok, coseIndice.count, coseVista, coseCerca, coseFiltroAlVolo.count, coseOrdine.count, coseTenute.count,
+             coseFoto?.vista, coseAppenaAggiunte.count, coseChiuseInAttesa.count)
+        let chiave = [coseGiro, coseDispGiro, L.inglese ? 1 : 0]
+        if let c = coseDispCache, c.chiave == chiave { return c.gruppi }
+        let gruppi = calcolaDisposizione()
+        coseDispCache = (chiave, gruppi)
+        return gruppi
+    }
+
+    private func calcolaDisposizione() -> [GruppoVisto] {
         guard let c = cose, let s = schedaCose else { return [] }
         if !coseTenute.isEmpty, let foto = coseFoto, foto.vista == s.id {
 
@@ -365,9 +410,14 @@ extension Store {
 
 
     @discardableResult
+
+
+
     func gestoTask(_ verbo: String, _ ids: [String], _ valori: [String] = [], era: String? = nil,
-                   chiave: String? = nil) async -> EsitoCosa? {
+                   chiave: String? = nil, annullabile: Bool = true, aspettaRilettura: Bool = true) async -> EsitoCosa? {
         guard !ids.isEmpty, !modoIstantanea, !bloccaGesto() else { return nil }
+
+        ProgettiDati.condiviso.ultimoGestoAlle = Date()
 
 
         let k = chiave ?? UUID().uuidString.lowercased()
@@ -378,7 +428,9 @@ extension Store {
         let scatola = ScatolaEventi()
         scatola.ids = ids
         scatola.chiave = k
-        registraAnnulla(scatola, nome: nomeAzione(verbo, ids.count))
+
+
+        if annullabile { registraAnnulla(scatola, nome: nomeAzione(verbo, ids.count)) }
         var argomenti = ["cose", verbo, ids.joined(separator: ",")] + valori
         if let era { argomenti += ["--era", era] }
         let comando = argomenti + ["--una-volta", k]
@@ -391,7 +443,7 @@ extension Store {
         if let e, e.ok, !(e.eventi ?? []).isEmpty {
             scatola.eventi = e.eventi ?? []
             scatola.ids = e.ids ?? ids
-            coseEsito = EsitoRiga(testo: e.riga ?? e.messaggio ?? "", annullabile: true)
+            coseEsito = EsitoRiga(testo: e.riga ?? e.messaggio ?? "", annullabile: annullabile)
         } else if e == nil {
 
 
@@ -409,10 +461,14 @@ extension Store {
             }
         }
         scatola.pronta = true
-        await caricaCose()
+        let rileggi = { @MainActor [weak self] in
+            guard let self else { return }
+            await self.caricaCose()
 
-        let chiuse = scatola.ids.filter { coseIndice[$0]?.chiusaOra == true }
-        if !chiuse.isEmpty { trattieniChiuse(chiuse) }
+            let chiuse = scatola.ids.filter { self.coseIndice[$0]?.chiusaOra == true }
+            if !chiuse.isEmpty { self.trattieniChiuse(chiuse) }
+        }
+        if aspettaRilettura { await rileggi() } else { Task { await rileggi() } }
         return e
     }
 
@@ -452,13 +508,16 @@ extension Store {
 
 
     func registraAnnulla(_ scatola: ScatolaEventi, nome: String) {
+
+
+        ProgettiDati.condiviso.gestoAltrove()
         guard let um = coseUndo else { return }
 
 
 
 
         let apri = um.groupingLevel == 0 && !um.isUndoing && !um.isRedoing
-        traccia("register «\(nome)» level \(um.groupingLevel) undoing \(um.isUndoing) redoing \(um.isRedoing) open \(apri)")
+        traccia(L.l("registra «\(nome)» livello \(um.groupingLevel) annullando \(um.isUndoing) rifacendo \(um.isRedoing) apri \(apri)", "register «\(nome)» level \(um.groupingLevel) undoing \(um.isUndoing) redoing \(um.isRedoing) open \(apri)"))
         if apri { um.beginUndoGrouping() }
         defer { if apri { um.endUndoGrouping() } }
 
@@ -564,6 +623,10 @@ extension Store {
 
 
 
+    static let progettiSenzaNascita: Set<String> = ["senza_progetto", "progetti_riservati"]
+
+
+
     func nuovaTask(_ titolo: String, campi: [String: String]) async -> String? {
         guard !modoIstantanea, !bloccaGesto() else { return nil }
         var ereditati: [String: String] = [:]
@@ -575,8 +638,12 @@ extension Store {
                 if f.priorita.count == 1 { ereditati["priorita"] = f.priorita[0] }
                 if f.area.count == 1 { ereditati["area"] = f.area[0] }
                 if f.stato.count == 1 { ereditati["stato"] = f.stato[0] }
+
+
+                if let p = f.progetto, p.count == 1, !Self.progettiSenzaNascita.contains(p[0]) { ereditati["progetto"] = p[0] }
             }
             for (k, v) in coseFiltroAlVolo where v.count == 1 && ["priorita", "area", "stato"].contains(k) { ereditati[k] = v[0] }
+            if let p = coseFiltroAlVolo["progetto"], p.count == 1, !Self.progettiSenzaNascita.contains(p[0]) { ereditati["progetto"] = p[0] }
         }
         let tutti = ereditati.merging(campi) { _, nuovo in nuovo }
         let coppie = tutti.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
@@ -624,15 +691,15 @@ extension Store {
         defer { if contato { coseOrdiniInVolo -= 1 } }
         guard !modoIstantanea, !bloccaGesto() else { return nil }
         traccia("gestoVista \(argomenti)")
-        defer { traccia("gestoVista end") }
+        defer { traccia(L.l("gestoVista fine", "gestoVista end")) }
 
         let scatola = ScatolaVista()
 
         let um = undo ?? coseUndo
         let nome = argomenti.first.map { $0.hasPrefix("vista") ? t("azione_vista") : t("azione_impostazioni") } ?? ""
         if annullabile { registraAnnullaVista(scatola, nome: nome, undo: um) }
-        traccia("gestoVista undo registered")
-        traccia("gestoVista asking")
+        traccia(L.l("gestoVista annulla registrato", "gestoVista undo registered"))
+        traccia(L.l("gestoVista chiedo", "gestoVista asking"))
 
 
         let comando = ["cose"] + argomenti
@@ -641,7 +708,7 @@ extension Store {
             return self.esitoCosa(await self.motore.chiedi(comando, scadenza: 15))
         }
         if contato { coseOrdiniInVolo -= 1; contato = false }
-        traccia("gestoVista response \(e?.ok ?? false) undo \(e?.annulla ?? [])")
+        traccia(L.l("gestoVista risposta \(e?.ok ?? false) annulla \(e?.annulla ?? [])", "gestoVista answer \(e?.ok ?? false) undo \(e?.annulla ?? [])"))
         if let e, e.ok, let inverso = e.annulla, annullabile {
 
 
@@ -649,7 +716,7 @@ extension Store {
         } else {
             um?.removeAllActions(withTarget: scatola)
         }
-        traccia("gestoVista undo ok")
+        traccia(L.l("gestoVista undo a posto", "gestoVista undo in place"))
         scatola.pronta = true
         if undo != nil {
 
@@ -673,12 +740,13 @@ extension Store {
 
 
     func registraAnnullaVista(_ scatola: ScatolaVista, nome: String, undo: UndoManager? = nil) {
+        ProgettiDati.condiviso.gestoAltrove()
         guard let um = undo ?? coseUndo else { return }
 
 
 
         let apri = um.groupingLevel == 0 && !um.isUndoing && !um.isRedoing
-        traccia("register «\(nome)» level \(um.groupingLevel) undoing \(um.isUndoing) redoing \(um.isRedoing) open \(apri)")
+        traccia(L.l("registra «\(nome)» livello \(um.groupingLevel) annullando \(um.isUndoing) rifacendo \(um.isRedoing) apri \(apri)", "register «\(nome)» level \(um.groupingLevel) undoing \(um.isUndoing) redoing \(um.isRedoing) open \(apri)"))
         if apri { um.beginUndoGrouping() }
         defer { if apri { um.endUndoGrouping() } }
         um.registerUndo(withTarget: scatola) { [weak self, weak um] _ in
@@ -768,6 +836,8 @@ extension Store {
         var f: [String: Any] = [
             "priorita": base?.priorita ?? [], "stato": base?.stato ?? [], "area": base?.area ?? [],
             "scadenza": base?.scadenza as Any, "stima": base?.stima as Any, "pronto": base?.pronto as Any,
+
+            "progetto": base?.progetto ?? [],
         ]
 
 
@@ -928,6 +998,8 @@ struct OrdineCosa: SortComparator, Hashable {
         case "stima": return v.stima_min == nil
         case "inizio": return v.o_inizio == nil
         case "area": return v.o_area == nil && v.area_id != nil
+
+        case "progetto": return (v.progetto ?? "").isEmpty
         case "chiusa": return v.o_chiusa == nil
         default: return false
         }
@@ -940,6 +1012,7 @@ struct OrdineCosa: SortComparator, Hashable {
         case "stima": return v.o_stima
         case "titolo": return v.o_titolo
         case "area": return v.o_area
+        case "progetto": return v.o_progetto
         case "stato": return v.o_stato
         case "cambio": return v.o_cambio
         case "creata": return v.o_creata
@@ -1010,7 +1083,7 @@ extension Store {
     }
 
 
-    static let fraseMotoreVecchio = "The Tasks engine is a different version, update the app."
+    static var fraseMotoreVecchio: String { L.l("Il motore di Attività è di un'altra versione, aggiorna l'app.", "The Tasks engine is a different version, update the app.") }
 
     func bloccaGesto() -> Bool {
         guard motoreVecchio else { return false }
@@ -1033,7 +1106,7 @@ extension Store {
 
     @discardableResult
     func salvaScritto(id: String, campo: String, testo: String, era: String) async -> EsitoCosa? {
-        traccia("save \(campo) \(id) was \(era.count) text \(testo.count)")
+        traccia(L.l("salva \(campo) \(id) era \(era.count) testo \(testo.count)", "save \(campo) \(id) was \(era.count) text \(testo.count)"))
         let e = await gestoTask(campo, [id], [testo], era: era)
 
 
@@ -1041,7 +1114,7 @@ extension Store {
         if e != nil, coseScrittiInCorso[k]?.testo == testo { coseScrittiInCorso[k] = nil }
 
         if let v = e?.intanto, v != testo { coseConflitto = ConflittoTesto(id: id, campo: campo, mio: testo, loro: v) }
-        traccia("save \(campo) response ok \(e?.ok ?? false) error \(e?.errore ?? "-") meanwhile \(e?.intanto?.count ?? -1)")
+        traccia(L.l("salva \(campo) risposta ok \(e?.ok ?? false) errore \(e?.errore ?? "-") intanto \(e?.intanto?.count ?? -1)", "save \(campo) answer ok \(e?.ok ?? false) error \(e?.errore ?? "-") meanwhile \(e?.intanto?.count ?? -1)"))
         return e
     }
 
@@ -1058,13 +1131,11 @@ extension Store {
 
 
     func apriImpostazioni(_ sezione: String) {
-        Store.sezioneImpostazioni = sezione
-
-        schedaImpostazioni = Store.schedaAttivita
-        guard !modoIstantanea else { return }
 
 
-        NotificationCenter.default.post(name: .apriImpostazioniAttivita, object: sezione)
+
+
+        apriImpostazioni(sezione: Store.schedaAttivita, foglio: sezione)
     }
 
 
@@ -1156,9 +1227,10 @@ enum TestiMancanti {
     static func manca(_ chiave: String) -> String {
         if !viste.contains(chiave) {
             viste.insert(chiave)
-            NSLog("SBK Tasks: missing key «%@»", chiave)
+
+            NSLog(L.l("\(NomeApp.sigla()) Attività: chiave mancante «%@»", "\(NomeApp.sigla()) Activity: missing key «%@»"), chiave)
             if ProcessInfo.processInfo.environment["SB_TRACCIA"] != nil {
-                FileHandle.standardError.write("missing key \(chiave)\n".data(using: .utf8)!)
+                FileHandle.standardError.write(L.l("chiave mancante \(chiave)\n", "missing key \(chiave)\n").data(using: .utf8)!)
             }
         }
         return ""

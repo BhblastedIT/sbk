@@ -18,11 +18,26 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from jb_model import CATALOG, JOBS_ROOT, OVERLAY, fuso_locale, now, stamp
+from jb_model import (
+    CATALOG,
+    JOBS_ROOT,
+    OVERLAY,
+    data_dal_nome,
+    fuso_locale,
+    now,
+    stamp,
+    stato_dal_nome,
+)
 
 UTC_TZ = UTC
 
-LAUNCH_AGENTS = Path(os.path.expanduser("~/Library/LaunchAgents"))
+
+
+
+
+LAUNCH_AGENTS = Path(
+    os.environ.get("SBK_LAUNCH_AGENTS") or os.path.expanduser("~/Library/LaunchAgents")
+)
 
 
 
@@ -39,9 +54,61 @@ OUR_ROOTS = tuple(
     )
 )
 
+_REPO_DEI_SITI: tuple[str, ...] = (
+)
+
+
+
+
+
+
+OUR_LABELS = ("com.sbk.",)
+
+
+def is_ours(label: str, args: list[Any]) -> bool:
+    return label.startswith(OUR_LABELS) or any(str(a).startswith(OUR_ROOTS) for a in args)
+
+
+def in_quarantine(path: Path | str) -> bool:
+    ""
+
+
+    try:
+        r = subprocess.run(
+            ["/usr/bin/xattr", "-p", "com.apple.quarantine", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+
+
+
+
 
 OVERLAY_FIELDS = frozenset(
-    {"title", "purpose", "owner", "damage_if_missed", "proof_of_success", "mute"}
+    {
+        "title",
+        "purpose",
+        "owner",
+        "damage_if_missed",
+        "proof_of_success",
+        "mute",
+        "title_it",
+        "subject",
+        "subject_it",
+        "purpose_it",
+        "damage_if_missed_it",
+        "owner_area",
+        "delicate",
+        "off_note",
+        "off_note_it",
+        "off_note_since",
+    }
 )
 
 
@@ -71,6 +138,9 @@ class Job:
 
     plist_gone: bool = False
 
+    quarantined: bool = False
+    plist_path: str | None = None
+
 
     crons: list[str] = field(default_factory=list)
 
@@ -86,6 +156,41 @@ class Job:
     damage_if_missed: str = ""
     proof_of_success: str = ""
     mute: bool = False
+
+
+    state: str = "on"
+    off_since: str | None = None
+    plist_name: str | None = None
+    kind: str = ""
+    run_at_load: bool = False
+
+    title_it: str = ""
+    subject: str = ""
+    subject_it: str = ""
+    purpose_it: str = ""
+    damage_if_missed_it: str = ""
+    owner_area: str = ""
+    delicate: bool = False
+    off_note: str = ""
+    off_note_it: str = ""
+    off_note_since: str = ""
+
+
+    dispatch: bool = False
+
+
+def tipo_di(plist: dict[str, Any]) -> str:
+    ""
+
+    if plist.get("KeepAlive"):
+        return "daemon"
+    if plist.get("StartCalendarInterval"):
+        return "calendar"
+    if plist.get("StartInterval"):
+        return "interval"
+    if plist.get("RunAtLoad"):
+        return "login"
+    return ""
 
 
 
@@ -231,11 +336,15 @@ def _tz():
     return fuso_locale() or now().tzinfo
 
 
-def next_fire(cal: list[dict[str, int]], ref: datetime | None = None) -> datetime | None:
+def next_fire(
+    cal: list[dict[str, int]], ref: datetime | None = None, tz: Any = None
+) -> datetime | None:
     ""
     if not cal:
         return None
-    ref = (ref or now()).astimezone(_tz()).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    ref = (ref or now()).astimezone(tz or _tz()).replace(second=0, microsecond=0) + timedelta(
+        minutes=1
+    )
     best: datetime | None = None
     for entry in cal:
 
@@ -246,7 +355,9 @@ def next_fire(cal: list[dict[str, int]], ref: datetime | None = None) -> datetim
     return best
 
 
-def prev_fire(cal: list[dict[str, int]], ref: datetime | None = None) -> datetime | None:
+def prev_fire(
+    cal: list[dict[str, int]], ref: datetime | None = None, tz: Any = None
+) -> datetime | None:
     ""
 
 
@@ -258,7 +369,8 @@ def prev_fire(cal: list[dict[str, int]], ref: datetime | None = None) -> datetim
 
     if not cal:
         return None
-    ref = (ref or now()).astimezone(_tz()).replace(second=0, microsecond=0)
+
+    ref = (ref or now()).astimezone(tz or _tz()).replace(second=0, microsecond=0)
     best: datetime | None = None
     for entry in cal:
         probe = ref
@@ -331,6 +443,8 @@ def _loaded() -> dict[str, dict[str, Any]]:
 
 
 
+    if os.environ.get("SB_LAUNCHCTL_MUTO"):
+        return {}
     try:
         r = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.SubprocessError):
@@ -383,7 +497,7 @@ def discover_local() -> list[Job]:
             continue
         label = d.get("Label") or p.stem
         args = d.get("ProgramArguments") or ([d["Program"]] if d.get("Program") else [])
-        ours = any(str(a).startswith(OUR_ROOTS) for a in args)
+        ours = is_ours(label, args)
         cal = d.get("StartCalendarInterval")
         cal = [cal] if isinstance(cal, dict) else (list(cal) if cal else [])
         interval = d.get("StartInterval")
@@ -411,10 +525,81 @@ def discover_local() -> list[Job]:
                 pid=(stato.get(label) or {}).get("pid"),
                 last_exit=(stato.get(label) or {}).get("last_exit"),
                 ours=ours,
+                quarantined=ours and in_quarantine(p),
+                plist_path=str(p),
+                state="on",
+                plist_name=p.name,
+                kind=tipo_di(d),
+                run_at_load=bool(d.get("RunAtLoad")),
             )
         )
-    jobs.extend(_orfani(stato, {j.key for j in jobs}))
+
+    noti = {j.key for j in jobs} | {stato_dal_nome(n)[0] for n in _nomi_spenti()}
+    jobs.extend(_orfani(stato, noti))
     return jobs
+
+
+def _nomi_spenti() -> list[str]:
+    ""
+    try:
+        return sorted(p.name for p in LAUNCH_AGENTS.glob("*.plist.*") if p.is_file())
+    except OSError:
+        return []
+
+
+def discover_off() -> list[Job]:
+    ""
+
+
+
+
+
+    per_label: dict[str, Job] = {}
+    for nome in _nomi_spenti():
+        label_file, state = stato_dal_nome(nome)
+        if not label_file:
+            continue
+        p = LAUNCH_AGENTS / nome
+        try:
+            d = plistlib.loads(p.read_bytes())
+            mtime = p.stat().st_mtime
+        except (OSError, plistlib.InvalidFileException, ValueError):
+            continue
+        label = d.get("Label") or label_file
+        args = d.get("ProgramArguments") or ([d["Program"]] if d.get("Program") else [])
+        if not is_ours(label, args):
+            continue
+        cal = d.get("StartCalendarInterval")
+        cal = [cal] if isinstance(cal, dict) else (list(cal) if cal else [])
+        interval = d.get("StartInterval")
+        keep = bool(d.get("KeepAlive"))
+        giorno = data_dal_nome(nome)
+        if giorno is None and state in ("off", "done"):
+
+            giorno = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d")
+        job = Job(
+            key=label,
+            where="local",
+            title=label.split(".")[-1].replace("-", " "),
+            schedule=describe(cal, interval, keep),
+            calendar=cal,
+            interval_seconds=interval,
+            keepalive=keep,
+            program=[str(a) for a in args],
+            loaded=False,
+            ours=True,
+            plist_path=str(p),
+            schedule_since=stamp(datetime.fromtimestamp(mtime).astimezone()),
+            state=state,
+            off_since=giorno,
+            plist_name=nome,
+            kind=tipo_di(d),
+            run_at_load=bool(d.get("RunAtLoad")),
+        )
+        prima = per_label.get(label)
+        if prima is None or (job.schedule_since or "") > (prima.schedule_since or ""):
+            per_label[label] = job
+    return [per_label[k] for k in sorted(per_label)]
 
 
 
@@ -425,6 +610,8 @@ _MAX_ORFANI = 40
 
 def _print_servizio(label: str) -> str:
     ""
+    if os.environ.get("SB_LAUNCHCTL_MUTO"):
+        return ""
     try:
         r = subprocess.run(
             ["launchctl", "print", f"gui/{os.getuid()}/{label}"],
@@ -530,7 +717,7 @@ def _orfani(stato: dict[str, dict[str, Any]], noti: set[str]) -> list[Job]:
     for label in candidati[:_MAX_ORFANI]:
         info = _leggi_print(_print_servizio(label))
         args = info["arguments"] or ([info["program"]] if info["program"] else [])
-        if not any(str(a).startswith(OUR_ROOTS) for a in args):
+        if not is_ours(label, args):
             continue
         path = info["path"]
         cal = info["calendar"]
@@ -626,9 +813,12 @@ def discover_remote() -> list[Job]:
 
 
     jobs: list[Job] = []
-    # Repos whose Vercel crons we watch. Load from user config; empty by default.
-    _remote_repos: tuple[str, ...] = ()
-    roots = [Path(os.path.expanduser(p)) for p in _remote_repos]
+    roots = [
+        Path(os.path.expanduser(p))
+
+
+        for p in _REPO_DEI_SITI
+    ]
     for repo in roots:
         if not (repo / ".git").exists():
             continue
@@ -650,6 +840,7 @@ def discover_remote() -> list[Job]:
                             repo=str(repo),
                             remote_path=c.get("path"),
                             read_from=da_dove,
+                            kind="cron",
                         )
                     )
             except (json.JSONDecodeError, AttributeError, TypeError):
@@ -674,6 +865,8 @@ def discover_remote() -> list[Job]:
                         repo=str(repo),
                         remote_path=f".github/workflows/{wf_name}",
                         read_from=da_dove,
+                        kind="workflow",
+                        dispatch="workflow_dispatch" in text,
                     )
                 )
     return jobs
@@ -858,12 +1051,48 @@ def _abbina_overlay(
     return abbinati, avvisi
 
 
+def progetti() -> dict[str, dict[str, str]]:
+    ""
+
+    if not OVERLAY.exists():
+        return {}
+    try:
+        raw = json.loads(OVERLAY.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    pro = raw.get("_progetti") if isinstance(raw, dict) else None
+    if not isinstance(pro, dict):
+        return {}
+    return {
+        str(k): {"title": str(v.get("title") or ""), "title_it": str(v.get("title_it") or "")}
+        for k, v in pro.items()
+        if isinstance(v, dict)
+    }
+
+
 def build() -> dict[str, Any]:
     jobs = discover_local() + discover_remote()
+
+    accesi = {j.key for j in jobs}
+    off = [j for j in discover_off() if j.key not in accesi]
     overlay, complaints = load_overlay()
     skew = tz_skew()
-    abbinati, avvisi = _abbina_overlay(jobs, overlay)
+
+    abbinati, avvisi = _abbina_overlay(jobs + off, overlay)
+
+
+    spenti_sito = _cron_spenti_dall_app()
+    avvisi = [a for a in avvisi if not any(f"'{k}'" in a for k in spenti_sito)]
     complaints = complaints + avvisi
+    for j in off:
+        for k, v in overlay.get(abbinati.get(j.key, ""), {}).items():
+            setattr(j, k, v)
+    for j in jobs:
+        if j.quarantined:
+            complaints.append(
+                f"{j.key}: its plist is in quarantine, macOS will not load it. "
+                f"Fix: xattr -d com.apple.quarantine {j.plist_path}"
+            )
     for j in jobs:
         for k, v in overlay.get(abbinati.get(j.key, ""), {}).items():
             setattr(j, k, v)
@@ -882,11 +1111,62 @@ def build() -> dict[str, Any]:
         "tz_skew": skew,
         "overlay_complaints": complaints,
         "jobs": [asdict(j) for j in jobs],
+        "off_jobs": [asdict(j) for j in off],
+        "projects": progetti(),
+        "firma_scoperta": firma_scoperta(),
     }
 
 
-def write() -> dict[str, Any]:
-    cat = build()
+def _cron_spenti_dall_app() -> set[str]:
+    ""
+    import jb_siti
+
+    voci = []
+    try:
+        righe = (JOBS_ROOT / "comandi.jsonl").read_text(errors="replace").splitlines()
+    except OSError:
+        return set()
+    for raw in righe:
+        try:
+            v = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(v, dict):
+            voci.append(v)
+    return set(jb_siti.cron_spenti(voci))
+
+
+def firma_scoperta() -> str:
+    ""
+
+
+    parti: list[str] = []
+    try:
+        for p in sorted(LAUNCH_AGENTS.iterdir()):
+            if ".plist" in p.name:
+                try:
+                    parti.append(f"{p.name}:{p.stat().st_mtime_ns}")
+                except OSError:
+                    continue
+    except OSError:
+        parti.append("senza-cartella")
+    try:
+        parti.append(f"declared:{OVERLAY.stat().st_mtime_ns}")
+    except OSError:
+        parti.append("declared:-")
+
+
+    try:
+        parti.append(f"comandi:{(JOBS_ROOT / 'comandi.jsonl').stat().st_mtime_ns}")
+    except OSError:
+        parti.append("comandi:-")
+    import hashlib
+
+    return hashlib.sha256("\n".join(parti).encode()).hexdigest()[:16]
+
+
+def write(cat: dict[str, Any] | None = None) -> dict[str, Any]:
+    cat = cat if cat is not None else build()
     JOBS_ROOT.mkdir(parents=True, exist_ok=True)
     tmp = CATALOG.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(cat, ensure_ascii=False, indent=2))

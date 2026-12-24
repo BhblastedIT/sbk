@@ -18,6 +18,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 import pandas as pd
 
 from sbk_config import (
@@ -33,11 +34,15 @@ from sbk_config import (
     TACTIQ_DIR,
     WHATSAPP_CHATS_DIR,
     attio_transcript_files,
-    is_own_name,
-    is_owner_speaker,
     safe_write_json,
     utc_now,
 )
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+_NOME_PROPRIETARIO_MIN = _NOME_PROPRIETARIO.lower()
+
+_PEZZI_OWNER = dati_propri.carica("sb_plaud", "OWNER", "").split() or ["\x00"]
 
 log = logging.getLogger("xs.person-timeline")
 
@@ -120,6 +125,13 @@ def _map_interaction_type(itype: str) -> str:
     return "message"
 
 
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "xs-l3-person-timeline", "NOME_DI_BATTESIMO", "\x00", facoltativa=True
+)
+
+
 def _map_interaction_direction(itype: str, from_addr: str) -> str:
     ""
     itype_lower = itype.lower() if itype else ""
@@ -128,7 +140,7 @@ def _map_interaction_direction(itype: str, from_addr: str) -> str:
         return "bidirectional"
 
     if "wa_" in itype_lower:
-        if from_addr and (is_owner_speaker(from_addr) or any(e in from_addr.lower() for e in OWN_EMAILS)):
+        if from_addr and _NOME_DI_BATTESIMO in from_addr.lower():
             return "outbound"
         return "inbound"
 
@@ -505,7 +517,7 @@ def _load_whatsapp_events(target_pids: set[str], bridge: dict[str, str]) -> dict
 
 
             sender_lower = sender.lower().strip() if sender else ""
-            is_owner = is_own_name(sender_lower)
+            is_owner = _PEZZI_OWNER[0] in sender_lower and _PEZZI_OWNER[-1] in sender_lower
 
             if is_owner:
 
@@ -688,7 +700,7 @@ def _load_tactiq_events(target_pids: set[str], bridge: dict[str, str]) -> dict[s
         for p in participant_names:
             p_lower = p.lower().strip()
 
-            if is_own_name(p_lower):
+            if _PEZZI_OWNER[0] in p_lower and _PEZZI_OWNER[-1] in p_lower:
                 continue
             resolved = _resolve_pid(bridge, p)
             if resolved and resolved in target_pids:
@@ -963,7 +975,7 @@ def _load_plaud_events(target_pids: set[str], bridge: dict[str, str]) -> dict[st
         matched_pids = set()
         for speaker in named_speakers:
             speaker_lower = speaker.lower().strip() if isinstance(speaker, str) else ""
-            if is_own_name(speaker_lower):
+            if _PEZZI_OWNER[0] in speaker_lower and _PEZZI_OWNER[-1] in speaker_lower:
                 continue
             resolved = _resolve_pid(bridge, speaker)
             if resolved and resolved in target_pids:
@@ -973,10 +985,10 @@ def _load_plaud_events(target_pids: set[str], bridge: dict[str, str]) -> dict[st
         speaker_map = entry.get("speaker_map", {})
         if isinstance(speaker_map, dict):
             for plaud_name, real_name in speaker_map.items():
-                if (
-                    isinstance(real_name, str)
-                    and real_name.lower().strip() not in ("unknown", "")
-                    and not is_own_name(real_name)
+                if isinstance(real_name, str) and real_name.lower().strip() not in (
+                    _NOME_PROPRIETARIO_MIN,
+                    "unknown",
+                    "",
                 ):
                     resolved = _resolve_pid(bridge, real_name)
                     if resolved and resolved in target_pids:

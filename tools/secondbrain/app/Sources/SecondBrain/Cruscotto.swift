@@ -26,8 +26,8 @@ struct BarraProgresso: View {
         }
         .frame(height: altezza)
         .accessibilityElement()
-        .accessibilityLabel("Progress")
-        .accessibilityValue("\(Int((frazione * 100).rounded())) percent")
+        .accessibilityLabel(L.l("Avanzamento", "Progress"))
+        .accessibilityValue(L.l("\(Int((frazione * 100).rounded())) per cento", "\(Int((frazione * 100).rounded())) percent"))
     }
 }
 
@@ -57,7 +57,10 @@ struct AnelloPercentuale: View {
 struct LetturaRun {
     let av: Avanzamento
 
-    static let chiusi: Set<String> = ["fatto", "fallito", "saltato", "interrotto"]
+
+
+
+    static let chiusi: Set<String> = ["fatto", "fallito", "saltato", "interrotto", "riprende", "saltato_si_riprova"]
 
     var passiScarico: [PassoRun] { av.passi.filter { $0.sorgente != nil } }
     var copia: PassoRun? { av.passi.first { $0.id == "backup-kb" } }
@@ -89,9 +92,9 @@ struct LetturaRun {
 
         var nome: String {
             switch self {
-            case .scarico: "Source download"
-            case .copia: "Brain copy"
-            case .rilettura: "Re-read"
+            case .scarico: L.l("Scarico delle fonti", "Source download")
+            case .copia: L.l("Copia del cervello", "Brain copy")
+            case .rilettura: L.l("Rilettura", "Re-read")
             }
         }
 
@@ -127,27 +130,36 @@ struct SchedaAvanzamento: View {
     let inizio: String?
     var compatta = false
 
+
+    var catena: CatenaRiprese? = nil
+
     var body: some View {
         let l = LetturaRun(av: av)
         HStack(alignment: .center, spacing: 20) {
             AnelloPercentuale(frazione: l.frazione, lato: compatta ? 60 : 84, passi: l.sulTempo ? nil : (l.fatti, av.passi.count))
-                .help(l.sulTempo ? "The part done against the expected time." : "Without a complete forecast it counts closed steps, not time.")
+                .help(l.sulTempo ? L.l("La parte fatta sul tempo previsto.", "The part done against the expected time.") : L.l("Senza una previsione completa conta gli step chiusi, non il tempo.", "Without a complete forecast it counts closed steps, not time."))
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("\(l.fatti) of \(av.passi.count) steps")
+                    Text(L.l("\(l.fatti) di \(av.passi.count) passi", "\(l.fatti) of \(av.passi.count) steps"))
                         .font(.title3.weight(.semibold).monospacedDigit())
                     if let t = l.tappaAttuale {
                         Text("· \(t.nome)").font(.title3).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if let inizio, let d = Quando.data(inizio) {
-                        Text("for \(Quando.durata(Date().timeIntervalSince(d)))")
+                        Text(L.l("da \(Quando.durata(Date().timeIntervalSince(d)))", "for \(Quando.durata(Date().timeIntervalSince(d)))"))
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
                 BarraProgresso(frazione: l.frazione, altezza: compatta ? 8 : 12)
                 RigaPrevisione(previsione: av.previsione)
+                if let frase = catena?.cruscotto, !frase.isEmpty {
+                    Label(frase, systemImage: "arrow.clockwise")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -164,23 +176,24 @@ struct RigaPrevisione: View {
         }
         .font(.callout)
         .foregroundStyle(.secondary)
-        .help(previsione?.come.map { "Estimate \($0). It is what usually happens, not a promise." } ?? "")
+        .help(previsione?.come.map { L.l("Stima \($0). È quello che succede di solito, non una promessa.", "Estimate \($0). It is what usually happens, not a promise.") } ?? "")
     }
 
     private var testo: String {
-        guard let p = previsione else { return "The forecast arrives once the run has written its first steps." }
+        guard let p = previsione else { return L.l("La previsione arriva quando il run ha scritto i primi passi.", "The forecast arrives once the run has written its first steps.") }
         if let fine = p.fine_prevista {
-            return "Usually finishes around \(Quando.frase(fine).replacingOccurrences(of: "alle", with: "le")), in about \(Quando.durata(p.restano_s))."
+            return L.l("Di solito finisce verso \(Quando.frase(fine).replacingOccurrences(of: "alle", with: "le")), fra circa \(Quando.durata(p.restano_s)).",
+                       "Usually finishes around \(Quando.frase(fine).replacingOccurrences(of: "alle", with: "le")), in about \(Quando.durata(p.restano_s)).")
                 + perFase(p)
         }
 
         if let frase = p.frase, !frase.isEmpty { return frase }
         var pezzi: [String] = []
         if let mancano = p.senza_stima, !mancano.isEmpty {
-            pezzi.append("End not predictable, \(mancano.joined(separator: " and ")) does not yet have a measured duration.")
+            pezzi.append(L.l("Fine non prevedibile, \(mancano.joined(separator: " e ")) non ha ancora una durata misurata.", "End not predictable, \(mancano.joined(separator: " and ")) does not yet have a measured duration."))
         }
-        if let s = p.scarico_s { pezzi.append("The download has about \(Quando.durata(s)) left.") }
-        if let r = p.rilettura_s { pezzi.append("The re-read usually takes \(Quando.durata(r)).") }
+        if let s = p.scarico_s { pezzi.append(L.l("Allo scarico mancano circa \(Quando.durata(s)).", "The download has about \(Quando.durata(s)) left.")) }
+        if let r = p.rilettura_s { pezzi.append(L.l("La rilettura di solito dura \(Quando.durata(r)).", "The re-read usually takes \(Quando.durata(r)).")) }
         return pezzi.joined(separator: " ") + perFase(p)
     }
 
@@ -191,8 +204,8 @@ struct RigaPrevisione: View {
             return "\(f.fase) \(Quando.durata(s))"
         }
         guard !fasi.isEmpty else { return "" }
-        let elenco = fasi.count > 1 ? fasi.dropLast().joined(separator: ", ") + " and " + (fasi.last ?? "") : fasi[0]
-        return " \(elenco) left."
+        let elenco = fasi.count > 1 ? fasi.dropLast().joined(separator: ", ") + L.l(" e ", " and ") + (fasi.last ?? "") : fasi[0]
+        return L.l(" Restano \(elenco).", " \(elenco) left.")
     }
 }
 
@@ -218,14 +231,14 @@ struct PercorsoRun: View {
                             .foregroundStyle(l.stato(t) == "da_fare" ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
                     }
                     .frame(height: 54)
-                    .help("\(t.nome), \(parola(l.stato(t))). A full run goes through these stages in a row.")
+                    .help(L.l("\(t.nome), \(parola(l.stato(t))). Un full run passa da queste tappe in fila.", "\(t.nome), \(parola(l.stato(t))). A full run goes through these stages in a row."))
                     Text(t.nome).font(.callout.weight(.semibold)).multilineTextAlignment(.center)
                     Text(parola(l.stato(t))).font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .top) {
                     if l.stato(t) == "in_corso" {
-                        Text("you are here")
+                        Text(L.l("sei qui", "you are here"))
                             .font(.caption2.weight(.bold))
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(colore("in_corso"), in: Capsule())
@@ -257,10 +270,10 @@ struct PercorsoRun: View {
 
     private func parola(_ stato: String) -> String {
         switch stato {
-        case "fatto": "done"
-        case "in_corso": "now"
-        case "con_problemi": "with unclosed steps"
-        default: "later"
+        case "fatto": L.l("fatto", "done")
+        case "in_corso": L.l("adesso", "now")
+        case "con_problemi": L.l("con passi non chiusi", "with unclosed steps")
+        default: L.l("dopo", "later")
         }
     }
 }
@@ -273,11 +286,12 @@ struct SchedaCorsie: View {
         if let corsie = av.corsie, !corsie.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Download lanes").font(.headline)
-                    Text("\(corsie.count) together").font(.callout).foregroundStyle(.secondary)
+                    Text(L.l("Corsie dello scarico", "Download lanes")).font(.headline)
+                    Text(L.l("\(corsie.count) insieme", "\(corsie.count) together")).font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    if let fuori = av.corsie_non_partite, !fuori.isEmpty {
-                        Text("queued in the base: \(fuori.map(Self.nome).joined(separator: ", "))")
+
+                    if let fuori = av.corsie_non_partite_nomi ?? av.corsie_non_partite?.map(Self.nome), !fuori.isEmpty {
+                        Text(L.l("in fila nella base: \(fuori.joined(separator: ", "))", "queued in the base: \(fuori.joined(separator: ", "))"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -286,9 +300,16 @@ struct SchedaCorsie: View {
                         TesseraIcona(simbolo: Self.simbolo(c.nome), colore: Self.colore(c.nome), lato: 26)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text(Self.nome(c.nome)).font(.callout.weight(.semibold))
+
+
+                                Text(c.nome_vista.flatMap { $0.isEmpty ? nil : $0 } ?? Self.nome(c.nome))
+                                    .font(c.decide == true ? .callout.weight(.bold) : .callout.weight(.semibold))
+                                    .help(c.aiuto_vista ?? "")
                                 Spacer()
-                                Text("\(c.fatti) of \(c.totale)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                if let fine = Quando.data(c.fine_stimata) {
+                                    Text(Quando.ora24(fine)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                                Text(L.l("\(c.fatti) di \(c.totale)", "\(c.fatti) of \(c.totale)")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             }
                             BarraProgresso(frazione: Double(c.fatti) / Double(max(1, c.totale)), colore: Self.colore(c.nome), altezza: 7)
                             Text(riga(c)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -301,10 +322,10 @@ struct SchedaCorsie: View {
     }
 
     private func riga(_ c: CorsiaRun) -> String {
-        guard let id = c.corrente else { return c.fatti >= c.totale ? "finished" : "waiting" }
+        guard let id = c.corrente else { return c.fatti >= c.totale ? L.l("finita", "finished") : L.l("in attesa", "waiting") }
         let nome = av.passi.first { $0.id == id }?.nome ?? id
         let dalle = av.correnti?.first { $0.id == id }?.dalle
-        return "now \(nome)" + (dalle.map { ", from \($0.suffix(8).prefix(5))" } ?? "")
+        return L.l("adesso \(nome)", "now \(nome)") + (dalle.map { L.l(", dalle \($0.suffix(8).prefix(5))", ", from \($0.suffix(8).prefix(5))") } ?? "")
     }
 
     static func nome(_ corsia: String) -> String {

@@ -1,0 +1,3 @@
+{
+ "CLINICAL_PLAUSIBILITY": {"marcatore_uno": {"min": 10, "max": 1000, "unit": "unità_uno"}, "marcatore_due": {"min": 1, "max": 100, "unit": "unità_due"}}
+}

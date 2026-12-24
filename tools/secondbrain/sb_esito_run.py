@@ -28,7 +28,14 @@ SCHEMA = 1
 
 
 
-CALCOLO = 8
+
+
+
+
+
+
+
+CALCOLO = 14
 
 
 
@@ -116,6 +123,18 @@ def _run_legato(giro: dict, runs: list[dict]) -> dict | None:
     return None
 
 
+def _conto_passi(stati: list[str]) -> dict | None:
+    ""
+
+
+    if not stati:
+        return None
+
+
+
+    return {"chiusi": sum(s == "fatto" for s in stati), "totale": len(stati)}
+
+
 def _fase_esito(stati: list[str]) -> str:
     if not stati:
         return "da_fare"
@@ -170,6 +189,37 @@ def step_del_run(catena: list[str], fuori: list[str]) -> dict:
     }
 
 
+def piano_del_diario(
+    giro: dict, letto: dict | None, nominati: set[str], piano_di_oggi: list[str]
+) -> set[str] | None:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+    oggi = set(piano_di_oggi)
+    corsie = [c for c in ((letto or {}).get("corsie") or []) if isinstance(c, dict)]
+    elencati = {str(p) for c in corsie for p in (c.get("passi") or [])}
+    if elencati & oggi:
+        return (elencati | nominati) & oggi
+    try:
+        n = int(giro.get("passi_inizio") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0 or n == len(oggi):
+        return None
+
+
+    return nominati & oggi if len(nominati) >= n else None
+
+
 def _tutti_critici(_stadio: str) -> bool:
     ""
     return True
@@ -186,6 +236,7 @@ def fatti(
     fase_dello_stadio: dict[str, str] | None = None,
     rilettura: dict | None = None,
     step_run: dict | None = None,
+    chiusi_prima: dict | None = None,
 ) -> dict | None:
     ""
 
@@ -207,6 +258,63 @@ def fatti(
     tipo = giro.get("tipo") or "full_run"
     finale = giro.get("finale") if tipo == "full_run" else None
     vivo = bool(giro.get("vivo") or (run and run.get("vivo")))
+
+
+    cp = chiusi_prima if isinstance(chiusi_prima, dict) else {}
+    inizio_run = cp.get("inizio") or giro.get("inizio")
+    ore_prima_passi: dict = cp.get("passi") or {}
+    ore_prima_stadi: dict = cp.get("stadi") or {}
+
+
+
+
+
+
+
+    toccati = {
+        n
+        for n, p in passi.items()
+        if (p.get("stato") or "da_fare") != "da_fare" or p.get("ora") or p.get("tentativi")
+    }
+
+
+    oltre_lo_scarico = bool(toccati & {"backup-kb", finale or ""})
+    if ((giro.get("fine") and not vivo) or oltre_lo_scarico) and toccati:
+        noti = (
+            toccati
+            | set(giro.get("non_chiusi_lista") or [])
+            | set(giro.get("saltati_al_giro_dopo") or [])
+            | set(ore_prima_passi)
+        )
+        fonti_del_piano = {n: f for n, f in fonti_del_piano.items() if n in noti}
+
+
+
+    if not vivo and not giro.get("fine") and toccati:
+        piano_run = piano_del_diario(
+            giro, letto, toccati | set(ore_prima_passi), list(fonti_del_piano)
+        )
+        if piano_run is not None:
+            fonti_del_piano = {n: f for n, f in fonti_del_piano.items() if n in piano_run}
+    stadi_passi = (stadi_rilettura or {}).get("passi") or []
+    fuori_run = set((step_run or {}).get("fuori") or [])
+
+
+
+
+    continua = list(
+        dict.fromkeys(
+            [*((rilettura or {}).get("continua") or []), *(giro.get("step_al_giro_dopo") or [])]
+        )
+    )
+    al_giro_dopo = set(continua) | {s["id"] for s in stadi_passi if s.get("stato") == "riprende"}
+    continua_nel_run = [
+        s
+        for s in dict.fromkeys(
+            [*continua, *(s["id"] for s in stadi_passi if s.get("stato") == "riprende")]
+        )
+        if s not in fuori_run
+    ]
 
 
 
@@ -293,6 +401,12 @@ def fatti(
     discorda_verso: str | None = None
     if vivo or base == "in_corso":
         esito = "in_corso"
+    elif dal_registro == "interrotto" and (giro.get("fermato") or base == "fermato"):
+
+
+
+
+        esito = "interrotto"
     elif giro.get("fermato") or base == "fermato" or dal_registro == "fermato":
         esito = "fermato"
     elif base in ("interrotto", "non_finito"):
@@ -334,9 +448,25 @@ def fatti(
         esito = "finito"
 
 
+    incompleto_per_continua = False
+    if esito == "finito" and continua_nel_run:
+        esito = "incompleto"
+        incompleto_per_continua = True
+
+
     scarico_passi = [passi[n] for n in fonti_del_piano if n in passi]
+
+    def ora_del_passo(p: dict) -> str | None:
+        ""
+
+        if p.get("ripreso") and ore_prima_passi.get(p.get("id")):
+            return ore_prima_passi[p["id"]]
+        return p.get("ora")
+
     ore_chiuse = [
-        p["ora"] for p in scarico_passi if p.get("ora") and p.get("stato") in ("fatto", "fallito")
+        ora_del_passo(p)
+        for p in scarico_passi
+        if ora_del_passo(p) and p.get("stato") in ("fatto", "fallito")
     ]
     fine_scarico = (
         max(ore_chiuse) if ore_chiuse else (giro.get("fine") if tipo == "scarico" else None)
@@ -357,10 +487,20 @@ def fatti(
     fasi = [
         {
             "id": "scarico",
-            "inizio": giro.get("inizio"),
+            "inizio": inizio_run,
             "fine": fine_scarico,
-            "durata_s": _secondi(giro.get("inizio"), fine_scarico),
+            "durata_s": _secondi(inizio_run, fine_scarico),
             "esito": esito_scarico,
+
+            "prima": bool(cp)
+            and bool(scarico_passi)
+            and all(p.get("ripreso") for p in scarico_passi),
+
+
+
+            "conto": {"chiusi": chiuse, "totale": fonti["totale"], "unita": "fonti"}
+            if fonti["totale"]
+            else None,
         }
     ]
     copia_p = passi.get("backup-kb") or {}
@@ -380,41 +520,80 @@ def fatti(
         t = _dt(fin["ora"])
         dur = fin.get("durata_totale_s") or fin.get("durata_s")
         inizio_rilettura = t - timedelta(seconds=float(dur)) if t and dur else None
-    stadi_passi = (stadi_rilettura or {}).get("passi") or []
     ore = _ore_degli_stadi(stadi_passi, inizio_rilettura or _dt(copia_p.get("ora")))
+
+    def chiuso_prima(s: dict) -> bool:
+        ""
+        return s.get("stato") == "saltato" and s["id"] in ore_prima_stadi
+
+    for s in stadi_passi:
+        if chiuso_prima(s):
+            a, b = (list(ore_prima_stadi[s["id"]]) + [None, None])[:2]
+            ore[s["id"]] = (_dt(a) or _dt(b), _dt(b))
     fase_di = fase_dello_stadio or {}
+    gia_aperta = False
     for fid in FASI[1:]:
         membri = [s for s in stadi_passi if fase_di.get(s["id"]) == fid]
-        tempi = [ore[s["id"]] for s in membri if s["id"] in ore]
+        tempi = [ore[s["id"]] for s in membri if s["id"] in ore and ore[s["id"]][0]]
         inizio = min((a for a, _ in tempi), default=None)
         fine = max((b for _, b in tempi if b), default=None)
+        aspettano: list[str] = []
+        a_meta = False
         if membri:
-            esito_fase = _fase_esito([s.get("stato") or "da_fare" for s in membri])
+            esito_fase = _fase_esito(
+                ["fatto" if chiuso_prima(s) else (s.get("stato") or "da_fare") for s in membri]
+            )
+
+
+            aspettano = [s["id"] for s in membri if s["id"] in al_giro_dopo]
+            a_meta = bool(aspettano) and esito_fase in ("fatto", "saltato")
+            if a_meta:
+                esito_fase = "non_chiuso"
         elif stadi_passi:
 
             esito_fase = "saltato"
         elif fin and fin.get("stato") == "fatto":
             esito_fase = "fatto"
         else:
-            esito_fase = "in_corso" if vivo and fin else "da_fare"
-        fasi.append(
-            {
-                "id": fid,
-                "inizio": _iso(inizio),
-                "fine": _iso(fine),
-                "durata_s": round((fine - inizio).total_seconds()) if inizio and fine else None,
-                "esito": esito_fase,
-            }
-        )
+
+
+
+
+            aperta = vivo and fin and esito_scarico != "in_corso" and not gia_aperta
+            esito_fase = "in_corso" if aperta else "da_fare"
+            gia_aperta = gia_aperta or aperta
+        fase = {
+            "id": fid,
+            "inizio": _iso(inizio),
+            "fine": _iso(fine),
+            "durata_s": round((fine - inizio).total_seconds()) if inizio and fine else None,
+            "esito": esito_fase,
+        }
+        if membri:
+
+            fase["conto"] = _conto_passi(
+                ["fatto" if chiuso_prima(s) else (s.get("stato") or "da_fare") for s in membri]
+            )
+        if aspettano:
+
+            fase["continua"] = aspettano
+            if a_meta:
+                fase["a_meta"] = True
+        if membri and all(chiuso_prima(s) for s in membri):
+
+            fase["prima"] = True
+        fasi.append(fase)
 
     stadi = None
-    fuori_run = set((step_run or {}).get("fuori") or [])
     nel_run = [s for s in stadi_passi if s["id"] not in fuori_run]
     if stadi_passi:
         morti = sum(s.get("stato") == "fallito" for s in nel_run)
 
-        stadi_saltati = sum(s.get("stato") == "saltato" for s in nel_run)
-        fatti_ = sum(s.get("stato") in ("fatto", "riprende") for s in nel_run)
+
+        stadi_saltati = sum(
+            s.get("stato") == "saltato" and s["id"] not in al_giro_dopo for s in nel_run
+        )
+        fatti_ = sum(s.get("stato") == "fatto" and s["id"] not in al_giro_dopo for s in nel_run)
 
         stadi = {"chiusi": fatti_ + (0 if morti else stadi_saltati), "totale": len(nel_run)}
         if step_run and tipo == "full_run":
@@ -436,6 +615,20 @@ def fatti(
         if p.get("da_riprendere")
     ]
     fine_intera = giro.get("fine_intera") or giro.get("fine")
+
+
+
+
+
+    fermo_alle = None if (fine_intera or vivo) else ((run or {}).get("fine") or giro.get("inizio"))
+
+
+
+    fermato_da = None
+    if esito == "fermato":
+        fermato_da = (run or {}).get("fermato_da") or (
+            "richiesta" if run and not run.get("da_terminale") else "fuori"
+        )
     return {
         "schema": SCHEMA,
         "run_id": (run or {}).get("run_id"),
@@ -446,9 +639,15 @@ def fatti(
         "esito": esito,
         "salute": "neutra" if (tipo == "scarico" and esito == "finito") else SALUTE[esito],
         "simbolo": "pallino" if (tipo == "scarico" and esito == "finito") else SIMBOLO[esito],
-        "inizio": giro.get("inizio"),
+
+        "inizio": inizio_run,
+        "inizio_ultima": giro.get("inizio") if cp else None,
+        "riprese": int(cp.get("riprese") or 0),
+        "cartella_origine": cp.get("cartella_origine"),
         "fine": fine_intera,
-        "durata_s": _secondi(giro.get("inizio"), fine_intera),
+        "fermo_alle": fermo_alle,
+        "fermato_da": fermato_da,
+        "durata_s": _secondi(inizio_run, fine_intera),
         "fasi": fasi,
         "copia": copia,
         "fonti": fonti,
@@ -458,20 +657,21 @@ def fatti(
         "saltati": saltati,
         "da_riprendere": da_riprendere,
 
-        "continua": list(
-            dict.fromkeys(
-                [*((rilettura or {}).get("continua") or []), *(giro.get("step_al_giro_dopo") or [])]
-            )
-        ),
+        "continua": continua,
+
+        "continua_nel_run": continua_nel_run,
+
+        "continua_motivi": {
+            s["id"]: str(s.get("motivo") or "")
+            for s in (rilettura or {}).get("stadi") or []
+            if isinstance(s, dict) and s.get("id") in set(continua_nel_run)
+        },
+        "incompleto_per_continua": incompleto_per_continua,
+
 
 
         "livelli": [
-            {
-                "fase": v.get("fase"),
-                "stato": v.get("stato"),
-                "conteggio": v.get("conteggio") if isinstance(v.get("conteggio"), int) else None,
-                "ora_file": v.get("ora_file"),
-            }
+            _livello(v, {f["id"]: f for f in fasi})
             for v in (rilettura or {}).get("livelli") or []
             if isinstance(v, dict) and v.get("fase")
         ]
@@ -481,6 +681,185 @@ def fatti(
 
         "step_run": step_run,
     }
+
+
+def _livello(v: dict, fasi: dict[str, dict]) -> dict:
+    ""
+
+    f = fasi.get(v.get("fase")) or {}
+    prima = bool(f.get("prima"))
+    return {
+        "fase": v.get("fase"),
+        "stato": "chiusa_prima" if prima else v.get("stato"),
+        "conteggio": v.get("conteggio") if isinstance(v.get("conteggio"), int) else None,
+        "ora_file": v.get("ora_file"),
+        **({"fine": f.get("fine")} if prima else {}),
+    }
+
+
+def senza_stadi_ripartiti(fatti_: dict, ripartiti: list[str], quando: str | None = None) -> dict:
+    ""
+
+
+
+
+
+
+    via = set(ripartiti or [])
+    if not via:
+        return fatti_
+    out = {**fatti_, "continua": [s for s in fatti_.get("continua") or [] if s not in via]}
+    nel = list(fatti_.get("continua_nel_run") or [])
+    tornati = [s for s in nel if s in via]
+    out["continua_nel_run"] = [s for s in nel if s not in via]
+    out["continua_motivi"] = {
+        k: v for k, v in (fatti_.get("continua_motivi") or {}).items() if k not in via
+    }
+    if tornati and isinstance(fatti_.get("stadi"), dict):
+        out["stadi"] = {**fatti_["stadi"], "chiusi": fatti_["stadi"]["chiusi"] + len(tornati)}
+    if tornati and out["continua_nel_run"]:
+
+        out["ripartiti_chiusi"] = {"stadi": tornati, "quando": quando}
+    fasi = []
+    chiuse_ora: set[str] = set()
+    for f in fatti_.get("fasi") or []:
+        aspettano = [s for s in f.get("continua") or [] if s not in via]
+        n_via = len(f.get("continua") or []) - len(aspettano)
+        if n_via and isinstance(f.get("conto"), dict):
+
+
+            c = f["conto"]
+            f = {**f, "conto": {**c, "chiusi": min(c["totale"], c["chiusi"] + n_via)}}
+        if f.get("continua") and not aspettano:
+            era_a_meta = bool(f.get("a_meta"))
+            f = {k: v for k, v in f.items() if k not in ("continua", "a_meta")}
+            if era_a_meta:
+                f["esito"] = "fatto"
+                chiuse_ora.add(f["id"])
+                if quando:
+                    f["ripartita"] = quando
+        elif f.get("continua"):
+            f = {**f, "continua": aspettano}
+        fasi.append(f)
+    out["fasi"] = fasi
+    if chiuse_ora and fatti_.get("livelli"):
+
+        out["livelli"] = [
+            (
+                {**v, "stato": "chiusa_dopo_ripartenza", "ripartita": quando}
+                if quando
+                else {**v, "stato": "fatto"}
+            )
+            if v.get("fase") in chiuse_ora and v.get("stato") == "continua"
+            else v
+            for v in fatti_["livelli"]
+        ]
+    if fatti_.get("incompleto_per_continua") and not out["continua_nel_run"]:
+        out.update(
+            esito="finito",
+            salute=SALUTE["finito"],
+            simbolo=SIMBOLO["finito"],
+            incompleto_per_continua=False,
+        )
+    return out
+
+
+def con_stadi_ripartiti_in_corso(fatti_: dict, stadi: list[str], quando: str | None) -> dict:
+    ""
+
+
+
+
+    gira = [s for s in fatti_.get("continua_nel_run") or [] if s in set(stadi or [])]
+    if not gira:
+        return fatti_
+    out = {**fatti_, "ripartenza_in_corso": {"quando": quando, "stadi": gira}}
+    fasi = []
+    cambiate: set[str] = set()
+    for f in fatti_.get("fasi") or []:
+        aspettano = f.get("continua") or []
+        if aspettano and f.get("a_meta") and all(s in gira for s in aspettano):
+            f = {k: v for k, v in f.items() if k != "a_meta"}
+            f["esito"] = "in_corso"
+            f["ripartita"] = quando
+            cambiate.add(f["id"])
+        fasi.append(f)
+    out["fasi"] = fasi
+    if cambiate and fatti_.get("livelli"):
+        out["livelli"] = [
+            {**v, "stato": "ripartita_in_corso", "ripartita": quando}
+            if v.get("fase") in cambiate and v.get("stato") == "continua"
+            else v
+            for v in fatti_["livelli"]
+        ]
+    return out
+
+
+def con_stadi_caduti(fatti_: dict, cadute: list[dict], *, riparte: bool = False) -> dict:
+    ""
+
+
+
+
+
+
+
+
+    nel = set(fatti_.get("continua_nel_run") or [])
+    gruppi = [{**g, "stadi": [x for x in g.get("stadi") or [] if x in nel]} for g in cadute or []]
+    gruppi = [g for g in gruppi if g["stadi"]]
+    if not gruppi:
+        return fatti_
+    via = [x for g in gruppi for x in g["stadi"]]
+    motivi = {**(fatti_.get("continua_motivi") or {}), **{x: "caduta" for x in via}}
+    causa = next(
+        (c for c in ("login", "accesso") if any(g.get("causa") == c for g in gruppi)),
+        gruppi[-1].get("causa") or "altro",
+    )
+    return {
+        **fatti_,
+        "continua_motivi": motivi,
+        "ripartenza_caduta": {
+            "stadi": via,
+            "ora": gruppi[-1].get("ora"),
+            "causa": causa,
+            "riparte": bool(riparte),
+            "gruppi": gruppi,
+        },
+    }
+
+
+def ora_della_fine(fatti: dict) -> str | None:
+    ""
+
+
+
+    return (
+        fatti.get("fine")
+        or fatti.get("fermo_alle")
+        or fatti.get("inizio_ultima")
+        or fatti.get("inizio")
+    )
+
+
+def _ora_hh_mm(iso: str | None) -> str:
+    ""
+    return str(iso or "")[11:16]
+
+
+def _uno_n(chiave: str, n: int) -> str:
+    ""
+    return f"{chiave}_1" if n == 1 else f"{chiave}_n"
+
+
+def _ripreso_vivo(fatti: dict) -> bool:
+    ""
+
+    return (
+        int(fatti.get("riprese") or 0) > 0
+        and bool(fatti.get("inizio_ultima"))
+        and fatti.get("inizio_ultima") != fatti.get("inizio")
+    )
 
 
 def _una_o_piu(t: dict, chiave: str, totale) -> str:
@@ -549,6 +928,8 @@ def parole(
     capsula_testi: dict | None = None,
     saltato_testi: dict | None = None,
     run_unico: dict | None = None,
+    riparte_da_solo: bool = False,
+    nome_tentativo: str | None = None,
 ) -> dict | None:
     ""
 
@@ -569,11 +950,42 @@ def parole(
         saltato_testi = saltato_testi if saltato_testi is not None else P.PASSO_SALTATO
     t = testi
     esito, tipo = fatti["esito"], fatti["tipo"]
+
+
+
+
+    chi = fatti.get("fermato_da")
+    chi_k = (
+        f"fermato_{chi}"
+        if esito == "fermato" and chi in ("app", "terminale", "richiesta", "fuori")
+        else esito
+    )
     nc = fatti.get("non_chiusi") or []
     saltati = fatti.get("saltati") or []
+
+    aspettano = list(fatti.get("continua_nel_run") or [])
+    solo_aspettano = (
+        esito == "incompleto"
+        and bool(aspettano)
+        and not nc
+        and not saltati
+        and "successo_continua_n" in t
+    )
+    motivi = fatti.get("continua_motivi") or {}
+
+
+    in_corso = fatti.get("ripartenza_in_corso") or {}
+    girano = [s for s in aspettano if s in set(in_corso.get("stadi") or [])]
+
+    caduta = fatti.get("ripartenza_caduta") or {}
+    caduti = [s for s in aspettano if s in set(caduta.get("stadi") or []) and s not in set(girano)]
+    attesa = [s for s in aspettano if s not in set(girano) and s not in set(caduti)]
+
+    per_abbonamento = bool(attesa) and all(motivi.get(s) == "senza_abbonamento" for s in attesa)
     fasi = {f["id"]: f for f in fatti.get("fasi") or []}
     fine_scarico = (fasi.get("scarico") or {}).get("fine")
-    q_fine = quando(fatti.get("fine") or fatti.get("inizio"))
+
+    q_fine = quando(ora_della_fine(fatti))
 
     def nome_di(n: dict) -> str:
         if n["tipo"] == "fonte" or n["tipo"] == "lettura":
@@ -605,7 +1017,13 @@ def parole(
     fermo_a = next((nomi[n["passo"]] for n in nc if n["tipo"] == "rilettura"), "")
 
 
-    if esito == "in_corso":
+    if esito == "in_corso" and _ripreso_vivo(fatti) and "successo_in_corso_ripreso" in t:
+
+
+        successo = t["successo_in_corso_ripreso"].format(
+            quando=quando(fatti.get("inizio")), quando_ripresa=quando(fatti.get("inizio_ultima"))
+        )
+    elif esito == "in_corso":
         successo = t["successo_in_corso"].format(quando=quando(fatti.get("inizio")))
     elif tipo == "scarico" and esito == "finito":
         successo = t["successo_scarico"].format(quando=quando(fine_scarico or fatti.get("fine")))
@@ -615,6 +1033,11 @@ def parole(
 
         successo = st["successo_1" if len(saltati) == 1 else "successo_n"].format(
             quando=q_fine, durata=durata(fatti.get("durata_s")), n=len(saltati)
+        )
+    elif solo_aspettano:
+
+        successo = t[_uno_n("successo_continua", len(aspettano))].format(
+            quando=q_fine, durata=durata(fatti.get("durata_s")), n=len(aspettano)
         )
     elif esito == "incompleto" and "successo_incompleto_con" in t and not _solo_fonti(nc):
 
@@ -630,7 +1053,9 @@ def parole(
     elif esito == "fallito":
         successo = _fermo_a(t, "successo_fallito", fermo_a, quando=q_fine)
     else:
-        successo = t[f"successo_{esito}"].format(quando=q_fine, fase=dove)
+        successo = (t.get(f"successo_{chi_k}") or t[f"successo_{esito}"]).format(
+            quando=q_fine, fase=dove
+        )
 
 
     fonti, stadi = fatti.get("fonti") or {}, fatti.get("stadi")
@@ -675,7 +1100,58 @@ def parole(
     if esito in ("finito", "incompleto") and fatti.get("da_riprendere"):
         cosa = _elenco([nome_fonte(d["fonte"]) for d in fatti["da_riprendere"]], t)
         manca = " ".join(x for x in (manca, t["riprende_dopo"].format(cosa=cosa)) if x)
-    if fatti.get("continua"):
+    if solo_aspettano:
+
+
+        pezzi = []
+        if attesa:
+            chiave = "manca_aspetta_abbonamento" if per_abbonamento else "manca_al_giro_dopo"
+            pezzi.append(
+                t[_uno_n(chiave, len(attesa))].format(
+                    elenco=_elenco([nome_stadio(s) for s in attesa], t)
+                )
+            )
+        if girano and "manca_ripartiti_in_corso_n" in t:
+
+            pezzi.append(
+                t[_uno_n("manca_ripartiti_in_corso", len(girano))].format(
+                    elenco=_elenco([nome_stadio(s) for s in girano], t),
+                    ora=_ora_hh_mm(in_corso.get("quando")),
+                )
+            )
+        if caduti and "manca_caduti_n" in t:
+
+
+            gruppi_c = caduta.get("gruppi") or [
+                {"stadi": caduti, "ora": caduta.get("ora"), "causa": caduta.get("causa")}
+            ]
+            for gr in gruppi_c:
+                quali = [x for x in gr["stadi"] if x in set(caduti)]
+                if not quali:
+                    continue
+                perche_c = t.get(f"perche_caduti_{gr.get('causa') or 'altro'}", "")
+                pezzi.append(
+                    t[
+                        _uno_n("manca_caduti" if perche_c else "manca_caduti_senza", len(quali))
+                    ].format(
+                        elenco=_elenco([nome_stadio(x) for x in quali], t),
+                        ora=_ora_hh_mm(gr.get("ora")),
+                        perche=perche_c,
+                    )
+                )
+            if any(gr.get("causa") == "login" for gr in gruppi_c):
+                pezzi.append(t["caduti_login"])
+        chiusi_r = fatti.get("ripartiti_chiusi") or {}
+        if chiusi_r.get("stadi") and "manca_ripartiti_chiusi_n" in t:
+
+            pezzi.append(
+                t[_uno_n("manca_ripartiti_chiusi", len(chiusi_r["stadi"]))].format(
+                    elenco=_elenco([nome_stadio(s) for s in chiusi_r["stadi"]], t),
+                    ora=_ora_hh_mm(chiusi_r.get("quando")),
+                )
+            )
+        manca = " ".join(x for x in (manca, *pezzi) if x)
+    elif fatti.get("continua"):
         manca = " ".join(x for x in (manca, t["manca_continua"]) if x)
     if fatti.get("discorda"):
 
@@ -706,6 +1182,61 @@ def parole(
     elif esito == "incompleto" and saltati and not nc:
 
         da_fare = st["da_fare"]
+    elif solo_aspettano and caduti and not attesa and caduta.get("riparte"):
+
+
+
+        chiave_c = {
+            "login": "da_fare_caduti_riparte_login",
+            "accesso": "da_fare_caduti_riparte_accesso",
+        }.get(caduta.get("causa") or "", "da_fare_riparte_da_solo")
+        da_fare = t[_uno_n(chiave_c, len(caduti))]
+    elif solo_aspettano and caduti and not attesa and not (ripresa and ripresa.get("possibile")):
+
+
+        chiave_c = (
+            "da_fare_caduti_login" if caduta.get("causa") == "login" else "da_fare_al_giro_dopo"
+        )
+        da_fare = t[_uno_n(chiave_c, len(caduti))]
+        azione = (
+            {"tipo": "run", "arg": "", "etichetta": run_unico["run"]}
+            if run_unico
+            else {"tipo": "full", "arg": "", "etichetta": t["run_full"]}
+        )
+    elif solo_aspettano and not attesa and not caduti:
+
+
+        pass
+    elif (
+        solo_aspettano
+        and caduti
+        and not (caduta.get("riparte") and per_abbonamento and riparte_da_solo)
+        and not (ripresa and ripresa.get("possibile"))
+    ):
+
+
+        chiave_c = (
+            "da_fare_caduti_login" if caduta.get("causa") == "login" else "da_fare_al_giro_dopo"
+        )
+        da_fare = t[_uno_n(chiave_c, len(caduti) + len(attesa))]
+        azione = (
+            {"tipo": "run", "arg": "", "etichetta": run_unico["run"]}
+            if run_unico
+            else {"tipo": "full", "arg": "", "etichetta": t["run_full"]}
+        )
+    elif solo_aspettano and per_abbonamento and riparte_da_solo:
+
+
+
+        da_fare = t[_uno_n("da_fare_riparte_da_solo", len(attesa) + len(caduti))]
+    elif solo_aspettano and not (ripresa and ripresa.get("possibile")):
+
+        da_fare = t[_uno_n("da_fare_al_giro_dopo", len(attesa))]
+        azione = (
+            {"tipo": "run", "arg": "", "etichetta": run_unico["run"]}
+            if run_unico
+            else {"tipo": "full", "arg": "", "etichetta": t["run_full"]}
+        )
     else:
         uno = nc[0] if len(nc) == 1 else None
         v = (voce(uno.get("causa_id"), uno["passo"]) if (voce and uno) else None) or {}
@@ -733,24 +1264,57 @@ def parole(
     elif esito == "finito":
         coda = c["senza_rilettura"] if tipo == "scarico" else ""
     else:
-        coda = c.get(esito) or c["non_finito"]
+        coda = c.get(chi_k) or c.get(esito) or c["non_finito"]
     if coda:
         frase = f"{frase}, {coda}"
     nome = nome_run or (t["nome_scarico"] if tipo == "scarico" else t["nome_full_run"])
     chiave_titolo = f"titolo_{'scarico' if (tipo == 'scarico' and esito == 'finito') else esito}"
-    if esito == "fallito":
-        titolo = _fermo_a(t, chiave_titolo, fermo_a, nome=nome)
+    if chi_k != esito and f"titolo_{chi_k}" in t:
+        chiave_titolo = f"titolo_{chi_k}"
+
+    def titolo_con(n: str) -> str:
+        if esito == "fallito":
+            return _fermo_a(t, chiave_titolo, fermo_a, nome=n)
+        return t[chiave_titolo].format(nome=n, stadio=fermo_a or t["nome_rilettura"])
+
+    titolo = titolo_con(nome)
+
+    di_prima = (
+        {"nome_del_tentativo": nome_tentativo, "titolo_del_tentativo": titolo_con(nome_tentativo)}
+        if nome_tentativo and nome_tentativo != nome
+        else {}
+    )
+
+
+
+    if not aspettano:
+        continua_come = ""
+    elif caduti and not attesa:
+
+
+        continua_come = "caduta_riparte" if caduta.get("riparte") else "caduta"
+    elif not attesa:
+        continua_come = "in_corso"
+    elif caduti and not (caduta.get("riparte") and per_abbonamento and riparte_da_solo):
+
+
+        continua_come = "prossimo_run"
+    elif solo_aspettano and per_abbonamento and riparte_da_solo:
+        continua_come = "riparte_da_solo"
     else:
-        titolo = t[chiave_titolo].format(nome=nome, stadio=fermo_a or t["nome_rilettura"])
+        continua_come = "prossimo_run"
     return {
+        "continua_come": continua_come,
         "righe": {"successo": successo, "manca": manca, "da_fare": da_fare, "titolo": titolo},
 
         "nome": nome,
         "nomi": nomi,
         "azione": azione,
-        "niente_da_fare": azione is None and not perche_niente,
+
+        "niente_da_fare": azione is None and not perche_niente and not solo_aspettano,
         "perche_niente": perche_niente,
         "capsula": {"frase": frase},
+        **di_prima,
     }
 
 

@@ -17,10 +17,22 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+_TOOLS = str(Path(__file__).resolve().parents[1])
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)
+import dati_propri  # noqa: E402
+
 log = logging.getLogger(__name__)
+
+
+
+CHIAVE_SEGMENTI_TITOLARE = dati_propri.carica(
+    "plaud_quality", "CHIAVE_SEGMENTI_TITOLARE", "owner_segments", facoltativa=True
+)
 
 
 @dataclass
@@ -101,7 +113,7 @@ def _segment_score(result: dict) -> float:
 
     stats = result.get("stats", {})
     total = (
-        stats.get("owner_segments", 0)
+        stats.get(CHIAVE_SEGMENTI_TITOLARE, 0)
         + stats.get("other_segments", 0)
         + stats.get("uncertain_segments", 0)
     )
@@ -174,6 +186,16 @@ def build_quality_index(proc_dir: Path) -> dict[str, TranscriptQuality]:
         return {}
 
     results = json.loads(results_file.read_text(encoding="utf-8"))
+    return indice_da_risultati(results, proc_dir)
+
+
+def indice_da_risultati(results: list, proc_dir: Path) -> dict[str, TranscriptQuality]:
+    ""
+
+
+
+
+
     index: dict[str, TranscriptQuality] = {}
 
     for result in results:
@@ -187,6 +209,23 @@ def build_quality_index(proc_dir: Path) -> dict[str, TranscriptQuality]:
     log.info("Built quality index: %d transcripts, avg score %.3f", len(index), _avg_score(index))
 
     return index
+
+
+def indice_se_vecchio(proc_dir: Path) -> bool:
+    ""
+
+
+
+
+
+    risultati = proc_dir / "_full_results_v2.json"
+    indice = proc_dir / _INDEX_FILENAME
+    if not risultati.exists():
+        return False
+    if indice.exists() and indice.stat().st_mtime >= risultati.stat().st_mtime:
+        return False
+    build_quality_index(proc_dir)
+    return True
 
 
 def load_quality_index(proc_dir: Path) -> dict[str, float]:

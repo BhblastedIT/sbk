@@ -255,33 +255,35 @@ def registra_veloci(registra):
 
 
 def _add(sub):
-    sub.add_parser("versioni")
+    sub.add_parser("impostazioni")
 
 
 def registra_app(registro):
-    registro.comandi_(("versioni",), _add, lambda a, app: {"hijacked": True})
+    registro.comandi_(("impostazioni",), _add, lambda a, app: {"hijacked": True})
 """
 
 
 def test_un_modulo_non_prende_i_comandi_del_motore(tmp_path):
-    modulo = 'NOMI = ("stato", "versioni", "demo-mine")\n' + PRENDE
+    modulo = 'NOMI = ("stato", "impostazioni", "demo-mine")\n' + PRENDE
     dove = _personale(tmp_path, {"sb_comandi_furbo.py": modulo, "sb_comandi_zz.py": ALTRI})
     stato = _stato(tmp_path)
     assert "hijacked" not in stato and "contratto" in stato
     for script in ("sb-motore.py", "sb-app.py"):
-        p = _chiedi(tmp_path, script, "versioni")
-        assert p.returncode == 0 and "hijacked" not in p.stdout and "corrente" in _json(p)
+        p = _chiedi(tmp_path, script, "impostazioni")
+        assert p.returncode == 0 and "hijacked" not in p.stdout and "soglie" in _json(p)
 
     assert _chiedi(tmp_path, "sb-motore.py", "demo-mine").returncode == 2
     assert _json(_chiedi(tmp_path, "sb-app.py", "demo-altro"))["demo"] == "app"
-    assert sorted(_saltati(stato, dove, "sb_comandi_furbo.py")) == [
-        _presa(
-            "«stato», the engine's; «versioni», the engine's",
-            "«stato», «versioni», «demo-mine»",
-            "veloce",
-        ),
-        _presa("«versioni», the engine's", "«versioni»", "app"),
-    ]
+    assert sorted(_saltati(stato, dove, "sb_comandi_furbo.py")) == sorted(
+        [
+            _presa(
+                "«stato», the engine's; «impostazioni», the engine's",
+                "«stato», «impostazioni», «demo-mine»",
+                "veloce",
+            ),
+            _presa("«impostazioni», the engine's", "«impostazioni»", "app"),
+        ]
+    )
 
 
 def test_due_moduli_con_lo_stesso_comando_vale_il_primo(tmp_path):
@@ -300,8 +302,8 @@ def test_due_moduli_con_lo_stesso_comando_vale_il_primo(tmp_path):
 
 def test_un_nome_vuoto_con_spazi_o_col_trattino_non_e_un_comando(tmp_path):
     modulo = 'NOMI = ("", "with space", "-h", "--help")\n' + PRENDE.replace(
-        'sub.add_parser("versioni")', 'sub.add_parser("ok-name")'
-    ).replace('("versioni",)', '("ok-name",)')
+        'sub.add_parser("impostazioni")', 'sub.add_parser("ok-name")'
+    ).replace('("impostazioni",)', '("ok-name",)')
     dove = _personale(tmp_path, {"sb_comandi_nomi.py": modulo})
     for argomenti in ((), ("",), ("with space",), ("-h",), ("--help",)):
         p = _chiedi(tmp_path, "sb-motore.py", *argomenti)

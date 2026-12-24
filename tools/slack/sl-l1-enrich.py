@@ -37,16 +37,20 @@ import pandas as pd
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
+import dati_propri  # noqa: E402
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+
+_SPAZIO_CLIENTI = "of the clients' workspace"
+
 from sbk_config import (  # noqa: E402
     DATA_ROOT,
-    NICKNAME_ALIASES,
     PERSONIO_PROCESSED_DIR,
     SLACK_CHANNEL_INDEX_FILE,
     SLACK_CHANNELS_FILE,
     SLACK_CONVERSATIONS_DIR,
     SLACK_DIR,
-    SLACK_USER_NAMES,
-    is_own_name,
     mark_last_run,
     safe_write_json,
     safe_write_parquet,
@@ -119,9 +123,7 @@ DEACTIVATED_RE = re.compile(r"^deactivateduser\d*$", re.IGNORECASE)
 
 
 
-
-# Fixed names for ids Slack no longer resolves: sbk.config.json "slack.user_names".
-VERIFIED_UID_NAMES: dict[str, str] = dict(SLACK_USER_NAMES)
+VERIFIED_UID_NAMES: dict[str, str] = dati_propri.carica("sl-l1-enrich", "VERIFIED_UID_NAMES", {})
 
 
 
@@ -588,10 +590,8 @@ def _resolve_mpdm_slugs(
     known_slugs = {}
 
 
-
-    # Handles you declared in sbk.config.json "nickname_aliases" (e.g. {"samd": "sam demo"});
-    # nothing is built in. The Personio map below adds the rest.
-    known_slugs.update({k: v.title() for k, v in NICKNAME_ALIASES.items() if " " not in k})
+    static_slugs = dati_propri.carica("sl-l1-enrich", "SLUG_NOTI", {})
+    known_slugs.update(static_slugs)
 
 
     for local, name in personio_map.items():
@@ -768,7 +768,7 @@ def parse_all_conversations() -> tuple[list[dict], dict]:
         log.info(f"  Older copies of the same channel read once: {doppi_saltati}")
     if chat_cliente_saltate:
         log.info(
-            f"  Excluded conversations skipped (files stay on disk): {chat_cliente_saltate}"
+            f"  Client chats {_SPAZIO_CLIENTI} skipped (files stay on disk): {chat_cliente_saltate}"
         )
 
     return conversations, channels_meta
@@ -1289,7 +1289,7 @@ def build_channel_texts(
         dm_with = ""
         if channel_type == "dm":
             users_in_conv = {m.get("user", "") for m in real_messages if m.get("user")}
-            others = [u for u in users_in_conv if not is_own_name(str(uid_lookup.get(u, u)))]
+            others = [u for u in users_in_conv if uid_lookup.get(u, u) != _NOME_PROPRIETARIO]
             if others:
                 dm_with = uid_lookup.get(others[0], others[0])
 

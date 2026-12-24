@@ -3,6 +3,8 @@
 speaker, with topic and, on request, the first lines of the transcript.
 """
 
+
+
 from __future__ import annotations
 
 import argparse
@@ -19,6 +21,12 @@ import sbk_config as cfg  # noqa: E402
 DEEP = cfg.DATA_ROOT / "l3" / "nlp" / "deep-facts.parquet"
 REL = cfg.DATA_ROOT / "l3" / "nlp" / "relationship-facts.parquet"
 PLAUD = cfg.DATA_ROOT / "plaud" / "raw"
+
+
+_CHI_REGISTRA = (
+    "      person. And it's not necessarily whoever records. Recognising them belongs to whoever was there."
+)
+_CHI_REGISTRA_SEGUITO = ""
 
 
 _PREFISSO = re.compile(r"^\d{4}-\d{2}-\d{2}[_ ]+\d{2}-\d{2}\s*")
@@ -142,7 +150,9 @@ def main() -> int:
 
     print("  ⚠️  No identity is assigned: «Speaker 1» is a RELATIVE label to the single")
     print("      recording, so two «Speaker 1» from two different days are not the same")
-    print("      person. And it is not whoever records. Recognition is up to those who were there.")
+    print(_CHI_REGISTRA)
+    if _CHI_REGISTRA_SEGUITO:
+        print(_CHI_REGISTRA_SEGUITO)
     if a.json:
         Path(a.json).write_text(json.dumps(regs, ensure_ascii=False, indent=1))
         print(f"\n  dossier saved to {a.json}")

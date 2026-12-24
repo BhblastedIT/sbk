@@ -22,13 +22,10 @@ BACKUP = cfg.DATA_ROOT / "clickup" / "backup" / "spaces"
 
 
 
-BACKUPS = [BACKUP, cfg.DATA_ROOT / "clickup" / "backup-confidential" / "spaces"]
+
+BACKUPS = [BACKUP]
 # the other workspaces of a multi-workspace backup (clickup/backup-<id>/, see cu-l0-backup.py)
-BACKUPS += sorted(
-    p / "spaces"
-    for p in (cfg.DATA_ROOT / "clickup").glob("backup-*")
-    if p.is_dir() and p.name != "backup-confidential"
-)
+BACKUPS += sorted(p / "spaces" for p in (cfg.DATA_ROOT / "clickup").glob("backup-*") if p.is_dir())
 DEST = cfg.DATA_ROOT / "clickup" / "processed"
 
 
@@ -273,10 +270,16 @@ def rileggi(solo_aperti: bool = False) -> dict:
 
 
 def main() -> int:
+
+
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
     ap = argparse.ArgumentParser(
-        description=(
+        description=F(
+            __doc__,
             "ClickUp L1: rereads the local ClickUp backup (cu-l0-backup.py) and writes tasks, "
-            "people and documents as parquet files"
+            "people and documents as parquet files",
         )
     )
     ap.add_argument(

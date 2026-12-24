@@ -72,6 +72,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 from knowledge_schema import (  # noqa: E402  (path bootstrap must precede import)
     FactObservation,
     FactSource,
@@ -95,16 +96,12 @@ log = logging.getLogger("xs-l4-compact")
 
 
 MEGA_ORG_PLACEHOLDER_IDS: frozenset[str] = frozenset(
-    {
-        "person_00000000",
-        "person_00000000",
-        "person_00000000",
-        "person_00000000",
-        "person_00000000",
-    }
+    dati_propri.carica("xs-l4-compact-observations", "MEGA_ORG_PLACEHOLDER_IDS", [])
 )
 
 DEFAULT_GATE0A_REGISTRY = KNOWLEDGE_DIR / "reclassification" / "gate0a-person-to-org.jsonl"
+
+_ESEMPI_MEGA_ORG = " (your largest organisations)"
 
 
 
@@ -432,7 +429,20 @@ def iter_entity_files(entities_dir: Path, etypes: list[str], entity_id: str | No
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    ap = argparse.ArgumentParser(
+        description=F(
+            __doc__,
+            "L4, run by hand: compacts repeated readings of the same source row into one observation per fact (dry run unless --apply).",
+        )
+    )
     ap.add_argument(
         "--apply",
         action="store_true",
@@ -468,7 +478,7 @@ def main() -> int:
     ap.add_argument(
         "--include-megaorg",
         action="store_true",
-        help="ALSO compact the mega-orgs (your largest organisations) that are normally skipped. "
+        help=f"ALSO compact the mega-orgs{_ESEMPI_MEGA_ORG} that are normally skipped. "
         "Safe: grouping is by (entity_id,attribute,value), no identity merge; "
         "it does not affect GATE 0a reclassification (which concerns where the profile lives).",
     )

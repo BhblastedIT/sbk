@@ -1,0 +1,23 @@
+{
+  "AMBIGUOUS_PREFIXES": [],
+  "DOMAIN_ALIASES": {},
+  "MANUAL_MERGES": [
+    {
+      "canonical_name": "Persona Fusa Esempio",
+      "emails": [
+        "persona.fusa@posta-uno.example",
+        "persona.fusa@lavoro-uno.example",
+        "pf@lavoro-due.example"
+      ],
+      "reason": "same phone number on the two contact cards (fake example)"
+    }
+  ],
+  "NAME_OVERRIDES": {},
+  "NOMI_DI_CONTROLLO_DRY_RUN": [],
+  "COGNOMI_IN_PIU": [
+    "de cognomefinto"
+  ],
+  "SCHEMI_NON_PERSONA_IN_PIU": [
+    "^(azienda finta)"
+  ]
+}

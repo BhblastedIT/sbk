@@ -34,20 +34,19 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 from pipeline_decorator import pipeline_step  # noqa: E402
 
-from sbk_config import OWN_NAMES_NORMALIZED, SLACK_DIR, safe_write_parquet  # noqa: E402
+from sbk_config import SLACK_DIR, safe_write_parquet  # noqa: E402
 
 INPUT_FILE = SLACK_DIR / "interactions-slack.parquet"
 OUTPUT_FILE = SLACK_DIR / "daily-stats.parquet"
 
+OWNER_NAME = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+
+_TITOLARE = "the owner"
 
 log = logging.getLogger("slack-daily-stats")
-
-
-def _is_owner(names: pd.Series) -> pd.Series:
-    """Rows whose sender is you (sbk.config.json owner / own_names)."""
-    return names.fillna("").astype(str).str.strip().str.lower().isin(OWN_NAMES_NORMALIZED)
 
 
 
@@ -76,7 +75,7 @@ def compute_daily_stats(df: pd.DataFrame) -> pd.DataFrame:
         )
 
 
-    owner = df[_is_owner(df["from_user"])].copy()
+    owner = df[df["from_user"] == OWNER_NAME].copy()
     if owner.empty:
         return pd.DataFrame(
             columns=[
@@ -102,7 +101,7 @@ def compute_daily_stats(df: pd.DataFrame) -> pd.DataFrame:
 
 
     replies = df[
-        _is_owner(df["from_user"]) & (df["message_type"].isin(["reply", "mention"]))
+        (df["from_user"] == OWNER_NAME) & (df["message_type"].isin(["reply", "mention"]))
     ].copy()
     if not replies.empty:
         replies["date"] = pd.to_datetime(replies["timestamp"], errors="coerce").dt.date
@@ -151,7 +150,7 @@ def main():
     log.info("Computed stats for %d days", len(daily))
 
     if daily.empty:
-        log.warning("No messages of yours found (check owner and own_names in sbk.config.json) — skipping write")
+        log.warning(f"No data for {_TITOLARE} — skipping write")
         return
 
 

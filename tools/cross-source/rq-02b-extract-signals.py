@@ -42,15 +42,14 @@ def main():
     matcher = None
     cm_path = ENRICHED_DIR / "contacts-merged.parquet"
     if cm_path.exists():
-        if RQ_NAME_MATCHING_INDEX.exists():
-            matcher = NameMatcher.load_index(RQ_NAME_MATCHING_INDEX)
-            log.info("Loaded name matching index from %s", RQ_NAME_MATCHING_INDEX)
-        else:
-            matcher = NameMatcher(contacts_merged_path=cm_path)
-            log.info("Built name matcher from contacts-merged (%s)", matcher.get_stats())
 
-            RQ_DIR.mkdir(parents=True, exist_ok=True)
-            matcher.save_index(RQ_NAME_MATCHING_INDEX)
+        matcher, rifatto = NameMatcher.da_indice_o_rifatto(
+            cm_path, RQ_NAME_MATCHING_INDEX, scrivi=not args.dry_run
+        )
+        if rifatto:
+            log.info("Built name matcher from contacts-merged (%s)", matcher.get_stats())
+        else:
+            log.info("Loaded name matching index from %s", RQ_NAME_MATCHING_INDEX)
     else:
         log.warning("No contacts-merged.parquet found")
 

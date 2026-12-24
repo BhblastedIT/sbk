@@ -118,7 +118,7 @@ def _get_access_token(account_name: str) -> tuple[str | None, str | None]:
     try:
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
-        from secrets_adapter import get_secret
+        from secrets_adapter import SegretoNonLeggibile, get_secret
     except ImportError:
         log.error("Missing dependencies: google-auth, secrets_adapter")
         return None, None
@@ -133,7 +133,14 @@ def _get_access_token(account_name: str) -> tuple[str | None, str | None]:
     acc = accounts[account_name]
     email = acc.get("email", f"{account_name}@gmail.com")
 
-    refresh_token = get_secret("sbk-gmail", account_name)
+
+
+
+    try:
+        refresh_token = get_secret("sbk-gmail", account_name)
+    except SegretoNonLeggibile as e:
+        log.warning(e.riga_ripiego())
+        refresh_token = None
     if not refresh_token:
         refresh_token = acc.get("refresh_token")
     if not refresh_token:

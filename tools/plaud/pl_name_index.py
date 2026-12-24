@@ -54,11 +54,18 @@ _NAME_ATTRS = frozenset(
 
 
 
+
+
+
+
+
+
+
 _COMPOSITE_RE = re.compile(
     r"""
-    ,                    |  # comma: "Sam, Mia" / "Clutch, Agency Partner"
-    \s+/\s+              |  # slash: "Mario / Dana"
-    \s+&\s+             |  # spaced ampersand: "Sam & Mia"
+    ,                    |  # comma
+    \s+/\s+              |  # slash
+    \s+&\s+             |  # spaced ampersand
     \band\b(?=\s+\w)    |  # English "and" followed by a word
     \s+\be\b\s+            # isolated Italian "e" between two words
     """,

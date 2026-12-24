@@ -58,6 +58,13 @@ from pathlib import Path
 
 
 
+_TOOLS = str(Path(__file__).resolve().parent.parent)
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)
+from titolare import T  # noqa: E402
+
+
+
 
 MIN_DELAY_SECONDS = 45.0
 MAX_DELAY_SECONDS = 120.0
@@ -169,12 +176,12 @@ class LinkedInSafetyGuard:
         if session_cap > DEFAULT_SESSION_CAP:
             raise ValueError(
                 f"session_cap {session_cap} exceeds policy max {DEFAULT_SESSION_CAP}; "
-                "raising requires an explicit override + the account owner's confirmation"
+                f"raising requires an explicit override + {T.en.di} confirmation"
             )
         if daily_cap > DEFAULT_DAILY_CAP:
             raise ValueError(
                 f"daily_cap {daily_cap} exceeds policy max {DEFAULT_DAILY_CAP}; "
-                "raising requires an explicit override + the account owner's confirmation"
+                f"raising requires an explicit override + {T.en.di} confirmation"
             )
         self.session_cap = int(session_cap)
         self.daily_cap = int(daily_cap)
@@ -201,7 +208,7 @@ class LinkedInSafetyGuard:
             sys.stderr.write(
                 "[li_safety] KILL-SWITCH ACTIVE. Refusing to start.\n"
                 f"  lock:   {KILLSWITCH_LOCK}\n  reason: {reason}\n  since:  {ts}\n"
-                "  Remove the lock manually (account owner) to resume.\n"
+                f"  Remove the lock manually ({T.en.nome}) to resume.\n"
             )
             raise KillSwitchTripped(reason)
 

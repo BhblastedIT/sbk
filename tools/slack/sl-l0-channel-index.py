@@ -29,7 +29,7 @@ if str(_TOOLS_DIR) not in sys.path:
 _PROJECT_ROOT = _TOOLS_DIR.parent
 load_dotenv(_PROJECT_ROOT / ".env", override=True)
 
-from secrets_adapter import get_secret  # noqa: E402
+from secrets_adapter import SegretoNonLeggibile, get_secret  # noqa: E402
 
 from sbk_config import (  # noqa: E402
     DATA_ROOT,
@@ -48,9 +48,22 @@ RETRY_BACKOFF = 5
 log = logging.getLogger("slack-idx")
 
 
+def _voce_slack(conto: str) -> str | None:
+    ""
+
+
+
+
+    try:
+        return get_secret("sbk-slack", conto)
+    except SegretoNonLeggibile as e:
+        log.warning(e.riga_ripiego())
+        return None
+
+
 def get_user_token() -> str | None:
     """Your user token (xoxp-): Keychain sbk-slack/user-token, then SLACK_USER_TOKEN."""
-    token = get_secret("sbk-slack", "user-token")
+    token = _voce_slack("user-token")
     if token and token.startswith("xoxp-"):
         log.debug("Using user-token from Keychain")
         return token

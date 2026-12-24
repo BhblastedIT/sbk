@@ -1,0 +1,7 @@
+# ID: a1000000000000000000000000000002
+# Date: 2026-11-21
+# Duration: 12m
+
+[00:02 - 00:27] Speaker 1: Ciao, ti chiamo per l'appuntamento di lunedì.
+[00:22 - 00:47] Speaker 2: Va bene, spostiamolo al pomeriggio se possibile.
+[00:42 - 01:07] Speaker 1: Benissimo, ci vediamo lunedì alle quindici.

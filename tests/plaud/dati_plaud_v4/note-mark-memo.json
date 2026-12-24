@@ -1,0 +1,44 @@
+[
+ {
+  "timestamp": 340620,
+  "mark_type": 4,
+  "mark_content": "Highlighted. Available after transcription.",
+  "mark_type_string": null,
+  "content": null,
+  "title": null,
+  "expanded_content": null,
+  "picture_link": null,
+  "link_expire_timestamp": null,
+  "picture_local_path": null,
+  "picture_full_url": null,
+  "is_user_edited": null
+ },
+ {
+  "timestamp": 58320,
+  "mark_type": 4,
+  "mark_type_string": null,
+  "content": null,
+  "title": null,
+  "expanded_content": null,
+  "picture_link": "permanent/finto/foto.jpg",
+  "link_expire_timestamp": null,
+  "picture_local_path": null,
+  "picture_full_url": null,
+  "is_user_edited": null,
+  "mark_content": "Frase finta che Plaud scrive sul punto"
+ },
+ {
+  "timestamp": 4542128,
+  "mark_type": 3,
+  "mark_type_string": null,
+  "content": null,
+  "title": null,
+  "expanded_content": null,
+  "picture_link": null,
+  "link_expire_timestamp": null,
+  "picture_local_path": null,
+  "picture_full_url": null,
+  "is_user_edited": null,
+  "mark_content": "qui parla la persona finta"
+ }
+]

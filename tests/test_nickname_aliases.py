@@ -15,6 +15,10 @@ def _ricarica(monkeypatch, tmp_path, cfg: dict):
     path.write_text(json.dumps(cfg), encoding="utf-8")
     monkeypatch.setenv("SBK_CONFIG", str(path))
     monkeypatch.setenv("SBK_DATA_ROOT", str(tmp_path / "data"))
+    # an empty folder of your own data: the tests look at the code and sbk.config.json only (the shared fixture
+    # points the own data at placeholder nicknames)
+    (tmp_path / "privato").mkdir(exist_ok=True)
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path / "privato"))
     import sbk_config
 
     importlib.reload(sbk_config)

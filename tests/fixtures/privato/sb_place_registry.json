@@ -1,0 +1,70 @@
+{
+  "_doc": "Voce finta del registro dei posti per le prove: organizzazioni inventate, stessa forma del registro vero (che vive fuori dal repo, tools/dati_propri.py, file intero sb_place_registry.json).",
+  "organizations": [
+    {
+      "slug": "sbk",
+      "names": [
+        "sbk",
+        "second brain"
+      ],
+      "kind": "sistema",
+      "parent": null,
+      "sensitive": false,
+      "sensitive_projects": [
+        "finanze-prova"
+      ],
+      "repos": [
+        "SBK"
+      ],
+      "clickup_space": [],
+      "kb_entity_id": null
+    },
+    {
+      "slug": "personal",
+      "names": [
+        "personale"
+      ],
+      "kind": "persona",
+      "parent": null,
+      "sensitive": true,
+      "sensitive_projects": [],
+      "repos": [],
+      "clickup_space": [],
+      "kb_entity_id": null
+    },
+    {
+      "slug": "azienda-alfa",
+      "names": [
+        "azienda alfa",
+        "alfa"
+      ],
+      "kind": "azienda",
+      "parent": null,
+      "sensitive": false,
+      "sensitive_projects": [
+        "legale"
+      ],
+      "repos": [
+        "alfa-sito"
+      ],
+      "clickup_space": [],
+      "kb_entity_id": "o_00000001"
+    },
+    {
+      "slug": "cliente-beta",
+      "names": [
+        "cliente beta"
+      ],
+      "kind": "cliente",
+      "parent": "azienda-alfa",
+      "sensitive": true,
+      "sensitive_projects": [],
+      "repos": [],
+      "clickup_space": [],
+      "kb_entity_id": null
+    }
+  ],
+  "legacy": {
+    "alfa-vecchia": "azienda-alfa"
+  }
+}

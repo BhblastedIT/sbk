@@ -27,10 +27,42 @@ from pathlib import Path
 from sbk_config import DATA_ROOT
 
 
+
+
+if str(Path(__file__).resolve().parent / "secondbrain") not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parent / "secondbrain"))
+from sb_lingua import F  # noqa: E402
+
+
+def _sigla_dell_edizione() -> str:
+    ""
+
+
+    import importlib.util
+
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "sb_nome_app", Path(__file__).resolve().parent / "secondbrain" / "sb_nome_app.py"
+        )
+        modulo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        return str(modulo.SIGLA)
+
+    except Exception:  # noqa: BLE001
+        return "SB"
+
+
+
+SIGLA_APP = _sigla_dell_edizione()
+
+
 LOCK_RUN_APP = DATA_ROOT / "system" / "secondbrain-run.lock"
 
 LOCKS_PIPELINE = ("pipeline-run", "l0-refresh")
-NOMI = {"pipeline-run": "a re-read of the pipeline", "l0-refresh": "the download run"}
+NOMI = {
+    "pipeline-run": F("una rilettura della pipeline", "a pipeline re-read"),
+    "l0-refresh": F("il giro dello scarico", "the download run"),
+}
 
 
 def tenuto(percorso: Path) -> bool:
@@ -65,7 +97,12 @@ def chi_gira(
             dentro = json.loads(LOCK_RUN_APP.read_text(encoding="utf-8") or "{}")
         except (OSError, ValueError):
             dentro = {}
-        chi.append(f"a run of the SBK app ({dentro.get('etichetta') or 'run'})")
+        chi.append(
+            F(
+                f"un run dell'app {SIGLA_APP} ({dentro.get('etichetta') or 'run'})",
+                f"an app run ({dentro.get('etichetta') or 'run'})",
+            )
+        )
     for nome in locks:
         if not tenuto(DATA_ROOT / ".locks" / f"{nome}.lock"):
             continue

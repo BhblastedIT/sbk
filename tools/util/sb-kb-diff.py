@@ -3,6 +3,10 @@
 changed and how many facts each gained or lost (snap writes a snapshot; diff compares two).
 """
 
+
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -20,6 +24,12 @@ if str(PROJECT / "tools") not in sys.path:
     sys.path.insert(0, str(PROJECT / "tools"))
 
 import sbk_config as cfg  # noqa: E402
+
+
+
+if str(PROJECT / "tools" / "secondbrain") not in sys.path:
+    sys.path.append(str(PROJECT / "tools" / "secondbrain"))
+from sb_lingua import F  # noqa: E402
 
 KB = cfg.DATA_ROOT / "knowledge"
 ENTITIES = KB / "entities"
@@ -354,7 +364,7 @@ def diff(pa: Path, pb: Path, json_out: bool, max_lista: int) -> int:
     for k, label in (
         ("entita", "entities"),
         ("gruppi", "group-records"),
-        ("fatti", "facts"),
+        ("fatti", F("fatti", "facts")),
         ("chiusi", "closed facts"),
     ):
         a_, b_ = A.get(k, 0), B.get(k, 0)
@@ -386,7 +396,7 @@ def diff(pa: Path, pb: Path, json_out: bool, max_lista: int) -> int:
     print("  TO READ (allowed, but reviewed — I4/I5)")
     etichette = {
         "chiusure_nuove": "new closures (EVERY line must be acknowledged: it's the defense against false CLOSED)",
-        "riaperture": "reopenings",
+        "riaperture": F("riaperture", "reopenings"),
         "entita_nuove": "new entities",
         "gruppi_risolti": "groups resolved (fewer: good)",
         "fatti_spostati": "facts moved between entities",

@@ -36,7 +36,7 @@ def _rec(month: str, name: str = "alex") -> dict:
         "id": f"r-{month}",
         "data": f"{month}-15T10:00:00",
         "voci": [
-            {"slot": 0, "prov": "Plaud o il proprietario", "nome": name, "classe": "nome"},
+            {"slot": 0, "prov": giudizio.PROV_PLAUD_O_TITOLARE, "nome": name, "classe": "nome"},
         ],
     }
 

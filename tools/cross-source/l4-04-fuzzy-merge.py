@@ -45,6 +45,13 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from confrontabile import ENV_BLOCCA, blocca_attivo, giudica  # noqa: E402
 from journal_fusioni import Journal  # noqa: E402
 
+
+
+_MOTORE = str(_TOOLS_DIR / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
+
 log = logging.getLogger("sbk-l4-04-fuzzy-merge")
 
 
@@ -830,7 +837,8 @@ def _e_casella():
         from confrontabile import _sb_persone
 
         return _sb_persone().e_casella
-    except Exception:  # pragma: no cover - dipende dal disco
+
+    except Exception:  # pragma: no cover
         return None
 
 
@@ -1156,12 +1164,13 @@ def main():
 
 
     censo_chiavi = censisci_chiavi_forti(entities)
-    log.info(
+
+    riga_censo = F(
+        "Chiavi forti: %d su %d entita' (%.2f%%). Il bersaglio non e' il 100%%.",
         "Strong keys: %d of %d entities (%.2f%%). The target is not 100%%.",
-        censo_chiavi["forte"],
-        censo_chiavi["su"],
-        censo_chiavi["forte_pct"],
     )
+    campi_censo = ("forte", "su", "forte_pct")
+    log.info(riga_censo, *(censo_chiavi[k] for k in campi_censo))
     log.info(
         "  weak identifier (NEVER merges): %d · no identifier: %d",
         censo_chiavi["debole"],

@@ -1,0 +1,28 @@
+{
+ "status": 0,
+ "msg": "success",
+ "data": {
+  "items": [
+   {
+    "file_transcription_status": null,
+    "node_id": "n_00000000000000000000000000000000",
+    "parent_id": "n_11111111111111111111111111111111",
+    "file_id": "of_5c5c5c5c000000000000000000000003",
+    "name": "Fallita su Plaud",
+    "duration_ms": 9778000,
+    "created_at_show_ms": 1780000000000,
+    "updated_at_show_ms": 1780000500007,
+    "parent_folder": {
+     "folder_id": "n_11111111111111111111111111111111",
+     "name": "Recordings",
+     "system_folder_type": 1
+    },
+    "status": 1,
+    "version_ms": 1780000500000,
+    "file_task_status": null,
+    "safe_scan": 0
+   }
+  ],
+  "next_cursor": null
+ }
+}

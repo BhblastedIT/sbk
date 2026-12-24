@@ -22,13 +22,14 @@ is wrong (exit 1); removes the alert file when all is well (exit 0). No model ca
 
 
 
+
+
 from __future__ import annotations
 
 import argparse
 import importlib.util
 import logging
 import os
-import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -66,32 +67,19 @@ def _notify(msg: str) -> None:
         log.warning("could not write the alert file: %s", e)
 
 
+
+
     try:
-        r = subprocess.run(
-            [
-                "osascript",
-                "-e",
-                "on run argv",
-                "-e",
-                "display notification (item 1 of argv) with title (item 2 of argv)",
-                "-e",
-                "end run",
-                "--",
-                msg[:200],
-                "SBK L3 staleness",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if r.returncode != 0:
-            log.warning(
-                "notice not shown, osascript exited %s (%s)",
-                r.returncode,
-                (r.stderr or "").strip()[:160],
-            )
-    except Exception:
-        pass
+        _comune().notify_macos("SBK L3 staleness", msg[:200], subtitle="Pipeline SBK")
+    except Exception as e:  # noqa: BLE001
+        log.warning("notification not sent, %s", type(e).__name__)
+
+
+def _comune():
+    ""
+    import xs_l3_common
+
+    return xs_l3_common
 
 
 def main() -> None:

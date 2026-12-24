@@ -1,12 +1,73 @@
 #!/usr/bin/env python3
-"""Attio CRM download: records of every object, lists, notes, meetings, call transcripts, tasks and the workspace
-metadata, through the Attio API key, for the primary workspace and the extra ones in sbk.config.json.
-"""
+""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 import argparse
 import json
 import logging
 import os
+import shutil
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -28,11 +89,12 @@ except ImportError:
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+
+import dati_propri  # noqa: E402
+from attio import at_spazi  # noqa: E402
 
 from sbk_config import (
-    ATTIO_EXTRA_WORKSPACES,
-    ATTIO_PRIMARY_WORKSPACE,
     DATA_ROOT,
     compute_record_hash,
     get_last_run,
@@ -46,26 +108,22 @@ from sbk_config import (
 
 
 
-# The primary workspace (label "primary", key ATTIO_API_KEY, data in attio/)
-# plus the extra ones listed in sbk.config.json "attio.extra_workspaces"
-# (key in Keychain sbk-attio/<label>, data in attio-<label>/).
+SPAZI = at_spazi.spazi()
 WORKSPACES: dict[str, tuple[str, Path]] = {
-    ATTIO_PRIMARY_WORKSPACE: ("primary", DATA_ROOT / "attio"),
-    **{
-        label: (name or label, DATA_ROOT / f"attio-{label}")
-        for label, name in ATTIO_EXTRA_WORKSPACES.items()
-        if label != ATTIO_PRIMARY_WORKSPACE
-    },
+    s.chiave: (s.nome, DATA_ROOT / s.cartella) for s in SPAZI
 }
-WORKSPACE = os.environ.get("SBK_ATTIO_WORKSPACE") or ATTIO_PRIMARY_WORKSPACE
+
+
+_SPAZIO_PREDEFINITO: str = dati_propri.carica(
+    "at-l0-download", "SPAZIO_PREDEFINITO", "", facoltativa=True
+) or next(iter(WORKSPACES), "")
+WORKSPACE = os.environ.get("SBK_ATTIO_WORKSPACE", _SPAZIO_PREDEFINITO)
 if WORKSPACE not in WORKSPACES:
-    sys.exit(
-        f"unknown Attio workspace: {WORKSPACE} (known: {', '.join(WORKSPACES)}). "
-        "Extra workspaces go in sbk.config.json under attio.extra_workspaces."
-    )
+    sys.exit(f"unknown Attio workspace: {WORKSPACE} (known: {', '.join(WORKSPACES)})")
+SPAZIO = at_spazi.per_chiave(WORKSPACE, SPAZI)
 ATTIO_DIR = WORKSPACES[WORKSPACE][1]
 
-MARK_KEY = "attio" if WORKSPACE == ATTIO_PRIMARY_WORKSPACE else f"attio-{WORKSPACE}"
+MARCA = SPAZIO.marca
 
 METADATA_DIR = ATTIO_DIR / "metadata"
 LOOKUPS_DIR = ATTIO_DIR / "lookups"
@@ -76,35 +134,62 @@ MULTI_SEP = "|||"
 log = logging.getLogger("at-l0-download")
 
 
-def get_api_key() -> str:
+def chiave_api() -> str | None:
     ""
 
-    if WORKSPACE != ATTIO_PRIMARY_WORKSPACE:
+
+
+
+
+
+    if SPAZIO.variabile_ambiente:
+        key = os.environ.get(SPAZIO.variabile_ambiente)
+        if key:
+            return key
+    try:
         from secrets_adapter import get_secret
 
-        key = get_secret("sbk-attio", WORKSPACE)
-        if key:
-            return key
-        log.error(f"Attio key for '{WORKSPACE}' missing (Keychain sbk-attio/{WORKSPACE})")
-        sys.exit(1)
-    key = os.environ.get("ATTIO_API_KEY")
+        return get_secret(at_spazi.SERVIZIO_PORTACHIAVI, SPAZIO.portachiavi) or None
+
+    except Exception as e:  # noqa: BLE001
+        log.warning(f"Keychain not read for '{WORKSPACE}': {type(e).__name__}")
+        return None
+
+
+def get_api_key() -> str:
+    ""
+    key = chiave_api()
     if key:
         return key
-
-
-    claude_json = Path.home() / ".claude.json"
-    if claude_json.exists():
-        cfg = json.loads(claude_json.read_text())
-        mcp = cfg.get("mcpServers", {}).get("attio", {})
-        key = mcp.get("env", {}).get("ATTIO_API_KEY")
-        if key:
-            return key
-
     log.error(
-        "ATTIO_API_KEY not found in env or ~/.claude.json: put it in .env "
-        "(docs/CONNECTING.md#attio); nothing downloaded"
+        f"Attio key for '{WORKSPACE}' missing "
+        f"(Keychain {at_spazi.SERVIZIO_PORTACHIAVI}/{SPAZIO.portachiavi})"
     )
     sys.exit(1)
+
+
+def _ricevuta_chiave(presente: bool) -> None:
+    ""
+
+    ATTIO_DIR.mkdir(parents=True, exist_ok=True)
+    (ATTIO_DIR / "_chiave.json").write_text(
+        json.dumps(
+            {
+                "spazio": SPAZIO.nome,
+                "chiave": "presente" if presente else "assente",
+                "portachiavi": f"{at_spazi.SERVIZIO_PORTACHIAVI}/{SPAZIO.portachiavi}",
+                "at": datetime.now(UTC).isoformat(),
+            },
+            indent=2,
+        )
+    )
+
+
+def _gia_scaricato() -> bool:
+    ""
+    return (ATTIO_DIR / "call-recordings.parquet").exists() or (
+        ATTIO_DIR / "meetings.parquet"
+    ).exists()
 
 
 
@@ -117,10 +202,10 @@ REQUEST_TIMEOUT = 30
 MAX_PAGES = 100_000
 
 
-def _repeated_page(prev_page: list | None, current: list) -> bool:
+def _pagina_ripetuta(prima: list | None, adesso: list) -> bool:
     ""
 
-    return bool(prev_page) and bool(current) and prev_page[0].get("id") == current[0].get("id")
+    return bool(prima) and bool(adesso) and prima[0].get("id") == adesso[0].get("id")
 
 
 MAX_RETRIES = 5
@@ -197,17 +282,17 @@ class AttioClient:
         ""
         all_records = []
         offset = 0
-        prev_page = None
+        prima = None
 
         for _page in range(MAX_PAGES):
             body = {"limit": page_size, "offset": offset}
             resp = self._post(f"/objects/{object_slug}/records/query", body)
             data = resp.get("data", [])
-            if _repeated_page(prev_page, data):
+            if _pagina_ripetuta(prima, data):
                 raise RuntimeError(
-                    f"{object_slug}: repeated page at offset {offset}, listing stopped"
+                    f"{object_slug}: page repeated at offset {offset}, listing stopped"
                 )
-            prev_page = data
+            prima = data
             all_records.extend(data)
             log.info(
                 f"  {object_slug}: page {_page + 1}, got {len(data)} (total {len(all_records)})"
@@ -219,7 +304,7 @@ class AttioClient:
             time.sleep(0.3)
         else:
             raise RuntimeError(
-                f"{object_slug}: reached the {MAX_PAGES}-page cap, listing incomplete"
+                f"{object_slug}: cap of {MAX_PAGES} pages reached, incomplete list"
             )
 
         return all_records
@@ -233,17 +318,17 @@ class AttioClient:
         ""
         all_entries = []
         offset = 0
-        prev_page = None
+        prima = None
 
         for _page in range(MAX_PAGES):
             body = {"limit": page_size, "offset": offset}
             resp = self._post(f"/lists/{list_id}/entries/query", body)
             data = resp.get("data", [])
-            if _repeated_page(prev_page, data):
+            if _pagina_ripetuta(prima, data):
                 raise RuntimeError(
-                    f"list {list_id}: repeated page at offset {offset}, listing stopped"
+                    f"list {list_id}: page repeated at offset {offset}, listing stopped"
                 )
-            prev_page = data
+            prima = data
             all_entries.extend(data)
 
             if len(data) < page_size:
@@ -252,7 +337,7 @@ class AttioClient:
             time.sleep(0.3)
         else:
             raise RuntimeError(
-                f"list {list_id}: reached the {MAX_PAGES}-page cap, listing incomplete"
+                f"list {list_id}: cap of {MAX_PAGES} pages reached, incomplete list"
             )
 
         return all_entries
@@ -268,14 +353,14 @@ class AttioClient:
         ""
         all_notes = []
         offset = 0
-        prev_page = None
+        prima = None
 
         for _page in range(MAX_PAGES):
             resp = self._get("/notes", params={"limit": page_size, "offset": offset})
             data = resp.get("data", [])
-            if _repeated_page(prev_page, data):
-                raise RuntimeError(f"note: repeated page at offset {offset}, listing stopped")
-            prev_page = data
+            if _pagina_ripetuta(prima, data):
+                raise RuntimeError(f"notes: page repeated at offset {offset}, listing stopped")
+            prima = data
             all_notes.extend(data)
 
             if len(data) < page_size:
@@ -283,7 +368,7 @@ class AttioClient:
             offset += page_size
             time.sleep(0.3)
         else:
-            raise RuntimeError(f"note: reached the {MAX_PAGES}-page cap, listing incomplete")
+            raise RuntimeError(f"notes: cap of {MAX_PAGES} pages reached, incomplete list")
 
         return all_notes
 
@@ -293,7 +378,7 @@ class AttioClient:
         ""
         all_meetings = []
         cursor = None
-        seen: set[str] = set()
+        visti: set[str] = set()
 
         for _page in range(MAX_PAGES):
             params = {"limit": page_size}
@@ -309,9 +394,9 @@ class AttioClient:
 
             if not cursor:
                 break
-            if cursor in seen:
+            if cursor in visti:
                 raise RuntimeError("list_meetings: repeated cursor, listing stopped")
-            seen.add(cursor)
+            visti.add(cursor)
             time.sleep(0.3)
             log.info(f"  meetings: page {_page + 1}, got {len(data)} (total {len(all_meetings)})")
         else:
@@ -325,7 +410,7 @@ class AttioClient:
         ""
         out: list = []
         cursor = None
-        seen: set[str] = set()
+        visti: set[str] = set()
         try:
             for _page in range(MAX_PAGES):
                 params = {"cursor": cursor} if cursor else None
@@ -334,14 +419,30 @@ class AttioClient:
                 cursor = (resp.get("pagination") or {}).get("next_cursor")
                 if not cursor:
                     return out
-                if cursor in seen:
+                if cursor in visti:
                     raise RuntimeError(f"call_recordings {meeting_id}: repeated cursor")
-                seen.add(cursor)
+                visti.add(cursor)
             raise RuntimeError(f"call_recordings {meeting_id}: reached MAX_PAGES")
         except requests.HTTPError as e:
             if e.response is not None and e.response.status_code == 404:
                 return out
             raise
+
+    def get_call_recording(self, meeting_id: str, recording_id: str) -> "dict | None":
+        ""
+
+
+
+
+
+        try:
+            resp = self._get(f"/meetings/{meeting_id}/call_recordings/{recording_id}")
+        except requests.HTTPError as e:
+            if e.response is not None and e.response.status_code == 404:
+                return None
+            raise
+        data = resp.get("data", resp) if isinstance(resp, dict) else None
+        return data if isinstance(data, dict) else None
 
     def get_transcript(self, meeting_id: str, recording_id: str) -> "dict | None":
         ""
@@ -425,23 +526,23 @@ class AttioClient:
 
 
 
-        all_tasks = []
+        tutti = []
         offset = 0
-        prev_page = None
+        prima = None
         for _page in range(MAX_PAGES):
             resp = self._get("/tasks", params={"limit": page_size, "offset": offset})
             data = resp.get("data", [])
-            if _repeated_page(prev_page, data):
-                raise RuntimeError(f"task: repeated page at offset {offset}, listing stopped")
-            prev_page = data
-            all_tasks.extend(data)
+            if _pagina_ripetuta(prima, data):
+                raise RuntimeError(f"tasks: page repeated at offset {offset}, listing stopped")
+            prima = data
+            tutti.extend(data)
             if len(data) < page_size:
                 break
             offset += page_size
             time.sleep(0.3)
         else:
-            raise RuntimeError(f"task: reached the {MAX_PAGES}-page cap, listing incomplete")
-        return all_tasks
+            raise RuntimeError(f"tasks: cap of {MAX_PAGES} pages reached, incomplete list")
+        return tutti
 
 
 
@@ -635,6 +736,107 @@ def entries_to_df(entries: list, list_name: str) -> pd.DataFrame:
 
 
 
+
+
+
+
+_GIA_PRESENTI = {"chiesti": 0, "uguali": 0}
+
+
+def _conta_gia_presenti(chiesti: int, uguali: int) -> None:
+    _GIA_PRESENTI["chiesti"] += chiesti
+    _GIA_PRESENTI["uguali"] += uguali
+
+
+def righe_uguali_sul_disco(df: pd.DataFrame, out: Path, chiave: str) -> int:
+    ""
+
+
+
+
+
+    if not out.exists() or chiave not in df.columns:
+        return 0
+    try:
+        vecchio = pd.read_parquet(out)
+        if chiave not in vecchio.columns:
+            return 0
+
+        def _valore(v):
+            if hasattr(v, "tolist") and not isinstance(v, str | bytes):
+                return _valore(v.tolist())
+            if isinstance(v, list | tuple):
+                return [_valore(x) for x in v]
+            return v
+
+        def _righe(d: pd.DataFrame) -> dict:
+            d = d.astype(object)
+            fuori = {}
+            for r in d.to_dict("records"):
+                riga = {}
+                for k, v in r.items():
+                    v = _valore(v)
+                    riga[k] = None if not isinstance(v, list) and pd.isna(v) else v
+                fuori[str(riga[chiave])] = riga
+            return fuori
+
+        prima = _righe(vecchio)
+        return sum(1 for k, r in _righe(df).items() if prima.get(k) == r)
+
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def scrivi_il_conto(percorso: Path | None = None) -> None:
+    ""
+
+
+    try:
+        import conto_lavoro
+
+        conto_lavoro.scrivi(
+            conto_lavoro.Conto(
+                unita="elemento",
+                fatti=max(0, _GIA_PRESENTI["chiesti"] - _GIA_PRESENTI["uguali"]),
+                davanti=_GIA_PRESENTI["chiesti"],
+                invariati=_GIA_PRESENTI["uguali"],
+                richiesti_di_nuovo=_GIA_PRESENTI["uguali"],
+            ),
+            percorso,
+        )
+    except (ImportError, ValueError) as e:
+        log.warning(f"work count not written: {e}")
+
+
+def somma_dei_conti(base: Path, parti: list[Path], non_prima_di: float) -> None:
+    ""
+
+
+    try:
+        import conto_lavoro
+
+        letti = [c for p in parti if (c := conto_lavoro.leggi(p, non_prima_di=non_prima_di))]
+        if not letti:
+            return
+
+        def _somma(campo: str) -> int | None:
+            valori = [c.get(campo) for c in letti]
+            return sum(valori) if all(isinstance(v, int) for v in valori) else None
+
+        conto_lavoro.scrivi(
+            conto_lavoro.Conto(
+                unita="elemento",
+                fatti=_somma("fatti") or 0,
+                davanti=_somma("davanti"),
+                invariati=_somma("invariati"),
+                richiesti_di_nuovo=_somma("richiesti_di_nuovo"),
+            ),
+            base,
+        )
+    except (ImportError, ValueError, OSError):
+        pass
+
+
 def export_objects(client: AttioClient):
     ""
     for slug in ["companies", "people", "deals"]:
@@ -661,6 +863,8 @@ def export_objects(client: AttioClient):
             if old_hashes.get(rid) != h:
                 changed += 1
 
+        _conta_gia_presenti(len(new_hashes), len(new_hashes) - changed)
+
         if changed == 0 and len(new_hashes) == len(old_hashes):
             log.info(f"{slug}: {len(records)} records, no changes (skipping write)")
             continue
@@ -685,7 +889,7 @@ def export_lists(client: AttioClient):
     log.info(f"Found {len(lists)} lists")
 
     list_meta = []
-    written: set[str] = set()
+    scritti: set[str] = set()
     for lst in lists:
         list_id = lst["id"]["list_id"]
         name = lst.get("name", "unnamed")
@@ -704,7 +908,7 @@ def export_lists(client: AttioClient):
         df = entries_to_df(entries, name)
         out = ATTIO_DIR / f"list-{slug}.parquet"
         safe_write_parquet(df, out, index=False)
-        written.add(out.name)
+        scritti.add(out.name)
         log.info(f"Saved list '{name}' → {out}")
 
         list_meta.append(
@@ -726,13 +930,13 @@ def export_lists(client: AttioClient):
 
 
 
-    stale = [p for p in ATTIO_DIR.glob("list-*.parquet") if p.name not in written]
-    if stale:
-        aside = ATTIO_DIR / "_old-lists"
-        aside.mkdir(exist_ok=True)
-        today = datetime.now().strftime("%Y%m%d")
-        for p in stale:
-            p.rename(aside / f"{today}-{p.name}")
+    vecchie = [p for p in ATTIO_DIR.glob("list-*.parquet") if p.name not in scritti]
+    if vecchie:
+        parte = ATTIO_DIR / "_liste-vecchie"
+        parte.mkdir(exist_ok=True)
+        oggi = datetime.now().strftime("%Y%m%d")
+        for p in vecchie:
+            p.rename(parte / f"{oggi}-{p.name}")
             log.info(f"List no longer in Attio under this name, set aside: {p.name}")
 
 
@@ -786,6 +990,7 @@ def export_notes(client: AttioClient):
 
     df = pd.DataFrame(rows)
     out = ATTIO_DIR / "notes.parquet"
+    _conta_gia_presenti(len(df), righe_uguali_sul_disco(df, out, "note_id"))
     safe_write_parquet(df, out, index=False)
     log.info(f"Saved {len(df)} notes → {out}")
 
@@ -817,6 +1022,21 @@ def export_meetings(client: AttioClient) -> list:
                 participant_emails.append(email)
 
 
+        participants_json = json.dumps(
+            [
+                {
+                    "email_address": p.get("email_address", p.get("email", "")) or "",
+                    "name": p.get("name") or "",
+                    "status": p.get("status") or "",
+                    "is_organizer": bool(p.get("is_organizer")),
+                }
+                for p in participants
+                if isinstance(p, dict)
+            ],
+            ensure_ascii=False,
+        )
+
+
         linked = mtg.get("linked_records", mtg.get("record_associations", []))
         linked_ids = []
         for lr in linked if isinstance(linked, list) else []:
@@ -836,11 +1056,15 @@ def export_meetings(client: AttioClient) -> list:
                 "participant_count": len(participants),
                 "linked_record_ids": MULTI_SEP.join(linked_ids) if linked_ids else None,
                 "created_at": mtg.get("created_at"),
+                "participants_json": participants_json,
+                "created_by_actor": json.dumps(mtg.get("created_by_actor") or {}),
+                "start_timezone": (mtg.get("start", {}) or {}).get("timezone"),
             }
         )
 
     df = pd.DataFrame(rows)
     out = ATTIO_DIR / "meetings.parquet"
+    _conta_gia_presenti(len(df), righe_uguali_sul_disco(df, out, "meeting_id"))
     safe_write_parquet(df, out, index=False)
     log.info(f"Saved {len(df)} meetings → {out}")
 
@@ -855,7 +1079,7 @@ def _extract_meeting_id(mtg: dict) -> str:
     return str(mtg_id)
 
 
-def _clean_segments(transcript: dict) -> list[dict]:
+def _segmenti_puliti(transcript: dict) -> list[dict]:
     ""
     segments = transcript.get(
         "transcript", transcript.get("segments", transcript.get("entries", []))
@@ -879,23 +1103,59 @@ def _clean_segments(transcript: dict) -> list[dict]:
     return out
 
 
-def _read_json(path: Path) -> dict | None:
+def _leggi_json(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text())
     except Exception:  # noqa: BLE001
         return None
 
 
-def _transcript_path(mtg_id: str, rec_id: str) -> Path:
+def _testi() -> Path:
+    ""
+    return ATTIO_DIR / "transcripts"
+
+
+def _file_per_recording(mtg_id: str, rec_id: str) -> Path:
     ""
 
 
 
-    base = TRANSCRIPTS_DIR / f"{mtg_id}.json"
-    existing = _read_json(base) if base.exists() else None
-    if existing is None or str(existing.get("recording_id", rec_id)) == rec_id:
+    base = _testi() / f"{mtg_id}.json"
+    esistente = _leggi_json(base) if base.exists() else None
+    if esistente is None or str(esistente.get("recording_id", rec_id)) == rec_id:
         return base
-    return TRANSCRIPTS_DIR / f"{mtg_id}__{rec_id}.json"
+    return _testi() / f"{mtg_id}__{rec_id}.json"
+
+
+def _stato_testo(data: dict | None, segs: list) -> str:
+    ""
+    if segs:
+        return "complete"
+    return "transcript_404" if data is None else "empty_in_attio"
+
+
+def _scrivi_testo(
+    tp: Path, mtg_id: str, rec_id: str, titolo: str, data_riunione: str, rec: dict,
+    segs: list, stato: str, n_prima: int, adesso: str,
+) -> bool:
+    ""
+    if len(segs) < n_prima:
+        return False
+    out = {
+        "meeting_id": mtg_id,
+        "recording_id": rec_id,
+        "meeting_title": titolo,
+        "meeting_date": data_riunione,
+        "recording_status": rec.get("status", ""),
+        "web_url": rec.get("web_url", ""),
+        "segments": segs,
+        "raw_transcript": "\n".join(f"{g['speaker']}: {g['text']}" for g in segs),
+        "_status": stato,
+        "_checked_at": adesso,
+    }
+    tp.parent.mkdir(parents=True, exist_ok=True)
+    tp.write_text(json.dumps(out, indent=2, default=str))
+    return True
 
 
 def _scan_meeting_recordings(client: AttioClient, mtg: dict, retry_stubs: bool = False) -> list:
@@ -906,7 +1166,7 @@ def _scan_meeting_recordings(client: AttioClient, mtg: dict, retry_stubs: bool =
     mtg_id = _extract_meeting_id(mtg)
     mtg_title = mtg.get("title", mtg.get("summary", ""))
     mtg_date = (mtg.get("start", {}) or {}).get("datetime", mtg.get("start_at", ""))
-    now_iso = datetime.now(UTC).isoformat()
+    adesso = datetime.now(UTC).isoformat()
 
     rows = []
     for rec in client.get_call_recordings(mtg_id):
@@ -914,12 +1174,12 @@ def _scan_meeting_recordings(client: AttioClient, mtg: dict, retry_stubs: bool =
         if isinstance(rec_id, dict):
             rec_id = rec_id.get("call_recording_id", str(rec_id))
         rec_id = str(rec_id)
-        tp = _transcript_path(mtg_id, rec_id)
-        existing = _read_json(tp) if tp.exists() else None
-        n_prev = len((existing or {}).get("segments") or [])
-        prev_status = (existing or {}).get("_status", "")
+        tp = _file_per_recording(mtg_id, rec_id)
+        esistente = _leggi_json(tp) if tp.exists() else None
+        n_prima = len((esistente or {}).get("segments") or [])
+        stato_prima = (esistente or {}).get("_status", "")
 
-        row = {
+        riga = {
             "recording_id": rec_id,
             "meeting_id": mtg_id,
             "meeting_title": mtg_title,
@@ -929,86 +1189,305 @@ def _scan_meeting_recordings(client: AttioClient, mtg: dict, retry_stubs: bool =
             "created_at": rec.get("created_at"),
             "created_by_actor": json.dumps(rec.get("created_by_actor") or {}),
             "file": tp.name,
-            "n_segments": n_prev,
-            "transcript_status": prev_status or ("complete" if n_prev else ""),
-            "last_seen_in_api": now_iso,
+            "n_segments": n_prima,
+            "transcript_status": stato_prima or ("complete" if n_prima else ""),
+            "last_seen_in_api": adesso,
+
+            "in_attio": True,
+            "non_piu_su_attio_dal": "",
+            "da_file": False,
         }
 
-        needs_download = n_prev == 0 and (
-            existing is None or retry_stubs or prev_status not in ("transcript_404",)
+        da_scaricare = n_prima == 0 and (
+            esistente is None or retry_stubs or stato_prima not in ("transcript_404",)
         )
-        if needs_download:
+        if da_scaricare:
             try:
-                transcript = client.get_transcript(mtg_id, rec_id)
+                data = client.get_call_recording(mtg_id, rec_id)
             except Exception as e:  # noqa: BLE001
-                row["transcript_status"] = f"error: {str(e)[:80]}"
-                rows.append(row)
+                riga["transcript_status"] = f"error: {type(e).__name__}"
+                rows.append(riga)
                 continue
-            segs = _clean_segments(transcript) if transcript else []
-            state = (
-                "complete"
-                if segs
-                else ("transcript_404" if transcript is None else "empty_in_attio")
-            )
-            out = {
-                "meeting_id": mtg_id,
-                "recording_id": rec_id,
-                "meeting_title": mtg_title,
-                "meeting_date": mtg_date,
-                "recording_status": rec.get("status", ""),
-                "web_url": rec.get("web_url", ""),
-                "segments": segs,
-                "raw_transcript": "\n".join(f"{g['speaker']}: {g['text']}" for g in segs),
-                "_status": state,
-                "_checked_at": now_iso,
-            }
 
-            if len(segs) >= n_prev:
-                tp.write_text(json.dumps(out, indent=2, default=str))
-                if segs:
-                    log.info(f"  Saved transcript {mtg_id}/{rec_id} ({len(segs)} segments)")
-            row["n_segments"] = max(len(segs), n_prev)
-            row["transcript_status"] = state if segs or not n_prev else "complete"
-        rows.append(row)
+            trovata = data is not None
+            transcript = (data or {}).get("transcript")
+            data = None
+            segs = _segmenti_puliti(transcript) if isinstance(transcript, dict) else []
+            stato = _stato_testo({} if trovata else None, segs)
+            scritto = _scrivi_testo(
+                tp, mtg_id, rec_id, mtg_title, mtg_date, rec, segs, stato, n_prima, adesso
+            )
+            if scritto and segs:
+                log.info(f"  Saved transcript {mtg_id}/{rec_id} ({len(segs)} segmenti)")
+            riga["n_segments"] = max(len(segs), n_prima)
+            riga["transcript_status"] = stato if segs or not n_prima else "complete"
+        rows.append(riga)
     return rows
 
 
-def _mark_gone_recordings(seen_meetings: set[str], seen_recordings: set[str]) -> int:
+def _marca_recording_sparite(meeting_visti: set[str], recording_viste: set[str]) -> int:
     ""
 
 
-    marked = 0
-    for f in TRANSCRIPTS_DIR.glob("*.json"):
+    marcati = 0
+    for f in _testi().glob("*.json"):
         if f.name.startswith("_"):
             continue
-        d = _read_json(f)
+        d = _leggi_json(f)
         if not d or d.get("segments") or d.get("_status") == "recording_gone":
             continue
         mid, rid = str(d.get("meeting_id", "")), str(d.get("recording_id", ""))
-        if mid in seen_meetings and rid not in seen_recordings:
+        if mid in meeting_visti and rid not in recording_viste:
             d["_status"] = "recording_gone"
             d["_checked_at"] = datetime.now(UTC).isoformat()
             f.write_text(json.dumps(d, indent=2, default=str))
-            marked += 1
-    return marked
+            marcati += 1
+    return marcati
 
 
-def _previous_inventory(out: Path) -> pd.DataFrame:
+def _inventario_precedente(out: Path) -> pd.DataFrame:
     ""
 
-    parts = []
-    if out.exists():
-        parts.append(pd.read_parquet(out))
+
+
+
+    parti = []
     backup_dir = out.parent / ".backup"
     if backup_dir.exists():
         for b in sorted(backup_dir.glob("call-recordings.parquet.*")):
             try:
-                parts.append(pd.read_parquet(b))
+                parti.append(pd.read_parquet(b))
             except Exception:  # noqa: BLE001
                 continue
-    if not parts:
+    if out.exists():
+        parti.append(pd.read_parquet(out))
+    if not parti:
         return pd.DataFrame()
-    return pd.concat(parts, ignore_index=True).drop_duplicates("recording_id", keep="last")
+    return pd.concat(parti, ignore_index=True).drop_duplicates("recording_id", keep="last")
+
+
+
+
+COLONNE_AUDIO = (
+    "audio_file",
+    "audio_stato",
+    "audio_codec",
+    "audio_byte",
+    "audio_durata_s",
+    "video_byte",
+    "audio_preso_il",
+    "audio_errore",
+)
+
+AUDIO_SUL_DISCO = "sul_disco"
+AUDIO_SENZA_VIDEO = "senza_video"
+
+
+def _vuoto(x) -> bool:
+    ""
+    if x is None:
+        return True
+    if isinstance(x, float) and x != x:
+        return True
+    return isinstance(x, str) and not x.strip()
+
+
+def _falso(x) -> bool:
+    ""
+    return not _vuoto(x) and not bool(x)
+
+
+def _vero(x) -> bool:
+    ""
+    return not _vuoto(x) and bool(x)
+
+
+def _intero(x) -> int:
+    ""
+    return 0 if _vuoto(x) else int(x)
+
+
+def senza_testo(r: dict) -> bool:
+    ""
+    return not (r.get("transcript_status") == "complete" and _intero(r.get("n_segments")))
+
+
+def _oggi() -> str:
+    return datetime.now(UTC).date().isoformat()
+
+
+def unisci_inventario(
+    prima: list[dict], nuove: list[dict], completa: bool, oggi: str
+) -> tuple[list[dict], dict]:
+    ""
+
+
+
+    vecchie = {str(r.get("recording_id")): r for r in prima if not _vuoto(r.get("recording_id"))}
+    conti = {"riportate": 0, "tornate_su_attio": 0, "non_piu_su_attio_ora": 0}
+    out: list[dict] = []
+    viste: set[str] = set()
+    for r in nuove:
+        r = dict(r)
+        rid = str(r.get("recording_id"))
+        viste.add(rid)
+        v = vecchie.get(rid) or {}
+        riportata = False
+        for c in COLONNE_AUDIO:
+            if _vuoto(r.get(c)) and not _vuoto(v.get(c)):
+                r[c] = v[c]
+                riportata = True
+        conti["riportate"] += riportata
+        if v and _falso(v.get("in_attio")):
+            conti["tornate_su_attio"] += 1
+        out.append(r)
+    for rid, v in vecchie.items():
+        if rid in viste:
+            continue
+        v = dict(v)
+        if completa and not _falso(v.get("in_attio")):
+            v["in_attio"] = False
+            if _vuoto(v.get("non_piu_su_attio_dal")):
+                v["non_piu_su_attio_dal"] = oggi
+            conti["non_piu_su_attio_ora"] += 1
+        out.append(v)
+    return out, conti
+
+
+def righe_da_file(ids: set[str], oggi: str) -> list[dict]:
+    ""
+
+
+    out: list[dict] = []
+    for f in sorted(_testi().glob("*.json")):
+        if f.name.startswith("_"):
+            continue
+        d = _leggi_json(f)
+        if not isinstance(d, dict) or not d.get("segments"):
+            continue
+        rid = str(d.get("recording_id") or "")
+        if not rid or rid in ids:
+            continue
+        ids.add(rid)
+        out.append(
+            {
+                "recording_id": rid,
+                "meeting_id": str(d.get("meeting_id") or ""),
+                "meeting_title": str(d.get("meeting_title") or ""),
+                "meeting_date": str(d.get("meeting_date") or ""),
+                "status": str(d.get("recording_status") or ""),
+                "web_url": "",
+                "created_at": None,
+                "created_by_actor": "{}",
+                "file": f.name,
+                "n_segments": len(d.get("segments") or []),
+                "transcript_status": "complete",
+                "last_seen_in_api": None,
+                "in_attio": False,
+                "non_piu_su_attio_dal": oggi,
+                "da_file": True,
+            }
+        )
+    return out
+
+
+def _audio_dir() -> Path:
+    return ATTIO_DIR / "audio"
+
+
+def _solo_qui_dir() -> Path:
+    ""
+    return ATTIO_DIR / "audio" / "solo-qui"
+
+
+def _arrivo_dir() -> Path:
+    ""
+    return ATTIO_DIR / "audio" / ".in-arrivo"
+
+
+def sposta_audio_sparite(righe: list[dict]) -> int:
+    ""
+
+    spostati = 0
+    for r in righe:
+        nome = r.get("audio_file")
+        if _vuoto(nome):
+            continue
+        nome = str(nome)
+        qui, solo = _audio_dir() / nome, _solo_qui_dir() / nome
+        if _falso(r.get("in_attio")) and qui.exists() and not solo.exists():
+            solo.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(qui, solo)
+            spostati += 1
+        elif not _falso(r.get("in_attio")) and solo.exists() and not qui.exists():
+            os.replace(solo, qui)
+            spostati += 1
+    return spostati
+
+
+
+
+GIORNI_REGISTRAZIONI_RECENTI = 7
+
+MARCA_REGISTRAZIONI_TUTTE = f"{MARCA}-registrazioni-tutte"
+
+
+def _data_meeting(mtg: dict) -> datetime | None:
+    ""
+    for chiave, piatta in (("end", "end_at"), ("start", "start_at")):
+        blocco = mtg.get(chiave)
+        valore = None
+        if isinstance(blocco, dict):
+            valore = blocco.get("datetime") or blocco.get("date")
+        valore = valore or mtg.get(piatta)
+        if not valore:
+            continue
+        try:
+            d = datetime.fromisoformat(str(valore).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        return d if d.tzinfo else d.replace(tzinfo=UTC)
+    return None
+
+
+def meeting_con_testo_mancante(righe: list[dict]) -> set[str]:
+    ""
+
+    out: set[str] = set()
+    for r in righe:
+        if _vuoto(r.get("meeting_id")) or not senza_testo(r) or _falso(r.get("in_attio")):
+            continue
+        if str(r.get("transcript_status") or "") == "recording_gone":
+            continue
+        out.add(str(r.get("meeting_id")))
+    return out
+
+
+def meeting_da_scansionare(
+    meetings: list,
+    righe_prima: list[dict],
+    adesso: datetime,
+    giorni: int = GIORNI_REGISTRAZIONI_RECENTI,
+) -> list:
+    ""
+
+    soglia = adesso - timedelta(days=giorni)
+    vuoti = meeting_con_testo_mancante(righe_prima)
+    scelti = []
+    for m in meetings:
+        d = _data_meeting(m)
+        if d is None or d >= soglia or _extract_meeting_id(m) in vuoti:
+            scelti.append(m)
+    return scelti
+
+
+def scansione_intera_dovuta(forza: bool = False) -> bool:
+    ""
+
+    if forza:
+        return True
+    ultima = get_last_run(MARCA_REGISTRAZIONI_TUTTE)
+    return ultima is None or ultima.date() != datetime.now().date()
 
 
 def export_transcripts(
@@ -1017,7 +1496,8 @@ def export_transcripts(
     skip_existing: bool = True,
     retry_stubs: bool = False,
     workers: int = DEFAULT_WORKERS,
-):
+    intera: bool = True,
+) -> dict:
     ""
 
 
@@ -1028,57 +1508,440 @@ def export_transcripts(
         log.info("Loading meetings for transcript scan...")
         meetings = client.list_meetings()
 
-    TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    _testi().mkdir(parents=True, exist_ok=True)
+    out = ATTIO_DIR / "call-recordings.parquet"
+    prima = _inventario_precedente(out)
+    tutti = len(meetings)
+    if not intera:
+        meetings = meeting_da_scansionare(
+            meetings, prima.to_dict("records") if len(prima) else [], datetime.now(UTC)
+        )
+        log.info(
+            f"Recent scan: {len(meetings)} meetings out of {tutti} (ended less than "
+            f"{GIORNI_REGISTRAZIONI_RECENTI} days ago, without a date or with a missing transcript); "
+            "the full one is the first of the day"
+        )
     log.info(f"Scanning {len(meetings)} meetings for call recordings ({workers} workers)...")
 
-    all_rows: list[dict] = []
-    failed: list[str] = []
+    righe: list[dict] = []
+    errori: list[str] = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
         futures = {ex.submit(_scan_meeting_recordings, client, m, retry_stubs): m for m in meetings}
         for i, fut in enumerate(as_completed(futures), 1):
             try:
-                all_rows.extend(fut.result())
-            except Exception as e:  # noqa: BLE001  one failed meeting does not stop the others
-                failed.append(_extract_meeting_id(futures[fut]))
-                log.warning(f"  scan failed {failed[-1]}: {str(e)[:100]}")
+                righe.extend(fut.result())
+
+            except Exception as e:  # noqa: BLE001
+                errori.append(_extract_meeting_id(futures[fut]))
+                log.warning(f"  scan fallito {errori[-1]}: {str(e)[:100]}")
             if i % 500 == 0:
-                log.info(f"  Scanned {i}/{len(meetings)} meetings, {len(all_rows)} recordings...")
+                log.info(f"  Scanned {i}/{len(meetings)} meetings, {len(righe)} recordings...")
 
 
-    for mid in list(failed):
+    for mid in list(errori):
         mtg = next(m for m in meetings if _extract_meeting_id(m) == mid)
         try:
-            all_rows.extend(_scan_meeting_recordings(client, mtg, retry_stubs))
-            failed.remove(mid)
+            righe.extend(_scan_meeting_recordings(client, mtg, retry_stubs))
+            errori.remove(mid)
         except Exception as e:  # noqa: BLE001
             log.error(f"  scan failed again on retry {mid}: {str(e)[:100]}")
 
-    marked = _mark_gone_recordings(
-        {_extract_meeting_id(m) for m in meetings}, {r["recording_id"] for r in all_rows}
+    marcati = _marca_recording_sparite(
+        {_extract_meeting_id(m) for m in meetings}, {r["recording_id"] for r in righe}
     )
 
-    out = ATTIO_DIR / "call-recordings.parquet"
-    prev_inv = _previous_inventory(out)
-    new_df = pd.DataFrame(all_rows)
-    inventory = pd.concat([prev_inv, new_df], ignore_index=True) if len(prev_inv) else new_df
-    if len(inventory):
-        inventory = inventory.drop_duplicates("recording_id", keep="last")
-        safe_write_parquet(inventory, out, index=False)
+    nuovo = pd.DataFrame(righe)
 
-    counts = new_df["transcript_status"].value_counts().to_dict() if len(new_df) else {}
-    coverage = {
+
+
+    completa = intera and not errori
+    oggi = _oggi()
+    unite, conti = unisci_inventario(
+        prima.to_dict("records") if len(prima) else [], righe, completa, oggi
+    )
+    aggiunte = righe_da_file({str(r.get("recording_id")) for r in unite}, oggi) if completa else []
+    unite.extend(aggiunte)
+    spostati = sposta_audio_sparite(unite)
+    inventario = pd.DataFrame(unite)
+    if len(inventario):
+        inventario = inventario.drop_duplicates("recording_id", keep="last")
+        safe_write_parquet(inventario, out, index=False)
+
+    conta = nuovo["transcript_status"].value_counts().to_dict() if len(nuovo) else {}
+    non_piu = (
+        int(sum(_falso(x) for x in inventario["in_attio"]))
+        if len(inventario) and "in_attio" in inventario.columns
+        else 0
+    )
+    copertura = {
         "meetings": len(meetings),
-        "recordings_in_api": len(new_df),
-        "total_inventory": len(inventory),
-        "by_status": counts,
-        "stubs_marked_recording_gone": marked,
-        "meetings_with_errors": failed,
+        "meetings_in_attio": tutti,
+        "scansione": "intera" if intera else "recenti",
+        "recordings_in_api": len(nuovo),
+        "inventario_totale": len(inventario),
+        "per_stato": conta,
+        "stub_marcati_recording_gone": marcati,
+        "meeting_con_errore": errori,
+        "scansione_completa": completa,
+        "non_piu_su_attio": non_piu,
+        "non_piu_su_attio_ora": conti["non_piu_su_attio_ora"],
+        "tornate_su_attio": conti["tornate_su_attio"],
+        "righe_da_file": len(aggiunte),
+        "audio_spostati": spostati,
         "at": datetime.now(UTC).isoformat(),
     }
-    (ATTIO_DIR / "_coverage.json").write_text(json.dumps(coverage, indent=2, default=str))
-    log.info(f"Transcripts: {json.dumps(coverage, default=str)}")
-    if failed:
-        raise RuntimeError(f"{len(failed)} meetings not scanned: {failed[:5]}")
+    (ATTIO_DIR / "_coverage.json").write_text(json.dumps(copertura, indent=2, default=str))
+    log.info(f"Transcripts: {json.dumps(copertura, default=str)}")
+    if errori:
+        raise RuntimeError(f"{len(errori)} meeting non scansionati: {errori[:5]}")
+    return copertura
+
+
+def _scansione_registrazioni(client: AttioClient, meetings: list, args) -> None:
+    ""
+    intera = scansione_intera_dovuta(forza=args.force)
+    copertura = export_transcripts(
+        client,
+        meetings,
+        skip_existing=not args.force,
+        retry_stubs=args.retry_stubs,
+        workers=args.workers,
+        intera=intera,
+    )
+    if intera and copertura.get("scansione_completa"):
+        mark_last_run(MARCA_REGISTRAZIONI_TUTTE)
+
+
+
+
+
+
+FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
+
+
+ESTENSIONE_DA_CODEC = {"aac": "m4a", "alac": "m4a", "mp3": "mp3"}
+ESTENSIONE_ALTRA = "mka"
+
+SCARTO_DURATA_S = 5.0
+SCARTO_DURATA_QUOTA = 0.02
+
+PEZZO_SCARICO = 1 << 20
+
+TIMEOUT_SCARICO = (30, 300)
+TIMEOUT_FFMPEG_S = 1800
+TIMEOUT_FFPROBE_S = 120
+
+
+class AudioFallito(Exception):
+    ""
+
+
+def _sonda(p: Path) -> dict:
+    ""
+    try:
+        r = subprocess.run(
+            [FFPROBE, "-v", "error", "-show_entries", "stream=codec_type,codec_name:format=duration",
+             "-of", "json", str(p)],
+            capture_output=True, text=True, timeout=TIMEOUT_FFPROBE_S,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise AudioFallito(f"ffprobe_{type(e).__name__}") from None
+    if r.returncode != 0:
+        raise AudioFallito("ffprobe_non_legge")
+    try:
+        d = json.loads(r.stdout or "{}")
+    except ValueError:
+        raise AudioFallito("ffprobe_uscita_storta") from None
+    try:
+        durata = float((d.get("format") or {}).get("duration") or 0)
+    except (TypeError, ValueError):
+        durata = 0.0
+    flussi = [
+        (s.get("codec_type") or "", s.get("codec_name") or "") for s in d.get("streams") or []
+    ]
+    return {"flussi": flussi, "durata": durata}
+
+
+def _scarica_video(url: str, dest: Path) -> int:
+    ""
+
+
+    n = 0
+    try:
+        with requests.get(url, stream=True, timeout=TIMEOUT_SCARICO) as r:
+            if r.status_code != 200:
+                raise AudioFallito(f"video_http_{r.status_code}")
+            with open(dest, "wb") as f:
+                for pezzo in r.iter_content(PEZZO_SCARICO):
+                    if pezzo:
+                        f.write(pezzo)
+                        n += len(pezzo)
+    except requests.RequestException as e:
+        raise AudioFallito(f"video_{type(e).__name__}") from None
+    if n == 0:
+        raise AudioFallito("video_vuoto")
+    return n
+
+
+def _copia_traccia(video: Path, rid: str) -> tuple[Path, str, float, float]:
+    ""
+
+
+    s = _sonda(video)
+    audio = [c for t, c in s["flussi"] if t == "audio"]
+    if not audio:
+        raise AudioFallito("senza_traccia_audio")
+    codec = audio[0]
+    est = ESTENSIONE_DA_CODEC.get(codec, ESTENSIONE_ALTRA)
+    parte = _arrivo_dir() / f"{rid}.part.{est}"
+    try:
+        r = subprocess.run(
+            [FFMPEG, "-nostdin", "-v", "error", "-y", "-i", str(video), "-map", "0:a:0", "-vn", "-sn", "-dn",
+             "-c:a", "copy", str(parte)],
+            capture_output=True, text=True, timeout=TIMEOUT_FFMPEG_S,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise AudioFallito(f"ffmpeg_{type(e).__name__}") from None
+    if r.returncode != 0 or not parte.exists():
+        raise AudioFallito("ffmpeg_non_copia")
+    s2 = _sonda(parte)
+    if len(s2["flussi"]) != 1 or s2["flussi"][0] != ("audio", codec):
+        raise AudioFallito("copia_con_flussi_storti")
+    if s2["durata"] <= 0:
+        raise AudioFallito("copia_senza_durata")
+    if s["durata"] > 0 and abs(s2["durata"] - s["durata"]) > max(
+        SCARTO_DURATA_S, SCARTO_DURATA_QUOTA * s["durata"]
+    ):
+        raise AudioFallito("copia_di_durata_diversa")
+    return parte, codec, s2["durata"], s["durata"]
+
+
+def _audio_sul_disco(rid: str, nome: str | None = None) -> Path | None:
+    ""
+    candidati = []
+    for cartella in (_audio_dir(), _solo_qui_dir()):
+        if nome:
+            candidati.append(cartella / nome)
+        candidati.extend(sorted(cartella.glob(f"{rid}.*")) if cartella.is_dir() else [])
+    for p in candidati:
+        if p.is_file() and p.stat().st_size > 0 and ".part." not in p.name:
+            return p
+    return None
+
+
+def da_prendere(righe: list[dict]) -> list[dict]:
+    ""
+
+
+
+    def manca(r: dict) -> bool:
+        if _falso(r.get("in_attio")) or _vero(r.get("da_file")):
+            return False
+        stato = r.get("audio_stato")
+        if stato == AUDIO_SENZA_VIDEO:
+            return False
+        if stato == AUDIO_SUL_DISCO:
+            return _audio_sul_disco(str(r.get("recording_id")), r.get("audio_file") or None) is None
+        return True
+
+    def chiave(r: dict) -> tuple:
+        return (
+            0 if senza_testo(r) else 1,
+            "" if _vuoto(r.get("created_at")) else str(r.get("created_at")),
+        )
+
+    scelte = [r for r in righe if manca(r)]
+
+    scelte.sort(key=lambda r: chiave(r)[1], reverse=True)
+    scelte.sort(key=lambda r: chiave(r)[0])
+    return scelte
+
+
+def prendi_audio(client: AttioClient, r: dict, adesso: str) -> dict:
+    ""
+
+
+
+    rid, mid = str(r["recording_id"]), str(r.get("meeting_id") or "")
+    gia = _audio_sul_disco(rid, None if _vuoto(r.get("audio_file")) else str(r["audio_file"]))
+    if gia is not None:
+        s = _sonda(gia)
+        return {
+            "audio_file": gia.name,
+            "audio_stato": AUDIO_SUL_DISCO,
+            "audio_codec": next((c for t, c in s["flussi"] if t == "audio"), ""),
+            "audio_byte": gia.stat().st_size,
+            "audio_durata_s": round(s["durata"], 3),
+            "audio_errore": "",
+            "_rete": False,
+        }
+    data = client.get_call_recording(mid, rid)
+    if data is None:
+        return {"_sparita": True, "_rete": True}
+    url = data.pop("video_url", None)
+    transcript = data.get("transcript")
+    data = None
+    esito: dict = {"_rete": True}
+    segs = _segmenti_puliti(transcript) if isinstance(transcript, dict) else []
+    nome_testo = r.get("file")
+    if segs and not _vuoto(nome_testo):
+        tp = _testi() / str(nome_testo)
+        n_prima = len(((_leggi_json(tp) if tp.exists() else None) or {}).get("segments") or [])
+        if len(segs) > n_prima and _scrivi_testo(
+            tp, mid, rid, str(r.get("meeting_title") or ""), str(r.get("meeting_date") or ""),
+            {"status": r.get("status") or "", "web_url": r.get("web_url") or ""},
+            segs, "complete", n_prima, adesso,
+        ):
+            esito |= {"n_segments": len(segs), "transcript_status": "complete"}
+    if not url:
+        return esito | {"audio_stato": AUDIO_SENZA_VIDEO, "audio_errore": ""}
+    arrivo = _arrivo_dir()
+    arrivo.mkdir(parents=True, exist_ok=True)
+    video = arrivo / f"{rid}.mp4"
+    parte: Path | None = None
+    try:
+        try:
+            video_byte = _scarica_video(url, video)
+        finally:
+            url = None
+        parte, codec, durata, _durata_video = _copia_traccia(video, rid)
+        finale = _audio_dir() / f"{rid}.{parte.name.rsplit('.', 1)[-1]}"
+        os.replace(parte, finale)
+        parte = None
+    finally:
+
+        for p in (video, parte):
+            if p is not None and p.exists():
+                p.unlink()
+    return esito | {
+        "audio_file": finale.name,
+        "audio_stato": AUDIO_SUL_DISCO,
+        "audio_codec": codec,
+        "audio_byte": finale.stat().st_size,
+        "audio_durata_s": round(durata, 3),
+        "video_byte": video_byte,
+        "audio_preso_il": adesso,
+        "audio_errore": "",
+    }
+
+
+def _ricevuta_audio(righe: list[dict], extra: dict) -> dict:
+    sul_disco = sum(1 for r in righe if r.get("audio_stato") == AUDIO_SUL_DISCO)
+    return {
+        "spazio": SPAZIO.nome,
+        "registrazioni": len(righe),
+        "audio_sul_disco": sul_disco,
+        "audio_da_prendere": len(da_prendere(righe)),
+        "senza_video": sum(1 for r in righe if r.get("audio_stato") == AUDIO_SENZA_VIDEO),
+        "non_piu_su_attio": sum(1 for r in righe if _falso(r.get("in_attio"))),
+        "errori": sum(1 for r in righe if not _vuoto(r.get("audio_errore"))),
+        "byte_audio": int(
+            sum(
+                int(r.get("audio_byte") or 0)
+                for r in righe
+                if r.get("audio_stato") == AUDIO_SUL_DISCO
+            )
+        ),
+        **extra,
+        "at": datetime.now(UTC).isoformat(),
+    }
+
+
+def export_audio(
+    client: AttioClient | None,
+    *,
+    fino_a: float | None = None,
+    quante: int | None = None,
+    a_secco: bool = False,
+) -> dict:
+    ""
+
+
+
+    logging.getLogger("urllib3").setLevel(logging.WARNING)
+    out = ATTIO_DIR / "call-recordings.parquet"
+    righe = pd.read_parquet(out).to_dict("records") if out.exists() else []
+    coda = da_prendere(righe)
+    n_senza_testo = sum(1 for r in coda if senza_testo(r))
+    if a_secco:
+        piano = {
+            "spazio": SPAZIO.nome,
+            "a_secco": True,
+            "registrazioni": len(righe),
+            "audio_da_prendere": len(coda),
+            "prima_le_senza_testo": n_senza_testo,
+            "gia_sul_disco": sum(1 for r in righe if r.get("audio_stato") == AUDIO_SUL_DISCO),
+            "con_file_finale_senza_riga": sum(
+                1 for r in coda if _audio_sul_disco(str(r.get("recording_id"))) is not None
+            ),
+            "senza_video": sum(1 for r in righe if r.get("audio_stato") == AUDIO_SENZA_VIDEO),
+            "non_piu_su_attio": sum(1 for r in righe if _falso(r.get("in_attio"))),
+            "ffmpeg": Path(FFMPEG).exists(),
+            "ffprobe": Path(FFPROBE).exists(),
+            "primi_id": [str(r.get("recording_id")) for r in coda[:10]],
+            "si_fermerebbe": (f"after {quante} recordings" if quante else "")
+            or (f"after {fino_a:.0f} seconds" if fino_a else "at the end of the queue"),
+        }
+        log.info(f"Audio a secco: {json.dumps(piano)}")
+        print(json.dumps(piano, indent=1))
+        return piano
+    _audio_dir().mkdir(parents=True, exist_ok=True)
+
+    if _arrivo_dir().is_dir():
+        for p in _arrivo_dir().iterdir():
+            if p.is_file():
+                p.unlink()
+    t0 = time.monotonic()
+    per_id = {str(r.get("recording_id")): r for r in righe}
+    presi = errori = sparite = 0
+    byte_video = 0
+    fermato = ""
+    for i, r in enumerate(coda):
+        if quante is not None and i >= quante:
+            fermato = "quante"
+            break
+        if fino_a is not None and time.monotonic() - t0 >= fino_a:
+            fermato = "fino_a"
+            break
+        rid = str(r.get("recording_id"))
+        adesso = datetime.now(UTC).isoformat()
+        try:
+            esito = prendi_audio(client, r, adesso)
+        except AudioFallito as e:
+            esito = {"audio_errore": f"errore: {e}"}
+            errori += 1
+
+        except Exception as e:  # noqa: BLE001
+            esito = {"audio_errore": f"errore: {type(e).__name__}"}
+            errori += 1
+        if esito.pop("_sparita", False):
+            esito |= {"in_attio": False, "non_piu_su_attio_dal": _oggi()}
+            sparite += 1
+        esito.pop("_rete", None)
+        per_id[rid].update(esito)
+        if per_id[rid].get("audio_stato") == AUDIO_SUL_DISCO and "video_byte" in esito:
+            presi += 1
+            byte_video += int(esito.get("video_byte") or 0)
+            log.info(f"  audio {rid}: {esito.get('audio_codec')}, {esito.get('audio_byte')} byte")
+        elif esito.get("audio_errore"):
+            log.warning(f"  audio {rid}: {esito['audio_errore']}")
+
+        safe_write_parquet(pd.DataFrame(list(per_id.values())), out, index=False)
+    sposta_audio_sparite(list(per_id.values()))
+    ricevuta = _ricevuta_audio(
+        list(per_id.values()),
+        {
+            "presi_in_questo_giro": presi,
+            "errori_in_questo_giro": errori,
+            "sparite_in_questo_giro": sparite,
+            "byte_video_scaricati": byte_video,
+            "fermato_per": fermato,
+        },
+    )
+    (ATTIO_DIR / "_audio.json").write_text(json.dumps(ricevuta, indent=2, default=str))
+    log.info(f"Audio: {json.dumps(ricevuta, default=str)}")
+    return ricevuta
 
 
 def export_tasks(client: AttioClient):
@@ -1131,6 +1994,7 @@ def export_tasks(client: AttioClient):
 
     df = pd.DataFrame(rows)
     out = ATTIO_DIR / "tasks.parquet"
+    _conta_gia_presenti(len(df), righe_uguali_sul_disco(df, out, "task_id"))
     safe_write_parquet(df, out, index=False)
     log.info(f"Saved {len(df)} tasks → {out}")
 
@@ -1291,32 +2155,85 @@ EXPORT_CHOICES = [
     "metadata",
     "lookups",
     "all",
+
+
+    "audio",
 ]
 
+ESCE_SENZA_CHIAVE_NUOVO = 0
 
-def _run_all_workspaces(choice: str) -> int:
+
+
+AMBIENTE_FINE = "SBK_ATTIO_AUDIO_FINE"
+
+
+def _ora_di_fine(argv: list[str]) -> float | None:
+    ""
+
+    for i, a in enumerate(argv):
+        valore = argv[i + 1] if a == "--fino-a" and i + 1 < len(argv) else None
+        if a.startswith("--fino-a="):
+            valore = a.split("=", 1)[1]
+        if valore is not None:
+            try:
+                return time.time() + float(valore)
+            except ValueError:
+                return None
+    return None
+
+
+def _secondi_rimasti(fino_a: float | None) -> float | None:
+    ""
+
+    fine = os.environ.get(AMBIENTE_FINE)
+    if fine:
+        try:
+            return max(0.0, float(fine) - time.time())
+        except ValueError:
+            pass
+    return fino_a
+
+
+def _tutti_i_workspace(scelta: str) -> int:
     ""
     import subprocess
 
     # "tutti" is the older Italian value, still accepted.
-    names = list(WORKSPACES) if choice in ("all", "tutti") else [choice]
-    unknown = [n for n in names if n not in WORKSPACES]
-    if unknown:
-        print(f"unknown Attio workspace: {', '.join(unknown)}", file=sys.stderr)
+    nomi = list(WORKSPACES) if scelta in ("all", "tutti") else [scelta]
+    ignoti = [n for n in nomi if n not in WORKSPACES]
+    if ignoti:
+        print(f"unknown Attio workspace: {', '.join(ignoti)}", file=sys.stderr)
         return 2
     argv = [
         a
         for i, a in enumerate(sys.argv[1:])
         if a != "--workspace" and sys.argv[i] != "--workspace" and not a.startswith("--workspace=")
     ]
-    worst = 0
-    for name_ in names:
-        print(f"=== Attio workspace {WORKSPACES[name_][0]} ===", flush=True)
-        env = {**os.environ, "SBK_ATTIO_WORKSPACE": name_}
+    peggiore = 0
+
+
+    fine = _ora_di_fine(argv)
+
+
+    import conto_lavoro
+
+    base = conto_lavoro.percorso_dato()
+    parti: list[Path] = []
+    inizio = time.time()
+    for nome in nomi:
+        print(f"=== Attio workspace {WORKSPACES[nome][0]} ===", flush=True)
+        env = {**os.environ, "SBK_ATTIO_WORKSPACE": nome}
+        if fine is not None:
+            env[AMBIENTE_FINE] = f"{fine:.3f}"
+        if base is not None:
+            parti.append(base.with_name(f"{base.stem}.{nome}{base.suffix}"))
+            env[conto_lavoro.VARIABILE] = str(parti[-1])
         rc = subprocess.run([sys.executable, __file__, *argv], env=env).returncode
-        print(f"=== Attio workspace {WORKSPACES[name_][0]}: exit {rc} ===", flush=True)
-        worst = max(worst, rc)
-    return worst
+        print(f"=== Attio workspace {WORKSPACES[nome][0]}: exit {rc} ===", flush=True)
+        peggiore = max(peggiore, rc)
+    if base is not None:
+        somma_dei_conti(base, parti, inizio)
+    return peggiore
 
 
 def main():
@@ -1350,19 +2267,77 @@ def main():
     parser.add_argument(
         "--workspace",
         default="all",
-        help="Attio workspace: 'primary' (ATTIO_API_KEY), a label of attio.extra_workspaces "
-        "in sbk.config.json, or 'all' (default)",
+        help=f"Attio workspace: {', '.join(WORKSPACES)} or 'all' (default)",
+    )
+    parser.add_argument(
+        "--fino-a",
+        type=float,
+        default=None,
+        help="only with --only audio: after these seconds it finishes the file in progress and exits 0 (the next round resumes)",
+    )
+    parser.add_argument(
+        "--audio-quante",
+        type=int,
+        default=None,
+        help="only with --only audio: at most this number of recordings in this round (a measured test)",
+    )
+    parser.add_argument(
+        "--a-secco",
+        action="store_true",
+        help="only with --only audio: says what it would do, without network and without writing anything",
     )
     args = parser.parse_args()
+    if (
+        args.a_secco or args.fino_a is not None or args.audio_quante is not None
+    ) and args.only != "audio":
+        parser.error("--a-secco, --fino-a and --audio-quante only apply with --only audio")
 
-    if not os.environ.get("SBK_ATTIO_WORKSPACE"):  # unset or empty
-        sys.exit(_run_all_workspaces(args.workspace))
+    if "SBK_ATTIO_WORKSPACE" not in os.environ:
+        sys.exit(_tutti_i_workspace(args.workspace))
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+    if args.only == "audio" and args.a_secco:
+
+        export_audio(None, fino_a=args.fino_a, quante=args.audio_quante, a_secco=True)
+        return
+
+    api_key = chiave_api()
+    if not api_key:
+        nuovo = not _gia_scaricato()
+        _ricevuta_chiave(False)
+        if nuovo:
+            log.warning(
+                f"Attio space '{SPAZIO.nome}' without a key ({at_spazi.SERVIZIO_PORTACHIAVI}/{SPAZIO.portachiavi}): "
+                "nothing is downloaded, the _chiave.json receipt says so"
+            )
+            sys.exit(ESCE_SENZA_CHIAVE_NUOVO)
+        log.error(
+            f"Attio key for '{WORKSPACE}' missing "
+            f"(Keychain {at_spazi.SERVIZIO_PORTACHIAVI}/{SPAZIO.portachiavi}) and the space already has data"
+        )
+        sys.exit(1)
+    _ricevuta_chiave(True)
+
+    if args.only == "audio":
+        marca_audio = f"{MARCA}-audio"
+        if args.incremental and not args.force:
+            last = get_last_run(marca_audio)
+            if last and (datetime.now(UTC) - last.replace(tzinfo=UTC)).total_seconds() < 3600:
+                log.info("Incremental: audio fetched less than an hour ago, skipping")
+                return
+        export_audio(
+            AttioClient(api_key), fino_a=_secondi_rimasti(args.fino_a), quante=args.audio_quante
+        )
+        mark_last_run(marca_audio)
+        return
 
     if args.incremental and not args.force:
-        last = get_last_run(MARK_KEY)
+        last = get_last_run(MARCA)
         if last:
-            from datetime import datetime
-
             age_hours = (datetime.now(UTC) - last.replace(tzinfo=UTC)).total_seconds() / 3600
             if age_hours < 1:
                 log.info(f"Incremental: last run {age_hours:.1f}h ago (< 1h) — skipping")
@@ -1370,18 +2345,10 @@ def main():
 
     ATTIO_DIR.mkdir(parents=True, exist_ok=True)
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-        datefmt="%H:%M:%S",
-    )
-
-    api_key = get_api_key()
     client = AttioClient(api_key)
 
     t0 = time.time()
     section = args.only
-    skip_existing = not args.force
 
     if section in (None, "all"):
 
@@ -1389,13 +2356,7 @@ def main():
         export_lists(client)
         export_notes(client)
         meetings = export_meetings(client)
-        export_transcripts(
-            client,
-            meetings,
-            skip_existing=skip_existing,
-            retry_stubs=args.retry_stubs,
-            workers=args.workers,
-        )
+        _scansione_registrazioni(client, meetings, args)
         export_tasks(client)
         export_metadata(client)
         export_lookups()
@@ -1419,13 +2380,7 @@ def main():
         export_meetings(client)
     elif section == "transcripts":
         meetings = export_meetings(client)
-        export_transcripts(
-            client,
-            meetings,
-            skip_existing=skip_existing,
-            retry_stubs=args.retry_stubs,
-            workers=args.workers,
-        )
+        _scansione_registrazioni(client, meetings, args)
     elif section == "tasks":
         export_tasks(client)
     elif section == "metadata":
@@ -1436,7 +2391,9 @@ def main():
     elapsed = time.time() - t0
     log.info(f"Attio export complete in {elapsed:.1f}s")
 
-    mark_last_run(MARK_KEY)
+    if section in (None, "all"):
+        scrivi_il_conto()
+    mark_last_run(MARCA)
 
 
 from pipeline_decorator import pipeline_step
@@ -1448,4 +2405,8 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+
+    if "--a-secco" in sys.argv[1:]:
+        main()
+    else:
+        run()

@@ -47,7 +47,13 @@ PERSONIO_COME_FONTE = False
 GIORNI_SILENZIO = 14
 
 SCHEDA_TROPPO_GRANDE = 50 * 1024 * 1024
-OWNER = "person_00000000"
+
+import dati_propri  # noqa: E402
+
+
+OWNER = dati_propri.carica("xs-l2-birthdays", "OWNER", "")
+
+_TITOLARE = "the owner"
 
 SOURCE_TYPE = "ricorrenze"
 ATTR_NASCITA = (
@@ -103,13 +109,14 @@ _RELATIVO = re.compile(
 )
 _ONOQ = re.compile(r"onomastic|name ?day", re.I)
 FESTE = {"12-25", "12-26", "01-01", "12-31", "08-15", "11-01", "03-08", "02-14"}
-# The user's own key month-day dates; reminders on these are suppressed.
-# This is a synthetic placeholder: replace with your own, or set to set() to
-# disable (the self-test in `prova()` relies on it being non-empty).
-DATE_DI_OWNER = {"04-20"}
-# Date windows to exclude (YYYY-MM-DD start/end); dates inside a window are not
-# treated as birthdays. Replace with your own, or set both equal to disable.
-EXCLUDED_DATE_WINDOW = ("2025-01-01", "2025-01-01")
+
+DATE_DI_OWNER = set(dati_propri.carica("xs-l2-birthdays", "DATE_DI_OWNER", []))
+
+
+
+FINESTRA_ESCLUSA = tuple(
+    dati_propri.carica("xs-l2-birthdays", "FINESTRA_ESCLUSA", ["", ""], facoltativa=True)
+)
 
 
 def _valida(mese: int, giorno: int) -> bool:
@@ -245,7 +252,7 @@ def decidi(
             scarti["name day of the first name"] += 1
             continue
         vf = (f.get("vf") or "")[:10]
-        if vf and EXCLUDED_DATE_WINDOW[0] <= vf <= EXCLUDED_DATE_WINDOW[1] and f["cat"] != "data_nascita":
+        if vf and FINESTRA_ESCLUSA[0] <= vf <= FINESTRA_ESCLUSA[1] and f["cat"] != "data_nascita":
             scarti["excluded window"] += 1
             continue
         if (md, f.get("anno")) in condivise and f["cat"] == "data_nascita":
@@ -569,7 +576,7 @@ def calcola(schede: dict, per_nome: dict, verificate: dict, santi: dict, esiston
                     "attribute": ATTR_ONOMASTICO,
                     "value": valore_ono,
                     "confidence": 0.8,
-                    "perche": "dal nome",
+                    "perche": "from the name",
                 }
             )
         persone.append(
@@ -667,7 +674,7 @@ def scrivi(scrivere: dict, chiudere: dict) -> tuple[int, int, list[str]]:
                         source_file="knowledge/meta/ricorrenze",
                         record_id=f"ricorrenze-rifiutata-{oggi}",
                         extracted_at=adesso,
-                        evidence_quote="data rifiutata nel file verificato",
+                        evidence_quote="date rejected in the verified file",
                     ),
                 )
             )
@@ -683,7 +690,7 @@ def scrivi(scrivere: dict, chiudere: dict) -> tuple[int, int, list[str]]:
         for f in chiudere.get(eid, []):
             x = have.get(_chiave(f["attribute"], f["value"]))
             if not x or not x.get("expired_at"):
-                mancanti.append(f"{eid} {f['attribute']}={f['value']} non chiuso")
+                mancanti.append(f"{eid} {f['attribute']}={f['value']} not closed")
     n_s = sum(len(v) for v in scrivere.values())
     n_c = sum(len(v) for v in chiudere.values())
     return n_s, n_c, mancanti
@@ -772,7 +779,11 @@ def _passi_registrati(testo: str) -> dict[str, set[str]]:
             if isinstance(kw.get("id"), ast.Constant):
                 pid = kw["id"].value
                 out["CATENA"].add(pid)
-                if isinstance(kw.get("tipo"), ast.Constant) and kw["tipo"].value == "pagato":
+
+                if isinstance(kw.get("tipo"), ast.Constant) and kw["tipo"].value in (
+                    "pagato",
+                    "abbonamento",
+                ):
                     out["pagati"].add(pid)
                 if isinstance(kw.get("strato"), ast.Constant):
                     out["strato"][pid] = kw["strato"].value
@@ -798,7 +809,7 @@ def controlla_registrazione(testo: str) -> list[str]:
                     f"{pid} missing from {dove} in xs-pipeline-run.py: the stage would never run"
                 )
         if pid in reg["pagati"]:
-            rossi.append(f"{pid} is marked paid: it would drop out of --propaga and --ingest")
+            rossi.append(f"{pid} is among the model stages: it would drop out of --propaga and --ingest")
     if reg["strato"].get(STADIO) not in (None, "L2"):
         rossi.append(f"{STADIO} must be in L2, not in {reg['strato'].get(STADIO)}")
     return rossi
@@ -831,9 +842,9 @@ def prova(santi: dict | None = None) -> list[str]:
     santi = santi or carica_santi()
     err = []
     attesi = {
-        "June 15": ("giorno_mese", "06-15"),
-        "15/06/1990": ("data_nascita", "06-15"),
-        "1990-03-15": ("data_nascita", "03-15"),
+        "June 23": ("giorno_mese", "06-23"),
+        "11/09/1987": ("data_nascita", "09-11"),
+        "1983-02-17": ("data_nascita", "02-17"),
         "30 years old": ("eta", None),
         "celebrated during conversation": ("rumore", None),
         "October 18th (San Luca)": ("onomastico", "10-18"),
@@ -852,12 +863,21 @@ def prova(santi: dict | None = None) -> list[str]:
         return [f(v, s=s, vf=vf) for s, vf in (("gdrive", "2020-01-01"), ("email", "2021-01-01"))]
 
 
-    r = decidi([f("October 18"), f("18/10", vf="2023-10-18")], date_onomastico("Luca Rossi", santi))
+    r = decidi(
+        [f("October 18"), f("18/10", vf="2023-10-18")], date_onomastico("Luca Esempio", santi)
+    )
     if r["data"] == "10-18":
         err.append("a birthday wish on 10/18 to a Luca became a birthday")
 
-    if decidi([f("April 20"), f("20 aprile", vf="2022-04-20")], set())["data"] == "04-20":
-        err.append("a date in DATE_DI_OWNER ended up on another profile")
+    _vere = set(DATE_DI_OWNER)
+    DATE_DI_OWNER.clear()
+    DATE_DI_OWNER.add("10-27")
+    try:
+        if decidi([f("October 27"), f("27 ottobre", vf="2023-10-27")], set())["data"] == "10-27":
+            err.append(f"the fake date of {_TITOLARE} ended up on another record")
+    finally:
+        DATE_DI_OWNER.clear()
+        DATE_DI_OWNER.update(_vere)
 
     r = decidi([f("1990-05-05", s="personio", a="identity.date_of_birth")], set())
     if not PERSONIO_COME_FONTE and r["data"]:
@@ -874,14 +894,14 @@ def prova(santi: dict | None = None) -> list[str]:
 
     due = {
         "person_a": {
-            "nome": "Paolo Finto",
+            "nome": "Nomeuno Finto",
             "n_fatti": 4,
-            "fatti": [{**x, "sf": ""} for x in doc_finti("15/07/1990")],
+            "fatti": [{**x, "sf": ""} for x in doc_finti("07/09/1988")],
         },
         "person_b": {
-            "nome": "Carla Finta",
+            "nome": "Nomedue Finta",
             "n_fatti": 4,
-            "fatti": [{**x, "sf": ""} for x in doc_finti("15/07/1990")],
+            "fatti": [{**x, "sf": ""} for x in doc_finti("07/09/1988")],
         },
     }
     if calcola(due, {}, {"persone": []}, santi, lambda e: True)["persone"]:
@@ -900,7 +920,7 @@ def prova(santi: dict | None = None) -> list[str]:
         err.append("a rejected date came back written in another form")
 
     scheda = {
-        "nome": "Mario Finto",
+        "nome": "Nometre Finto",
         "n_fatti": 3,
         "fatti": [{**f("07-10"), "sf": "", "chiuso": False}],
     }
@@ -908,7 +928,7 @@ def prova(santi: dict | None = None) -> list[str]:
         "persone": [
             {
                 "entity_id": "person_finto",
-                "nome": "Mario Finto",
+                "nome": "Nometre Finto",
                 "compleanno": "07-11",
                 "certezza": "sicura",
                 "rifiutate": ["07-10"],
@@ -926,16 +946,24 @@ def prova(santi: dict | None = None) -> list[str]:
         {**f("15/04/1990", s=s, vf=vf), "sf": "", "chiuso": False}
         for s, vf in (("gdrive", "2020-01-01"), ("email", "2021-01-01"))
     ]
+
+    santi_finti = {
+        **santi,
+        "santi": {
+            **santi["santi"],
+            "persona": {"mmdd": "10-15", "santo": "santo finto", "certezza": "alta"},
+        },
+    }
     r = calcola(
-        {"person_finta2": {"nome": "Teresa Finta", "n_fatti": 5, "fatti": doc}},
+        {"person_finta2": {"nome": "Persona Finta", "n_fatti": 5, "fatti": doc}},
         {},
         {"persone": []},
-        santi,
+        santi_finti,
         lambda e: True,
     )
     if [p["livello"] for p in r["persone"]] != ["sicura"]:
         err.append(
-            f"two documents for Teresa Finta give {[p['livello'] for p in r['persone']]}, expected one sicura person"
+            f"two documents for Persona Finta give {[p['livello'] for p in r['persone']]}, expected one person «sicura»"
         )
     if any(p["calendario"] for p in r["persone"]):
         err.append("an automatic date ended up in the calendar")
@@ -943,8 +971,8 @@ def prova(santi: dict | None = None) -> list[str]:
         x["value"]
         for x in r["scrivere"].get("person_finta2", [])
         if x["attribute"] == ATTR_ONOMASTICO
-    ] != ["10-15 (Santa Teresa d'Avila)"]:
-        err.append("Teresa's automatic name-day was not proposed for the profile")
+    ] != ["10-15 (santo finto)"]:
+        err.append("the automatic name day of Persona was not proposed for the card")
 
     if onomastico_del_nome("Enzo Finto", santi):
         err.append("Enzo (ambiguous) got an automatic name-day")
@@ -972,8 +1000,9 @@ def controlla() -> int:
         cal_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cal_mod)
         rossi += cal_mod.prova()
+
     except Exception as e:  # noqa: BLE001 — a guard that doesn't latch on is red, not green
-        rossi.append(f"the calendar self-test won't run: {type(e).__name__}: {e}")
+        rossi.append(f"the calendar test does not run: {type(e).__name__}: {e}")
     try:
         rossi += controlla_nessuna_cancellazione(CALENDARIO.read_text())
     except (OSError, SyntaxError) as e:
@@ -1046,6 +1075,11 @@ def sabota() -> int:
         falliti.append("stage removed from run_pipeline and the guard doesn't notice")
     if not controlla_registrazione(testo.replace(f'id="{STADIO_CALENDARIO}"', 'id="altro"')):
         falliti.append("calendar stage removed from CATENA and the guard doesn't notice")
+
+    if not controlla_registrazione(
+        testo.replace(f'id="{STADIO}",', f'id="{STADIO}", tipo="abbonamento",', 1)
+    ):
+        falliti.append("stage put among the model ones and the guardian does not notice")
     if not controlla_nessuna_cancellazione("svc.events().delete(calendarId=1, eventId=2)"):
         falliti.append("a delete in the calendar code gets through")
     santi = carica_santi()

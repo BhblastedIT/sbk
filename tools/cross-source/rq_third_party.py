@@ -23,8 +23,6 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from sbk_config import OWN_EMAILS  # noqa: E402
-
 log = logging.getLogger("rq.third_party")
 
 
@@ -46,8 +44,11 @@ SIGNAL_MIN_COUNT = {
 }
 
 
-# Your own addresses, from sbk.config.json "own_emails".
-OWNER_EMAILS = {e.strip().lower() for e in OWN_EMAILS}
+
+import dati_propri  # noqa: E402
+
+
+OWNER_EMAILS = set(dati_propri.carica("rq_third_party", "OWNER_EMAILS", []))
 
 
 def _normalize_email(email: str) -> str:

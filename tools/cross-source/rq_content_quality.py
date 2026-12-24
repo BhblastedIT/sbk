@@ -9,7 +9,6 @@
 
 
 
-
 from __future__ import annotations
 
 import json
@@ -23,9 +22,10 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 import pandas as pd
 
-from sbk_config import DATA_ROOT, OWN_EMAILS, attio_transcript_files, is_owner_speaker
+from sbk_config import DATA_ROOT, OWN_EMAILS, OWN_NAMES_NORMALIZED, attio_transcript_files
 
 log = logging.getLogger("rq.content_quality")
 
@@ -80,15 +80,11 @@ def _load_email_bodies(emails_dir: Path | None = None) -> pd.DataFrame:
 
 
 
+
+
+
     if emails_dir is None:
         emails_dir = DATA_ROOT / "emails"
-    filtered = emails_dir / "filtered-messages.parquet"
-    if filtered.exists():
-        return pd.read_parquet(
-            filtered,
-            columns=["from_addr", "to_addr", "date", "body_text", "subject"],
-        )
-
     frames = []
     for pq in sorted(emails_dir.glob("*/messages.parquet")):
         try:
@@ -634,50 +630,6 @@ def extract_topic_coherence(
 
 
 
-MESSAGE_TYPE_PROMPT = """Classify this message into ONE category:
-- TRANSACTIONAL: requests, confirmations, scheduling, invoices
-- COORDINATIVE: project updates, status reports, task assignments
-- INFORMATIONAL: sharing news, articles, knowledge
-- RELATIONAL: personal check-ins, emotional support, humor, non-work topics
-- STRATEGIC: advice, decisions, confidential discussions, strategy
-
-Message: {message_text}
-Category:"""
-
-
-def extract_message_types_llm(
-    person_emails: dict[str, list[dict]],
-    max_per_person: int = 50,
-) -> dict[str, dict[str, int]]:
-    ""
-
-
-
-
-
-    raise NotImplementedError(
-        "Layer C requires --content-llm flag. Use rq-02b-extract-signals.py --content-llm to run."
-    )
-
-
-def derive_relational_message_ratio(
-    message_types: dict[str, dict[str, int]],
-) -> dict[str, float]:
-    ""
-    result: dict[str, float] = {}
-    for email, counts in message_types.items():
-        total = sum(counts.values())
-        if total > 0:
-            result[email] = round(counts.get("relational", 0) / total, 4)
-    return result
-
-
-def derive_strategic_discussion_count(
-    message_types: dict[str, dict[str, int]],
-) -> dict[str, int]:
-    ""
-    return {email: counts.get("strategic", 0) for email, counts in message_types.items()}
-
 
 
 
@@ -804,9 +756,18 @@ def _load_transcripts(
     return transcripts
 
 
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "rq_content_quality", "NOME_DI_BATTESIMO", "\x00", facoltativa=True
+)
+_SOPRANNOME = dati_propri.carica("rq_content_quality", "SOPRANNOME", "\x00", facoltativa=True)
+
+
 def _is_owner_speaker(name: str) -> bool:
     ""
-    return is_owner_speaker(name)
+    norm = name.strip().lower()
+    return norm in OWN_NAMES_NORMALIZED or _NOME_DI_BATTESIMO in norm or norm == _SOPRANNOME
 
 
 def _resolve_speaker(name: str, name_matcher) -> str | None:

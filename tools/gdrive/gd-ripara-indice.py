@@ -31,12 +31,20 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
+
 from sbk_config import DATA_ROOT, safe_write_json  # noqa: E402
 
 GDRIVE = DATA_ROOT / "gdrive"
 INDICE = GDRIVE / "gdrive-index.json"
 # A stored path under the default data root folder (.sbk-data) or under yours (SBK_DATA_ROOT).
 _RELATIVO = re.compile(r"/(?:\.sbk-data|" + re.escape(DATA_ROOT.name) + r")/gdrive/(.+)$")
+
+
+
+_CARTELLA_CASELLA: str = dati_propri.carica(
+    "gd-ripara-indice", "CARTELLA_CASELLA", "", facoltativa=True
+)
 
 
 def candidati(percorso: str, base: Path) -> list[Path]:
@@ -46,11 +54,12 @@ def candidati(percorso: str, base: Path) -> list[Path]:
     if not m:
         return []
     relativo = m.group(1)
-    # the file may sit in one of the per-account subfolders of gdrive/, or at its top
+    sotto = [base / _CARTELLA_CASELLA / relativo] if _CARTELLA_CASELLA else []
+    # the file may also sit in one of the per-account subfolders of gdrive/, or at its top
     try:
-        sotto = [p / relativo for p in sorted(base.iterdir()) if p.is_dir()]
+        sotto += [p / relativo for p in sorted(base.iterdir()) if p.is_dir() and p.name != _CARTELLA_CASELLA]
     except OSError:
-        sotto = []
+        pass
     return [*sotto, base / relativo]
 
 

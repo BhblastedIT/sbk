@@ -111,8 +111,26 @@ GONE = {
 }
 
 
+#: a Swift pair L.l("italiano", "English"): the app starts in English and Italian is a choice, so an Italian line may
+#: stay only as the first half of a pair whose second half is English
+_SWIFT_PAIR = re.compile(r'L\.l\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)')
+
+
 def test_round4_italian_runtime_lines_are_gone():
-    left = [f"{rel}: {s}" for rel, items in GONE.items() for s in items if s in (ROOT / rel).read_text(encoding="utf-8")]
+    left = []
+    for rel, items in GONE.items():
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        if rel.endswith(".swift"):
+            pairs = [(m.start(1), m.end(1), m.group(2)) for m in _SWIFT_PAIR.finditer(text)]
+            for s in items:
+                for at in (m.start() for m in re.finditer(re.escape(s), text)):
+                    if not any(
+                        a <= at and at + len(s) <= b and en.isascii() and s not in en
+                        for a, b, en in pairs
+                    ):
+                        left.append(f"{rel}: {s}")
+        else:
+            left += [f"{rel}: {s}" for s in items if s in text]
     assert left == []
 
 
@@ -151,7 +169,8 @@ def test_router_intents_have_english_twins():
 
 
 def test_injection_filter_catches_english_from_now_on():
-    for rel in ("dashboard/app/core/chat_tools.py", "tools/monitoring/sbk-monitor.py"):
+    # the monitor no longer passes messages to a model, so its filter left with it: the chat tools keep theirs
+    for rel in ("dashboard/app/core/chat_tools.py",):
         pats = [
             n.value
             for n in ast.walk(ast.parse((ROOT / rel).read_text(encoding="utf-8")))

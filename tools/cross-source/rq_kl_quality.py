@@ -13,16 +13,22 @@ import re
 import sys
 from pathlib import Path
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
-if str(_TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_DIR))
-
-from sbk_config import KNOWLEDGE_ENTITIES_DIR, owner_name_regex  # noqa: E402
+_CARTELLA_TOOLS = str(Path(__file__).resolve().parents[1])
+if _CARTELLA_TOOLS not in sys.path:
+    sys.path.append(_CARTELLA_TOOLS)
+import dati_propri  # noqa: E402
+from sbk_config import KNOWLEDGE_ENTITIES_DIR  # noqa: E402
 
 log = logging.getLogger("rq.kl_quality")
 
-# Your name in a fact value (sbk.config.json owner / own_names); never matches when unset.
-_OWNER_IN_TEXT = re.compile(rf"\b{owner_name_regex()}\b", re.IGNORECASE)
+
+
+_NOME_OWNER_BATTESIMO = (dati_propri.carica("sb_plaud", "OWNER", "") or "\x00").split()[0]
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "rq_kl_quality", "NOME_DI_BATTESIMO", "\x00", facoltativa=True
+)
 
 
 
@@ -173,7 +179,7 @@ def _check_equity_partner(attr: str, val: str) -> list[tuple[str, float]]:
 
             if attr.startswith(("employment.", "identity.", "deep.")):
                 hits.append(("business:partner_role", 0.30))
-            elif attr.startswith("relationship.") and _OWNER_IN_TEXT.search(val):
+            elif attr.startswith("relationship.") and _NOME_DI_BATTESIMO in val.lower():
                 hits.append(("business:partner_of_owner", 0.35))
 
     return hits
@@ -249,7 +255,7 @@ def compute_kl_depth(entity_facts: list[dict], person_id: str = "") -> dict:
 
 
 
-        if attr in _STRONG_OWNER_ATTRS and _OWNER_IN_TEXT.search(val):
+        if attr in _STRONG_OWNER_ATTRS and _NOME_OWNER_BATTESIMO in val.lower():
             relationship_owner_count += 1
 
 

@@ -137,6 +137,7 @@ def _build_raw(
     from_name: str = "",
     inline: list | None = None,
     text_alt: str = "",
+    bcc: str = "",
 ) -> str:
     if html:
         alt = MIMEMultipart("alternative")
@@ -185,6 +186,9 @@ def _build_raw(
     msg["To"] = to
     if cc:
         msg["Cc"] = cc
+    if bcc:
+
+        msg["Bcc"] = bcc
     msg["Subject"] = subject
 
     msg["Date"] = formatdate(localtime=True)
@@ -209,6 +213,7 @@ def create_draft(
     from_name="",
     inline=None,
     text_alt="",
+    bcc="",
 ):
     svc = _service(account, mailbox, SCOPE_DRAFT)
     ctx = ctx or {}
@@ -225,6 +230,7 @@ def create_draft(
         from_name,
         inline,
         text_alt,
+        bcc,
     )
     message = {"raw": raw}
     if ctx.get("threadId"):
@@ -251,6 +257,7 @@ def send_message(
     from_name="",
     inline=None,
     text_alt="",
+    bcc="",
 ):
     svc = _service(account, mailbox, SCOPE_SEND)
     ctx = ctx or {}
@@ -267,6 +274,7 @@ def send_message(
         from_name,
         inline,
         text_alt,
+        bcc,
     )
     payload = {"raw": raw}
     if ctx.get("threadId"):
@@ -284,8 +292,9 @@ def main() -> int:
     p = argparse.ArgumentParser(
         description="Create a Gmail draft in one of your mailboxes (default: draft, no send)"
     )
-    p.add_argument("--to", help="Recipient(s), comma-separated. Optional with --reply-to")
-    p.add_argument("--cc", default="", help="CC, comma-separated. Optional with --reply-to")
+    p.add_argument("--to", help="Recipient(s) (comma-separated). Optional with --reply-to")
+    p.add_argument("--cc", default="", help="CC (comma-separated). Optional with --reply-to")
+    p.add_argument("--bcc", default="", help="Ccn, copia nascosta (comma-separated)")
     p.add_argument("--subject", help="Subject. Optional with --reply-to")
     p.add_argument(
         "--reply-to",
@@ -310,7 +319,7 @@ def main() -> int:
         "--from-name",
         dest="from_name",
         default="",
-        help='Display name in From, e.g. "Alex Demo" (default: bare address)',
+        help='Display name in the From, e.g. "Owner" (default: bare address)',
     )
     p.add_argument("--send", action="store_true", help="SEND instead of creating a draft (guarded)")
     p.add_argument(
@@ -381,6 +390,7 @@ def main() -> int:
                 args.from_name,
                 args.inline,
                 text_alt,
+                args.bcc,
             )
         else:
             out = create_draft(
@@ -396,6 +406,7 @@ def main() -> int:
                 args.from_name,
                 args.inline,
                 text_alt,
+                args.bcc,
             )
     except Exception as e:
         print(json.dumps({"error": str(e)[:400]}), file=sys.stderr)

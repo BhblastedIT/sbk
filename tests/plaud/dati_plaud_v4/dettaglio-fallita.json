@@ -1,0 +1,65 @@
+{
+ "status": 0,
+ "msg": "success",
+ "data": {
+  "node": {
+   "node_id": "n_00000000000000000000000000000000",
+   "name": "finto",
+   "type": 2
+  },
+  "meta": {
+   "file_id": "of_5c5c5c5c000000000000000000000003",
+   "file_type": "REC",
+   "status": 1,
+   "duration": 9778000,
+   "size_bytes": 0,
+   "timezone_iana": "Europe/Rome",
+   "start_time": 1,
+   "scene_source": 7,
+   "serial_number": "0",
+   "keywords": [],
+   "task_status": null,
+   "task_status_reason": null,
+   "file_info": null,
+   "created_at": 1,
+   "updated_at": 1,
+   "version_ms": 1,
+   "extra": {}
+  },
+  "objects": [
+   {
+    "object_id": "oc_au_3",
+    "object_type": "AUDIO",
+    "language": null,
+    "content_id": "oc_au_3",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/x.opus?firma=finta",
+    "mime_type": "audio/opus",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 82264101,
+    "task_id": null,
+    "task_type": null,
+    "task_status": null,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   }
+  ],
+  "task": {
+   "in_progress_tasks": [],
+   "finished_unread_tasks": []
+  },
+  "note_tasks": [],
+  "instruction_prefill": {
+   "mode": "default"
+  },
+  "relation_content_mapping": {}
+ }
+}

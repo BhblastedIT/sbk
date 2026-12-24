@@ -17,6 +17,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 from entity_dedup_index import EntityDedupIndex, is_composite, normalize_name  # noqa: E402
 from knowledge_schema import generate_entity_id  # noqa: E402
 
@@ -57,6 +58,23 @@ _COMPANY_WORDS_FALLBACK = {
     "sector",
     "industry",
     "finance",
+}
+
+
+
+
+_COMPANY_WORDS_FALLBACK |= {
+    w.lower()
+    for w in dati_propri.carica(
+        "l4-02-composite-split", "PAROLE_DI_SOCIETA_DI_CASA", [], facoltativa=True
+    )
+    if isinstance(w, str) and w
+}
+
+
+
+_COMPANY_WORDS_FALLBACK |= {
+    w for w in [dati_propri.carica("fi_giro_core", "ALTRA_BANCA", ["", ""])[1].lower()] if w
 }
 
 

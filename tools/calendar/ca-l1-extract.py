@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Calendar L1: contacts and interactions from the downloaded events, leaving out your own addresses, system
-calendars and the shared addresses listed in calendar.exclude_addresses.
-"""
+""
+
+
+
+
+
+
 
 import argparse
 import json
@@ -13,6 +17,8 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import dati_propri
+
 from sbk_config import (
     CALENDARS_DIR,
     EMAILS_DIR,
@@ -20,26 +26,24 @@ from sbk_config import (
     OWN_EMAILS,
     mark_last_run,
     safe_write_parquet,
-    user_cfg,
 )
 
 
 EXCLUDE_SYSTEM_PATTERNS = [
     "group.calendar.google.com",
     "resource.calendar.google.com",
-    "unknownorganizer@calendar.google.com",
+
+    *dati_propri.carica("ca-l1-extract", "CALENDARI_ESCLUSI", []),
 ]
 
 
 
-# Your own addresses (sbk.config.json "own_emails") are never a contact.
+
+
 EXCLUDE_OWNER = set(OWN_EMAILS)
 
-# Shared team and list addresses that are never a contact ("calendar.exclude_addresses"
-# in sbk.config.json, e.g. ["team@yourcompany.example"]). Empty by default.
-EXCLUDE_TEAM_LISTS = {
-    str(a).strip().lower() for a in (user_cfg("calendar.exclude_addresses", []) or []) if str(a).strip()
-}
+
+EXCLUDE_TEAM_LISTS = set(dati_propri.carica("ca-l1-extract", "EXCLUDE_TEAM_LISTS", []))
 
 
 def should_exclude(email: str) -> bool:

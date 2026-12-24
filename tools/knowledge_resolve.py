@@ -622,6 +622,7 @@ def _store_predefinito() -> Path:
 def _guardia_memoria() -> None:
     ""
 
+
     try:  # pragma: no cover - depends on the machine
         import sys
 
@@ -632,6 +633,7 @@ def _guardia_memoria() -> None:
 
         seg = risorse.pressure().seg_ratio
         limite = getattr(risorse, "SEG_YIELD", SEG_LIMITE_SCANSIONE)
+
     except Exception:  # pragma: no cover - module missing: does not block the work
         return
     if seg >= limite:  # pragma: no cover

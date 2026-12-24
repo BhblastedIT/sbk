@@ -24,7 +24,8 @@ from datetime import datetime
 
 import sb_esito_run as ESITO
 import sb_parole as P
-
+from sb_forma import numero
+from sb_lingua import L
 
 
 
@@ -38,6 +39,9 @@ FASI_IDS = tuple(f["id"] for f in P.FASI)
 _STATI_TRATTO = ("fatto", "non_chiuso", "saltato", "da_fare", "in_corso")
 
 
+PESO_FUORI = 1.0
+
+
 _SEGNO_FERMO = {"incompleto": "attenzione", "fallito": "errore"}
 
 
@@ -45,8 +49,7 @@ def cifra(n: int | float | None) -> str:
     ""
     if n is None:
         return ""
-    testo = f"{int(round(n)):,}"
-    return testo
+    return numero(n)
 
 
 def ora(iso: str | float | None) -> str:
@@ -61,6 +64,62 @@ def ora(iso: str | float | None) -> str:
     except (TypeError, ValueError, OSError):
         return ""
     return f"{t:%H:%M}"
+
+
+def _momento(iso: str | float | None) -> datetime | None:
+    ""
+    if iso is None or iso == "":
+        return None
+    try:
+        if isinstance(iso, int | float):
+            return datetime.fromtimestamp(float(iso))
+        return datetime.strptime(str(iso)[:19], "%Y-%m-%dT%H:%M:%S")
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+def giorno_di(iso: str | float | None, adesso: float | None = None, *, corto: bool = False) -> str:
+    ""
+
+
+
+    t = _momento(iso)
+    if t is None:
+        return ""
+    oggi = datetime.fromtimestamp(time.time() if adesso is None else adesso).date()
+    giorni = (t.date() - oggi).days
+    if giorni == 0:
+        return ""
+    if abs(giorni) <= 6:
+        if corto:
+            return P.GIORNI_CORTI[t.weekday()]
+        if giorni == 1:
+            return P.GIORNO_VICINO["domani"]
+        if giorni == -1:
+            return P.GIORNO_VICINO["ieri"]
+        return P.GIORNI[t.weekday()]
+    if corto:
+        return L(f"{t.day} {P.MESI_CORTI[t.month - 1]}", f"{P.MESI_CORTI[t.month - 1]} {t.day}")
+    return L(
+        f"{'l' + chr(39) if t.day in (8, 11) else 'il '}{t.day} {P.MESI[t.month - 1]}",
+        f"{P.MESI[t.month - 1]} {t.day}",
+    )
+
+
+def ora_detta(
+    t: dict,
+    chiave: str,
+    iso: str | float | None,
+    adesso: float | None = None,
+    *,
+    corto: bool = False,
+) -> str:
+    ""
+
+    giorno = giorno_di(iso, adesso, corto=corto)
+    if giorno and f"{chiave}_giorno" in t:
+        return t[f"{chiave}_giorno"].format(giorno=giorno, ora=ora(iso))
+    return t[chiave].format(ora=ora(iso))
 
 
 def _epoch(iso: str | None) -> float | None:
@@ -80,6 +139,11 @@ _SEGNO_LIVELLO = {
     "continua": "attenzione",
     "niente_di_nuovo": "ok",
     "fuori": "vuoto",
+
+    "chiusa_prima": "ok",
+
+    "ripartita_in_corso": "attenzione",
+    "chiusa_dopo_ripartenza": "ok",
 }
 
 
@@ -95,6 +159,30 @@ def _livelli(esito: dict) -> dict:
     for v in voci:
         stato = str(v.get("stato") or "")
         testo = t.get(f"livello_{stato}", stato)
+        if stato == "chiusa_prima" and v.get("fine") and "livello_chiusa_prima" in t:
+
+            testo = ora_detta(t, "livello_chiusa_prima", v["fine"])
+        elif stato in ("ripartita_in_corso", "chiusa_dopo_ripartenza") and v.get("ripartita"):
+
+            testo = ora_detta(t, f"livello_{stato}", v["ripartita"])
+        elif (
+            stato == "continua"
+            and esito.get("continua_come") in ("caduta", "caduta_riparte")
+            and (esito.get("ripartenza_caduta") or {}).get("ora")
+            and "livello_continua_caduta" in t
+        ):
+
+
+            chiave = (
+                "livello_continua_caduta_riparte"
+                if esito.get("continua_come") == "caduta_riparte"
+                else "livello_continua_caduta"
+            )
+            testo = ora_detta(t, chiave, esito["ripartenza_caduta"]["ora"])
+        elif stato == "continua" and esito.get("continua_come") == "riparte_da_solo":
+
+
+            testo = t.get("livello_continua_riparte", testo)
         n = v.get("conteggio")
         if isinstance(n, int) and stato == "fatto":
             conto = (t["livello_conteggio_1"] if n == 1 else t["livello_conteggio"]).format(
@@ -161,7 +249,7 @@ def testa(esito: dict | None) -> dict | None:
         "simbolo": esito.get("simbolo") or "pallino",
         "salute": esito.get("salute") or "neutra",
         "titolo": righe_esito.get("successo") or "",
-        "destra": t["destra"].format(nome=esito.get("nome") or "", ora=ora(inizio))
+        "destra": _destra(t, esito.get("nome") or "", inizio, int(esito.get("riprese") or 0))
         if inizio
         else "",
         "righe": righe,
@@ -171,6 +259,115 @@ def testa(esito: dict | None) -> dict | None:
         "run_id": esito.get("run_id"),
         "vivo": bool(esito.get("vivo")),
     }
+
+
+def stato_del_run(stato: dict) -> str:
+    ""
+
+
+
+    run_app = stato.get("run_app") or {}
+    if run_app.get("vivo"):
+        pausa = (run_app.get("comandi") or {}).get("pausa") or {}
+        if pausa.get("in_pausa"):
+            return "pausa"
+        if pausa.get("richiesta"):
+            return "pausa_chiesta"
+        return "vivo"
+    if (stato.get("da_fuori") or {}).get("attivo"):
+        return "vivo"
+    if stato.get("modelli_al_giro_dopo") and not stato.get("ripresa"):
+
+
+        return "modelli_al_giro_dopo"
+    if stato.get("ripresa") or (stato.get("esito_run") or {}).get("salute") == "errore":
+        return "fermo"
+    if _solo_step_al_giro_dopo(stato.get("esito_run")):
+
+
+        return "continua"
+    return ""
+
+
+def _solo_step_al_giro_dopo(esito: dict | None) -> bool:
+    ""
+
+    e = esito or {}
+    return (
+        e.get("esito") == "incompleto"
+        and bool(e.get("continua_nel_run"))
+        and not e.get("non_chiusi")
+        and not e.get("saltati")
+    )
+
+
+def testa_col_run(t: dict | None, stato_run: str, comandi: dict | None) -> dict | None:
+    ""
+
+
+
+    if not t:
+        return t
+    pt = P.PAGINA_RUN
+    if stato_run == "pausa":
+        titolo = (comandi or {}).get("titolo_pausa") or pt["titolo_in_pausa"]
+        return {**t, "simbolo": "pausa", "salute": "neutra", "titolo": titolo, "in_pausa": True}
+    if stato_run == "pausa_chiesta":
+        titolo = (
+            pt["titolo_pausa_chiesta"].format(titolo=t["titolo"])
+            if t.get("titolo")
+            else pt["titolo_solo_pausa_chiesta"]
+        )
+        return {**t, "titolo": titolo, "pausa_chiesta": True}
+    return t
+
+
+def coda_di_testa(stato_run: str, esito: dict | None = None) -> str | None:
+    ""
+
+
+
+
+
+
+
+
+
+    g = P.GENERALE
+    if stato_run == "continua":
+        e = esito or {}
+        if e.get("continua_come") == "in_corso":
+            return g["coda_run_vivo"]
+        n = len(e.get("continua_nel_run") or [])
+        if n and "coda_run_continua_n" in g:
+            return g["coda_run_continua_1"] if n == 1 else g["coda_run_continua_n"].format(n=n)
+        return g.get("coda_run_continua")
+    return {
+        "pausa": g["coda_run_pausa"],
+        "pausa_chiesta": g["coda_run_vivo"],
+        "vivo": g["coda_run_vivo"],
+        "fermo": g["coda_run_fermo"],
+        "modelli_al_giro_dopo": g["coda_run_modelli_al_giro_dopo"],
+    }.get(stato_run)
+
+
+def _destra(t: dict, nome: str, inizio: str | float, riprese: int = 0) -> str:
+    ""
+
+
+
+
+    giorno = giorno_di(inizio)
+    if riprese > 0 and "destra_riprese" in t:
+        chiave = "destra_riprese_1" if riprese == 1 else "destra_riprese"
+        if giorno:
+            return t[f"{chiave}_giorno"].format(
+                nome=nome, giorno=giorno, ora=ora(inizio), n=riprese
+            )
+        return t[chiave].format(nome=nome, ora=ora(inizio), n=riprese)
+    if giorno and "destra_giorno" in t:
+        return t["destra_giorno"].format(nome=nome, giorno=giorno, ora=ora(inizio))
+    return t["destra"].format(nome=nome, ora=ora(inizio))
 
 
 
@@ -202,6 +399,7 @@ def barra(
     nome_di: dict[str, str],
     adesso: float | None = None,
     durata: Callable[[float | None], str],
+    in_pausa: bool = False,
 ) -> dict | None:
     ""
 
@@ -216,44 +414,200 @@ def barra(
     nomi_fase = {f["id"]: f["nome"] for f in P.FASI}
     restano_per_nome = {x["fase"]: x.get("restano_s") for x in previ.get("fasi") or []}
 
+
+
+    tagliate = {x["fase"] for x in previ.get("fasi") or [] if x.get("alla_scadenza")}
+    dal_ritmo = previ.get("dal_ritmo") or {}
+    dopo_il_taglio = False
+
     cursore: float | None = adesso
     tratti: list[dict] = []
     for fid in FASI_IDS:
         f = fasi_esito.get(fid) or {}
         stato = f.get("esito") if f.get("esito") in _STATI_TRATTO else "da_fare"
+
+        if in_pausa and stato == "in_corso":
+            stato = "da_fare"
         peso = f.get("durata_s") or tipiche.get(fid)
+
+
+
+        if stato == "saltato":
+            peso = PESO_FUORI
+        conto = f.get("conto") or {}
+
+        fonti = conto.get("unita") == "fonti"
+        totale = conto.get("totale") or 0
+        chiusi = min(conto.get("chiusi") or 0, totale)
+
+
+        parte = None
+        if stato == "fatto":
+            parte = 1.0
+        elif stato in ("in_corso", "non_chiuso") and totale:
+            parte = chiusi / totale
         sotto = ""
+
+        note: list[str] = []
         if stato == "fatto":
             sotto = ora(f.get("fine"))
+
+            if sotto and (giorno := giorno_di(f.get("fine"), adesso, corto=True)):
+                sotto = t["tratto_ora_giorno"].format(giorno=giorno, ora=sotto)
+        elif stato == "non_chiuso" and f.get("a_meta") and "tratto_a_meta" in t:
+
+            sotto = t["tratto_a_meta"]
+        elif stato == "non_chiuso" and totale and chiusi < totale and "tratto_non_chiusi" in t:
+
+            chiave = "tratto_fonti_non_chiuse" if fonti else "tratto_non_chiusi"
+            sotto = t[chiave].format(n=totale - chiusi, totale=totale)
         elif stato == "non_chiuso":
             sotto = t["tratto_non_chiuso"]
         elif stato == "saltato":
             sotto = t["tratto_fuori"]
-        elif vivo and stato in ("in_corso", "da_fare"):
+        elif vivo and not in_pausa and stato in ("in_corso", "da_fare"):
             resto = (
                 previ.get("scarico_s") if fid == "scarico" else restano_per_nome.get(nomi_fase[fid])
             )
             if resto is None and stato == "da_fare":
                 resto = tipiche.get(fid)
+            fermata: float | None = None
             if cursore is not None and resto is not None:
                 cursore += float(resto)
-                sotto = t["tratto_verso"].format(ora=ora(cursore))
+                if nomi_fase[fid] in tagliate and "tratto_si_ferma" in t:
+
+                    sotto = ora_detta(t, "tratto_si_ferma", cursore, adesso, corto=True)
+                    fermata = cursore
+                    dopo_il_taglio = True
+                elif dopo_il_taglio and "tratto_entro" in t:
+
+                    sotto = ora_detta(t, "tratto_entro", cursore, adesso, corto=True)
+                    note.append(t["aiuto_entro"])
+                else:
+                    sotto = ora_detta(t, "tratto_verso", cursore, adesso, corto=True)
             else:
                 cursore = None
+            if (
+                dal_ritmo.get("fermo_dal")
+                and dal_ritmo.get("fase") == nomi_fase[fid]
+                and "aiuto_fermo" in t
+            ):
+
+                giorno = giorno_di(dal_ritmo["fermo_dal"], adesso)
+                chiave = "aiuto_fermo_giorno" if giorno else "aiuto_fermo"
+                note.append(
+                    t[chiave].format(
+                        nome=dal_ritmo.get("nome") or "",
+                        giorno=giorno,
+                        ora=ora(dal_ritmo["fermo_dal"]),
+                    )
+                )
+
+                poi = dal_ritmo.get("poi") or []
+                ferma_lui = _epoch(dal_ritmo.get("fermata")) if dal_ritmo.get("fermata") else None
+                c_e_tempo = fermata is None or (ferma_lui is not None and ferma_lui < fermata - 60)
+                if poi and c_e_tempo and "aiuto_poi" in t:
+                    nomi = (
+                        poi[0]
+                        if len(poi) == 1
+                        else f"{', '.join(poi[:-1])}{L(' e ', ' and ')}{poi[-1]}"
+                    )
+                    chiave = "aiuto_poi" if fermata is not None else "aiuto_poi_libero"
+                    chiave = f"{chiave}_tanti" if len(poi) > 1 else chiave
+                    note.append(t[chiave].format(nomi=nomi))
+            if (
+                dal_ritmo.get("fine")
+                and dal_ritmo.get("fase") == nomi_fase[fid]
+                and "aiuto_dal_ritmo" in t
+            ):
+
+
+                fine_ritmo = _epoch(dal_ritmo["fine"])
+
+
+                ferma_lui = (
+                    _epoch(dal_ritmo.get("fermata")) if dal_ritmo.get("fermata") else fermata
+                )
+                oltre = (
+                    ferma_lui is not None and fine_ritmo is not None and fine_ritmo > ferma_lui + 60
+                )
+                giorno = giorno_di(dal_ritmo["fine"], adesso)
+
+                base = "aiuto_dal_ritmo_finora" if dal_ritmo.get("finora") else "aiuto_dal_ritmo"
+                chiave = f"{base}_oltre" if oltre else base
+                chiave = f"{chiave}_giorno" if giorno else chiave
+                note.append(
+                    t[chiave].format(
+                        nome=dal_ritmo.get("nome") or "", giorno=giorno, ora=ora(dal_ritmo["fine"])
+                    )
+                )
+
+                poi = dal_ritmo.get("poi") or []
+
+
+                fermato_in_fondo = (
+                    oltre
+                    and fermata is not None
+                    and ferma_lui is not None
+                    and ferma_lui >= fermata - 60
+                )
+                if poi and not fermato_in_fondo and "aiuto_poi" in t:
+                    nomi = (
+                        poi[0]
+                        if len(poi) == 1
+                        else f"{', '.join(poi[:-1])}{L(' e ', ' and ')}{poi[-1]}"
+                    )
+                    chiave = "aiuto_poi" if fermata is not None else "aiuto_poi_libero"
+                    chiave = f"{chiave}_tanti" if len(poi) > 1 else chiave
+                    note.append(t[chiave].format(nomi=nomi))
+            if fermata is not None:
+                note.append(ora_detta(t, "aiuto_scadenza", fermata, adesso))
+        if stato == "in_corso" and not sotto and f.get("ripartita") and "tratto_ripartita" in t:
+
+            sotto = ora_detta(t, "tratto_ripartita", f["ripartita"], adesso, corto=True)
         parola = t[f"stato_{stato}"]
+        come = (esito or {}).get("continua_come")
+        if stato == "non_chiuso" and f.get("a_meta") and "stato_a_meta" in t:
+
+            parola = t.get(
+                {
+                    "riparte_da_solo": "stato_a_meta_riparte",
+                    "prossimo_run": "stato_a_meta_prossimo",
+
+                    "caduta": "stato_a_meta_caduta",
+                    "caduta_riparte": "stato_a_meta_caduta_riparte",
+                }.get(come or "", "stato_a_meta"),
+                t["stato_a_meta"],
+            )
+        elif stato == "in_corso" and f.get("ripartita") and "stato_ripartita" in t:
+            parola = ora_detta(t, "stato_ripartita", f["ripartita"], adesso)
+        elif stato == "fatto" and f.get("ripartita") and "stato_fatto_ripartita" in t:
+
+            parola = ora_detta(t, "stato_fatto_ripartita", f["ripartita"], adesso)
+        elif stato == "fatto" and f.get("prima") and "stato_fatto_prima" in t:
+
+            parola = t["stato_fatto_prima"]
         aiuto = (
             t["aiuto_tratto_durata"].format(
                 nome=nomi_fase[fid], stato=parola, durata=durata(f["durata_s"])
             )
-            if f.get("durata_s")
+
+
+            if f.get("durata_s") and stato != "in_corso"
             else t["aiuto_tratto"].format(nome=nomi_fase[fid], stato=parola)
         )
+        if parte is not None and stato != "fatto" and totale and "aiuto_conto" in t:
+            chiave = "aiuto_conto_fonti" if fonti else "aiuto_conto"
+            aiuto = f"{aiuto} {t[chiave].format(chiusi=chiusi, totale=totale)}"
+        if note:
+            aiuto = " ".join([aiuto, *note])
         tratti.append(
             {
                 "id": fid,
                 "nome": nomi_fase[fid],
                 "peso": float(peso) if peso else 0.0,
                 "stato": stato,
+                "parte": parte,
                 "sotto": sotto,
                 "aiuto": aiuto,
             }
@@ -265,10 +619,11 @@ def barra(
         if x["peso"] <= 0:
             x["peso"] = media
     adesso_i = next((i for i, x in enumerate(tratti) if x["stato"] == "in_corso"), None)
-    testa_vivo, fine = "", ""
+    testa_vivo, fine, passo = "", "", ""
     if vivo:
 
         step_run = (esito or {}).get("step_run") or {}
+        passo = passo_vivo(av, stadi, step_run)
         if step_run.get("posizione"):
             nomi_f = {f["id"]: f["nome"] for f in P.FASI}
             stadi = [
@@ -282,8 +637,10 @@ def barra(
             ]
         testa_vivo = posizione_viva(av, stadi)
         fine_prevista = previ.get("fine_prevista")
-        if fine_prevista:
-            fine = t["fine_run"].format(ora=ora(fine_prevista))
+        if fine_prevista and not in_pausa:
+
+            chiave_fine = "fine_run_scadenza" if previ.get("alla_scadenza") else "fine_run"
+            fine = ora_detta(t, chiave_fine, fine_prevista, adesso)
     return {
         "nome": t["barra_nome"],
         "tratti": tratti,
@@ -291,7 +648,46 @@ def barra(
         "vivo": vivo,
         "testa": testa_vivo,
         "fine": fine,
+        "passo": passo,
     }
+
+
+def _stadio_vivo(av: dict | None, ids: set[str]) -> str | None:
+    ""
+
+
+    if not av:
+        return None
+    corrente = av.get("corrente") or {}
+    if av.get("tipo") != "giro":
+        return corrente.get("id")
+    dentro = (av.get("dentro") or [None])[0]
+    passi = {p["id"]: p for p in av.get("passi") or []}
+    c = passi.get(corrente.get("id") or "")
+    if c and not c.get("sorgente") and dentro:
+        interno = (dentro.get("corrente") or {}).get("id")
+        if interno in ids:
+            return interno
+    return "l0_download"
+
+
+def passo_vivo(av: dict | None, stadi: list[dict], step_run: dict | None) -> str:
+    ""
+
+
+    sid = _stadio_vivo(av, {s["id"] for s in stadi})
+    if not sid:
+        return ""
+    step_run = step_run or {}
+    i = (step_run.get("posizione") or {}).get(sid)
+    n = step_run.get("n")
+    if not i:
+        s = next((s for s in stadi if s.get("id") == sid), None) or {}
+        i = s.get("numero_run")
+        n = n or sum(1 for s in stadi if s.get("numero_run"))
+    if not i or not n:
+        return ""
+    return P.ESITO_RUN["posizione_passo"].format(i=i, n=n)
 
 
 def posizione_viva(av: dict | None, stadi: list[dict]) -> str:
@@ -472,7 +868,7 @@ def corsie(av: dict | None, durate: dict[str, float], adesso: float | None = Non
                 "adesso": adesso_testo,
                 "fine": ""
                 if finita or fine_epoch is None
-                else t["corsia_fine"].format(ora=ora(fine_epoch)),
+                else ora_detta(t, "corsia_fine", fine_epoch, adesso, corto=True),
                 "fine_ts": None if finita else fine_epoch,
                 "decide": bool(c.get("decide")),
                 "aiuto": t["corsia_aiuto"].format(fatti=c.get("fatti") or 0, totale=totale),
@@ -494,7 +890,7 @@ def corsie(av: dict | None, durate: dict[str, float], adesso: float | None = Non
     return {
         "titolo": t["corsie_titolo"],
         "insieme": t["corsie_insieme"].format(n=insieme) if insieme else "",
-        "fine": t["corsie_fine"].format(ora=ora(fine_max)) if fine_max is not None else "",
+        "fine": ora_detta(t, "corsie_fine", fine_max, adesso) if fine_max is not None else "",
         "voci": voci,
     }
 
@@ -764,7 +1160,18 @@ def foglio(
             if not abbonamento:
                 cifra_testa = f"{cifra_testa}, {t['foglio_senza_modelli']}"
         if stima.get("fine"):
-            fine = t["foglio_fine"].format(ora=stima["fine"])
+
+
+            if not _momento(stima["fine"]):
+                fine = t["foglio_fine"].format(ora=stima["fine"])
+            elif stima.get("almeno"):
+
+                fine = ""
+            elif isinstance(totale, int | float) and totale > 0:
+
+                fine = ora_detta(t, "foglio_fine", time.time() + float(totale))
+            else:
+                fine = ora_detta(t, "foglio_fine", stima["fine"])
     fuori: list[str] = []
     for x in (stima or {}).get("fuori") or []:
         motivo = x.get("motivo") or ""
@@ -874,9 +1281,11 @@ def pagina_run(
     stima_run = stima
     if stima_run is None and isinstance(azioni.get("foglio_run"), dict):
         stima_run = azioni["foglio_run"]
+
+    stato_run = stato_del_run(stato)
     return {
         "schema": SCHEMA,
-        "testa": testa(esito),
+        "testa": testa_col_run(testa(esito), stato_run, run_app.get("comandi")),
         "barra": barra(
             esito,
             av=av,
@@ -886,6 +1295,7 @@ def pagina_run(
             nome_di=nome_di,
             adesso=adesso,
             durata=durata,
+            in_pausa=stato_run == "pausa",
         ),
         "corsie": corsie(av, durate, adesso),
         "passi_run_id": run_app.get("run_id") if av else None,

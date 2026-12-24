@@ -49,13 +49,34 @@ class AuthError(RuntimeError):
 
 
 
-def _keychain_password() -> str:
+
+SECURITY = "/usr/bin/security"
+TEMPO_PORTACHIAVI_S = 15
+
+SECURITY_VOCE_ASSENTE = 44
+
+
+def _keychain_password(popen=subprocess.Popen, tempo: float = TEMPO_PORTACHIAVI_S) -> str:
     ""
 
+
+
+
+
+
+
+
+
+
+    import tempfile
+
+    voce = f"'{KEYCHAIN_SERVICE} / {KEYCHAIN_ACCOUNT}'"
     try:
-        out = subprocess.run(
+
+        fout = tempfile.TemporaryFile()  # noqa: SIM115
+        p = popen(
             [
-                "security",
+                SECURITY,
                 "find-generic-password",
                 "-s",
                 KEYCHAIN_SERVICE,
@@ -63,15 +84,40 @@ def _keychain_password() -> str:
                 KEYCHAIN_ACCOUNT,
                 "-w",
             ],
-            capture_output=True,
-            text=True,
-            timeout=15,
+            stdin=subprocess.DEVNULL,
+            stdout=fout,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
         )
+    except OSError as e:
+        raise AuthError(f"Keychain: security doesn't start for the entry {voce} ({e})") from e
+    try:
+        uscita = p.wait(timeout=tempo)
     except subprocess.TimeoutExpired as e:
-        raise AuthError("Keychain is waiting for an interactive authorisation (prompt?)") from e
-    if out.returncode != 0 or not out.stdout.strip():
-        raise AuthError(f"Keychain: item not readable (rc={out.returncode})")
-    return out.stdout.strip()
+
+        raise AuthError(
+            f"Keychain in attesa di autorizzazione interattiva (prompt?) per la voce {voce}: nessuna risposta dopo "
+            f"{tempo:g} s. Il processo security resta a finire da solo, non si uccide."
+        ) from e
+    try:
+        if uscita == SECURITY_VOCE_ASSENTE:
+            raise AuthError(f"Keychain: entry {voce} not found (rc={uscita})")
+        if uscita != 0:
+            raise AuthError(
+                f"Keychain: entry not readable (rc={uscita}), Keychain locked or permission denied"
+            )
+        fout.seek(0)
+        try:
+            valore = fout.read().decode("utf-8").strip()
+        except UnicodeDecodeError:
+
+            raise AuthError("Keychain: entry not readable (the value is not UTF-8 text)") from None
+    finally:
+        fout.close()
+    if not valore:
+        raise AuthError("Keychain: entry not readable (empty value)")
+    return valore
 
 
 def load_store_py() -> dict:

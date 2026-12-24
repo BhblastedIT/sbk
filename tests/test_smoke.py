@@ -8,6 +8,9 @@ def test_config_imports_and_has_constants(monkeypatch, tmp_path):
     cfg = tmp_path / "sbk.config.json"
     cfg.write_text('{"owner":"Alex Demo","own_emails":["alex@demo.example"]}', encoding="utf-8")
     monkeypatch.setenv("SBK_CONFIG", str(cfg))
+    # no own data, so sbk.config.json is what is read (the order: own data, then sbk.config.json)
+    (tmp_path / "own").mkdir()
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path / "own"))
     c = importlib.import_module("sbk_config")
     importlib.reload(c)
     assert hasattr(c, "DATA_ROOT")
@@ -27,6 +30,9 @@ def test_user_config_override(monkeypatch, tmp_path):
     cfg = tmp_path / "sbk.config.json"
     cfg.write_text('{"owner":"Test Owner","email_accounts":["a","b"]}', encoding="utf-8")
     monkeypatch.setenv("SBK_CONFIG", str(cfg))
+    # no own data, so sbk.config.json is what is read (the order: own data, then sbk.config.json)
+    (tmp_path / "own").mkdir()
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path / "own"))
     import sbk_config
     importlib.reload(sbk_config)
     assert sbk_config.OWNER_NAME == "Test Owner"
@@ -123,10 +129,14 @@ def test_slack_exclusions_from_config(monkeypatch, tmp_path):
 
 
 def test_owner_has_no_builtin_default(monkeypatch, tmp_path, caplog):
-    """D3: who you are comes only from sbk.config.json; missing = empty plus one warning."""
+    """D3: who you are comes from your own data (the first run) or sbk.config.json, never from the code; with
+    neither = empty plus one warning."""
     cfg = tmp_path / "sbk.config.json"
     cfg.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("SBK_CONFIG", str(cfg))
+    # no own data: an empty folder instead of the shared fake one (tests/fixtures/privato)
+    (tmp_path / "own").mkdir()
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path / "own"))
     monkeypatch.setenv("SBK_DATA_ROOT", str(tmp_path / "data"))
     import sbk_config
     with caplog.at_level("WARNING", logger="sbk.config"):
@@ -154,6 +164,9 @@ def test_owner_identity_from_config(monkeypatch, tmp_path):
         "own_person_id": "p_1234abcd",
     }), encoding="utf-8")
     monkeypatch.setenv("SBK_CONFIG", str(cfg))
+    # no own data, so sbk.config.json is what is read (the order: own data, then sbk.config.json)
+    (tmp_path / "own").mkdir()
+    monkeypatch.setenv("SBK_PRIVATE_DIR", str(tmp_path / "own"))
     import sbk_config
     importlib.reload(sbk_config)
     assert {"alex@demo.example"} == sbk_config.OWN_EMAILS

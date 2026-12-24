@@ -18,8 +18,11 @@ const jsessionid = session.cookies.find(c => c.name === 'JSESSIONID').value;
 const csrf = jsessionid.replace(/"/g, '');
 
 const ownUrn = require('./li-own-urn.js');
-// Your own member id: SBK_LINKEDIN_OWN_URN or sbk.config.json linkedin.own_urn, else read from LinkedIn below.
-let MY_URN = ownUrn.ownUrnFromConfig();
+const dati_propri = require('../dati_propri.js');
+// Your own member id: your own data (MY_URN), else SBK_LINKEDIN_OWN_URN or sbk.config.json linkedin.own_urn,
+// else read from LinkedIn below.
+let MY_URN =
+  ownUrn.idFromUrn(dati_propri.carica('fetch-all-messages', 'MY_URN', '')) || ownUrn.ownUrnFromConfig();
 const BASE = 'https://www.linkedin.com/voyager/api';
 
 
@@ -32,7 +35,10 @@ const graphqlHeaders = {
   'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
   'x-li-track': JSON.stringify({
     clientVersion: '1.13.42316', mpVersion: '1.13.42316', osName: 'web',
-    timezoneOffset: 0, timezone: 'UTC', deviceFormFactor: 'DESKTOP',
+
+    timezoneOffset: dati_propri.carica('li-l0-scraper', 'SCARTO_ORE', 0, { facoltativa: true }),
+    timezone: dati_propri.carica('titolare', 'FUSO', 'UTC', { facoltativa: true }),
+    deviceFormFactor: 'DESKTOP',
     mpName: 'voyager-web', displayDensity: 1, displayWidth: 1280, displayHeight: 720,
   }),
 };

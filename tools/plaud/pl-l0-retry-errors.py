@@ -53,6 +53,7 @@ def main():
     errors = json.loads(ERRORS_PATH.read_text())
     print(f"Errors to retry: {len(errors)}")
     mod = _load_downloader()
+    mod._DIRECT_TOKEN = mod.get_token_direct()
 
     index = json.loads(INDEX_PATH.read_text()) if INDEX_PATH.exists() else []
     index_by_id = {f["id"]: f for f in index}
@@ -85,9 +86,11 @@ def main():
         print(f"  [{i + 1}/{len(errors)}] {out_name[:50]}...", end=" ", flush=True)
 
         try:
-            trans = mod.fetch_transcript_from_browser(file_id)
+            trans = mod.fetch_transcript_direct(file_id)
 
             if trans and not (isinstance(trans, dict) and "_error" in trans):
+
+                mod._copia_prima(out_name, trans, file_id)
                 safe_write_json(out_json, trans)
                 text = mod.format_transcript(trans)
                 with open(out_txt, "w") as fp:

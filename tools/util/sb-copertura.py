@@ -3,6 +3,56 @@
 steps) the code's lists and dispositions cover, and whether coverage got worse.
 """
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -95,6 +145,7 @@ def _da_parquet(percorso: Path, colonna: str) -> collections.Counter:
         from sbk_resources import configure_duckdb
 
         configure_duckdb(con)
+
     except Exception:  # pragma: no cover - the memory cap is a nice-to-have, not a requirement
         pass
     try:
@@ -202,17 +253,34 @@ def _dispone_rete() -> dict[str, str]:
 
 
 
+
+
+
 _REGOLE = REPO / "docs" / "sbk" / "rules" / "ORGANIZATION-RULES.md"
 
 
-def _codici_dichiarati() -> tuple[set[str], set[str]]:
+
+
+
+_FORMA_NUMERATA = _re.compile(r"\d\d[a-z]?")
+
+
+def _passo_numerato(pezzo: str) -> bool:
     ""
+    return _FORMA_NUMERATA.fullmatch(pezzo) is not None
+
+
+def _codici_dichiarati(testo: str | None = None) -> tuple[set[str], set[str]]:
+    ""
+
     fonti: set[str] = set()
     stage: set[str] = set()
-    try:
-        righe = _REGOLE.read_text(encoding="utf-8").splitlines()
-    except OSError:  # pragma: no cover
-        return fonti, stage
+    if testo is None:
+        try:
+            testo = _REGOLE.read_text(encoding="utf-8")
+        except OSError:  # pragma: no cover
+            return fonti, stage
+    righe = testo.splitlines()
     sezione = ""
     for r in righe:
         if r.startswith("#"):
@@ -240,13 +308,18 @@ def _codici_dichiarati() -> tuple[set[str], set[str]]:
 
 
 
-def _codici_osservati() -> dict[str, str]:
+def _codici_osservati(percorsi: list[str] | None = None) -> dict[str, str]:
     ""
+
     d = REPO / "tools"
-    if not d.exists():
+    if percorsi is not None:
+        candidati = [REPO / p for p in percorsi]
+    elif not d.exists():
         return {}
+    else:
+        candidati = list(d.rglob("*.py"))
     visti: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
-    for f in d.rglob("*.py"):
+    for f in candidati:
         if any(x in f.parts for x in (".venv", "__pycache__")) or "-" not in f.stem:
             continue
         codice = f.stem.split("-")[0]
@@ -289,7 +362,8 @@ def _dispone_nomi() -> dict[str, str]:
             continue
 
 
-        numerato = len(parti[1]) == 2 and parti[1].isdigit()
+
+        numerato = _passo_numerato(parti[1])
         if parti[1] not in stage and not numerato:
             continue
         if parti[0] in fonti:
@@ -572,8 +646,9 @@ def semina_da_codice() -> dict[str, dict[str, str]]:
     return fuori
 
 
-def _passi_del_runner() -> dict[str, str]:
+def _passi_del_runner(testo: str | None = None) -> dict[str, str]:
     ""
+
 
 
 
@@ -581,12 +656,17 @@ def _passi_del_runner() -> dict[str, str]:
     import ast
 
     fuori: dict[str, str] = {}
-    sorgente = REPO / "tools" / "cross-source" / "xs-pipeline-run.py"
-    if not sorgente.exists():
-        return fuori
+    if testo is None:
+        sorgente = REPO / "tools" / "cross-source" / "xs-pipeline-run.py"
+        if not sorgente.exists():
+            return fuori
+        try:
+            testo = sorgente.read_text(encoding="utf-8")
+        except OSError:  # pragma: no cover
+            return fuori
     try:
-        albero = ast.parse(sorgente.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError):  # pragma: no cover
+        albero = ast.parse(testo)
+    except SyntaxError:  # pragma: no cover
         return fuori
 
 
@@ -637,20 +717,30 @@ def _citati(testo: str, candidati: set[str]) -> list[tuple[str, str]]:
     return fuori
 
 
-def _raggiungibili() -> dict[str, str]:
-    cartella = REPO / "tools" / "cross-source"
-    if not cartella.exists():
-        return {}
-    testi: dict[str, str] = {}
-    for f in cartella.glob("*.py"):
-        try:
-            testi[f.name] = f.read_text(encoding="utf-8")
-        except OSError:  # pragma: no cover
-            continue
-    fronte = set(_passi_del_runner()) | {"xs-pipeline-run.py"}
+def _raggiungibili(testi: dict[str, str] | None = None) -> dict[str, str]:
+    ""
+
+    runner: str | None = None
+    if testi is None:
+        cartella = REPO / "tools" / "cross-source"
+        if not cartella.exists():
+            return {}
+        testi = {}
+        for f in cartella.glob("*.py"):
+            try:
+                testi[f.name] = f.read_text(encoding="utf-8")
+            except OSError:  # pragma: no cover
+                continue
+    else:
+
+        runner = testi.get("xs-pipeline-run.py", "")
+    fronte = set(_passi_del_runner(runner)) | {"xs-pipeline-run.py"}
     visti: dict[str, str] = dict.fromkeys(fronte, "nel-runner")
     while fronte:
-        nome = fronte.pop()
+
+
+        nome = min(fronte)
+        fronte.discard(nome)
         testo = testi.get(nome)
         if not testo:
             continue
@@ -768,7 +858,7 @@ def misura(
 DEFAULT = "default-applicato"
 
 
-def gira(solo_codice: bool = False) -> dict:
+def gira(solo_codice: bool = False, sola_lettura: bool = False) -> dict:
     dispo = carica_disposizioni()
 
 
@@ -793,7 +883,8 @@ def gira(solo_codice: bool = False) -> dict:
                 if _disposizione(elemento, corrente) is None:
                     corrente[elemento] = DEFAULT
         dispo[nome] = corrente
-    if da_scrivere:
+
+    if da_scrivere and not sola_lettura:
 
         salvabili = {k: v for k, v in dispo.items() if not PRESIDI.get(k, {}).get("dispone")}
         dispo_da_salvare = salvabili
@@ -817,6 +908,165 @@ def gira(solo_codice: bool = False) -> dict:
     return fuori
 
 
+
+_CARTELLA_PASSI = "tools/cross-source/"
+
+
+def _git(*argomenti: str, ingresso: bytes | None = None) -> bytes:
+    ""
+    import subprocess
+
+    try:
+        p = subprocess.run(  # noqa: S603
+            ["git", "-C", str(REPO), *argomenti],  # noqa: S607
+            input=ingresso,
+            capture_output=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise OSError(f"git {argomenti[0]} ({type(exc).__name__})") from None
+    if p.returncode != 0:
+        raise OSError(f"git {argomenti[0]} esce {p.returncode}")
+    return p.stdout
+
+
+def _stato_dello_stage() -> dict[str, tuple[str, str | None]]:
+    ""
+    pezzi = (
+        _git(
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--cached",
+            "--name-status",
+            "-z",
+            "-M",
+            "--no-ext-diff",
+        )
+        .decode("utf-8", "surrogateescape")
+        .split("\0")
+    )
+    fuori: dict[str, tuple[str, str | None]] = {}
+    i = 0
+    while i < len(pezzi) and pezzi[i]:
+        stato = pezzi[i][:1]
+        if stato in ("R", "C"):
+            fuori[pezzi[i + 2]] = (stato, pezzi[i + 1])
+            i += 3
+        else:
+            fuori[pezzi[i + 1]] = (stato, None)
+            i += 2
+    return fuori
+
+
+def _elenco(rev: str | None, cartella: str) -> list[tuple[str, str]]:
+    ""
+
+    if rev is None:
+        righe = (
+            _git("ls-files", "-s", "-z", "--", cartella)
+            .decode("utf-8", "surrogateescape")
+            .split("\0")
+        )
+        fuori = []
+        for r in righe:
+            if "\t" not in r:
+                continue
+            testa, percorso = r.split("\t", 1)
+            modo, oggetto, fase = testa.split()
+            if modo.startswith("100") and fase == "0":
+                fuori.append((percorso, oggetto))
+        return fuori
+    righe = (
+        _git("ls-tree", "-r", "-z", rev, "--", cartella)
+        .decode("utf-8", "surrogateescape")
+        .split("\0")
+    )
+    fuori = []
+    for r in righe:
+        if "\t" not in r:
+            continue
+        testa, percorso = r.split("\t", 1)
+        modo, tipo, oggetto = testa.split()
+        if tipo == "blob" and modo.startswith("100"):
+            fuori.append((percorso, oggetto))
+    return fuori
+
+
+def _leggi_oggetti(oggetti: list[str]) -> dict[str, str]:
+    ""
+    if not oggetti:
+        return {}
+    uscita = _git("cat-file", "--batch", ingresso=("\n".join(oggetti) + "\n").encode())
+    fuori: dict[str, str] = {}
+    pos = 0
+    for atteso in oggetti:
+        fine_testa = uscita.index(b"\n", pos)
+        testa = uscita[pos:fine_testa].decode("ascii", "replace").split()
+        if len(testa) < 3 or testa[1] == "missing":
+
+
+            raise OSError(f"git cat-file: oggetto {atteso[:12]} mancante")
+        n = int(testa[2])
+        fuori[atteso] = uscita[fine_testa + 1 : fine_testa + 1 + n].decode("utf-8", "replace")
+        pos = fine_testa + 1 + n + 1
+    return fuori
+
+
+def _testi_dei_passi(rev: str | None) -> dict[str, str]:
+    ""
+    voci = [
+        (p, o)
+        for p, o in _elenco(rev, _CARTELLA_PASSI)
+        if p.endswith(".py") and "/" not in p[len(_CARTELLA_PASSI) :]
+    ]
+    testi = _leggi_oggetti([o for _p, o in voci])
+    return {Path(p).name: testi[o] for p, o in voci if o in testi}
+
+
+def _testo_dello_stage(percorso: str) -> str | None:
+    try:
+        return _git("show", ":" + percorso).decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def _testo_di_head(percorso: str) -> str | None:
+    ""
+
+    try:
+        return _git("cat-file", "blob", "HEAD:" + percorso).decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def _raggiunto(percorso: str, raggiungibili: dict[str, str]) -> bool:
+    ""
+
+
+    if not percorso.startswith(_CARTELLA_PASSI) or "/" in percorso[len(_CARTELLA_PASSI) :]:
+        return False
+    return Path(percorso).name in raggiungibili
+
+
+def _a_posto(testo: str, percorso: str, raggiungibili: dict[str, str]) -> bool:
+    ""
+    lanciabile = "__main__" in testo
+    return not lanciabile or _dichiarato(testo) or _raggiunto(percorso, raggiungibili)
+
+
+def _dichiarato(testo: str) -> bool:
+
+
+
+
+
+    return any(
+        s in testo.lower()
+        for s in ("run manually", "on-demand", "one-shot", "not in pipeline")
+    )
+
+
 def _controlla_i_file(nomi: list[str]) -> int:
     ""
     interessanti = [
@@ -824,37 +1074,97 @@ def _controlla_i_file(nomi: list[str]) -> int:
     ]
     if not interessanti:
         return 0
-    raggiungibili = _raggiungibili()
-    fonti, stage = _codici_dichiarati()
-    osservati = _codici_osservati()
+
+
+    try:
+        stato = _stato_dello_stage()
+        testi_stage = _testi_dei_passi(None)
+
+
+        modificati = any(stato.get(n, ("A",))[0] not in ("A", "C", "R", "D") for n in interessanti)
+
+
+        testi_head: dict[str, str] | None = {}
+        if modificati:
+            try:
+                testi_head = _testi_dei_passi("HEAD")
+            except OSError as exc:
+                print(
+                    f"presidio del commit: HEAD non si legge ({exc}); i file modificati li giudico come nuovi"
+                )
+                testi_head = None
+
+        regole = _testo_dello_stage("docs/sbk/rules/ORGANIZATION-RULES.md")
+        tracciati = [p for p, _o in _elenco(None, "tools/") if p.endswith(".py")]
+    except OSError as exc:
+        print(
+            f"presidio del commit: lo stage non si legge ({exc}); giudico dal disco ogni file come nuovo, come prima"
+        )
+        stato, testi_stage, testi_head, regole, tracciati = None, None, {}, None, None
+    raggiungibili = _raggiungibili(testi_stage)
+    raggiungibili_head = _raggiungibili(testi_head) if testi_head is not None else {}
+    fonti, stage = _codici_dichiarati(regole)
+    osservati = _codici_osservati(tracciati)
     problemi: list[str] = []
     for n in interessanti:
         f = Path(n)
-        try:
-            testo = (REPO / n).read_text(encoding="utf-8")
-        except OSError:
-            continue
+        voce = stato.get(n) if stato is not None else None
+        if voce is None:
+
+            if stato is not None:
+                print(
+                    f"presidio del commit: {n} non e' nello stage; lo giudico dal disco come un file nuovo"
+                )
+            try:
+                testo = (REPO / n).read_text(encoding="utf-8")
+            except OSError:
+                continue
+            nuovo = True
+        else:
+            if voce[0] == "D":
+                continue
+            testo = _testo_dello_stage(n)
+            if testo is None:
+                problemi.append(
+                    f"  {f.name}: lo stage non si legge (git show), il presidio non ha potuto guardare"
+                )
+                continue
+            nuovo = voce[0] in ("A", "C", "R")
+
+
+        prima = None
+        if not nuovo:
+            prima = _testo_di_head(n) if testi_head is not None else None
+            if prima is None:
+                if testi_head is not None:
+                    print(
+                        f"presidio del commit: HEAD non si legge per {n}; lo giudico come un file nuovo"
+                    )
+                nuovo = True
 
         lanciabile = "__main__" in testo
-
-
-
-
-
-        dichiarato = any(
-            s in testo.lower()
-            for s in ("run manually", "on-demand", "one-shot", "not in pipeline")
-        )
-        if lanciabile and dichiarato:
+        if lanciabile and _dichiarato(testo):
             continue
-        if lanciabile and f.name not in raggiungibili:
+        if nuovo:
+            orfano = lanciabile and not _raggiunto(n, raggiungibili)
+        else:
+
+            orfano = (
+                lanciabile
+                and not _raggiunto(n, raggiungibili)
+                and _a_posto(prima, n, raggiungibili_head)
+            )
+        if orfano:
             problemi.append(
                 f"  {f.name}: nobody calls it. Three ways: add it to SCRIPTS in"
                 " xs-pipeline-run.py · have an already-reachable script call it · write in the"
                 " docstring «run manually» (or «on-demand», «one-shot») and why."
             )
+        if not nuovo:
+
+            continue
         parti = f.stem.split("-")
-        numerato = len(parti) > 1 and len(parti[1]) == 2 and parti[1].isdigit()
+        numerato = len(parti) > 1 and _passo_numerato(parti[1])
         conforme = (
             len(parti) >= 3
             and (parti[1] in stage or numerato)
@@ -885,6 +1195,19 @@ def _controlla_i_file(nomi: list[str]) -> int:
     return 0
 
 
+def _rosso_se_peggiora(fuori: dict) -> int:
+    nuovi = {n: [x["elemento"] for x in v["nuovi"]] for n, v in fuori.items() if v["nuovi"]}
+    if nuovi:
+        print(
+            "\n❌ new elements no one disposed — if it's a just-added script,"
+            "\n   either someone calls it, or say why not:"
+        )
+        for n, elenchi in nuovi.items():
+            print(f"     {n}: {', '.join(elenchi[:8])}")
+        return 1
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="How much of the world our lists cover")
     ap.add_argument("--json", default="")
@@ -898,6 +1221,11 @@ def main() -> int:
         "--solo-codice",
         action="store_true",
         help="only the checks that do NOT read the store: they run in a second, fit in the pre-commit",
+    )
+    ap.add_argument(
+        "--sola-lettura",
+        action="store_true",
+        help="measures and prints without writing arrangements and report to the data (for checkers, agents, tests)",
     )
     ap.add_argument(
         "--rosso-se-peggiora",
@@ -916,7 +1244,7 @@ def main() -> int:
     if a.nomi:
         return _controlla_i_file(a.nomi)
 
-    tutto = gira(solo_codice=a.solo_codice)
+    tutto = gira(solo_codice=a.solo_codice, sola_lettura=a.sola_lettura)
 
 
 
@@ -967,6 +1295,18 @@ def main() -> int:
                 f"   {len(r['guardie'])} guards with no cases today (kept): {', '.join(r['guardie'][:5])}"
             )
 
+
+
+    adesso = _adesso()
+    for v in tutto.values():
+        v["misurato"] = adesso
+    if a.sola_lettura:
+        print("\nread only: arrangements and report not written")
+        if a.json:
+            Path(a.json).write_text(
+                json.dumps(fuori, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
+        return _rosso_se_peggiora(fuori) if a.rosso_se_peggiora else 0
     RAPPORTO.parent.mkdir(parents=True, exist_ok=True)
 
 
@@ -981,9 +1321,6 @@ def main() -> int:
             precedenti = json.loads(RAPPORTO.read_text(encoding="utf-8")).get("presidi", {})
         except (OSError, ValueError):  # pragma: no cover
             precedenti = {}
-    adesso = _adesso()
-    for v in tutto.values():
-        v["misurato"] = adesso
     RAPPORTO.write_text(
         json.dumps(
             {"quando": adesso, "presidi": {**precedenti, **tutto}}, ensure_ascii=False, indent=1
@@ -993,16 +1330,8 @@ def main() -> int:
     if a.json:
         Path(a.json).write_text(json.dumps(fuori, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    if a.rosso_se_peggiora:
-        nuovi = {n: [x["elemento"] for x in v["nuovi"]] for n, v in fuori.items() if v["nuovi"]}
-        if nuovi:
-            print(
-                "\n❌ new elements no one disposed — if it's a just-added script,"
-                "\n   either someone calls it, or say why not:"
-            )
-            for n, elenchi in nuovi.items():
-                print(f"     {n}: {', '.join(elenchi[:8])}")
-            return 1
+    if a.rosso_se_peggiora and _rosso_se_peggiora(fuori):
+        return 1
 
     print(f"\ndispositions: {DISPOSIZIONI}")
     print(f"report:       {RAPPORTO}")

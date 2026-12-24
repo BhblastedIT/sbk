@@ -1,0 +1,2000 @@
+{
+ "che_cosa": "I casi del formattatore del motore (tools/secondbrain/sb_forma.py): per ogni funzione, gli argomenti, la lingua e l'uscita attesa, presa dalle funzioni locali di oggi (campo fonte). Le date sono in ISO; t null vuol dire nessuna data. Li legge la prova del formattatore.",
+ "scritto_il": "18/12/2026, fase 9 delle lingue, dalle funzioni di 95211f60 caricate una volta per lingua",
+ "calendario": {
+  "it": {
+   "mesi": [
+    "gennaio",
+    "febbraio",
+    "marzo",
+    "aprile",
+    "maggio",
+    "giugno",
+    "luglio",
+    "agosto",
+    "settembre",
+    "ottobre",
+    "novembre",
+    "dicembre"
+   ],
+   "mesi_corti": [
+    "gen",
+    "feb",
+    "mar",
+    "apr",
+    "mag",
+    "giu",
+    "lug",
+    "ago",
+    "set",
+    "ott",
+    "nov",
+    "dic"
+   ],
+   "giorni": [
+    "lunedì",
+    "martedì",
+    "mercoledì",
+    "giovedì",
+    "venerdì",
+    "sabato",
+    "domenica"
+   ],
+   "giorni_corti": [
+    "lun",
+    "mar",
+    "mer",
+    "gio",
+    "ven",
+    "sab",
+    "dom"
+   ]
+  },
+  "en": {
+   "mesi": [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December"
+   ],
+   "mesi_corti": [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec"
+   ],
+   "giorni": [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday"
+   ],
+   "giorni_corti": [
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+    "Sat",
+    "Sun"
+   ]
+  }
+ },
+ "coppie_di_sb_audio_testi": {
+  "mesi": [
+   [
+    "gennaio",
+    "January"
+   ],
+   [
+    "febbraio",
+    "February"
+   ],
+   [
+    "marzo",
+    "March"
+   ],
+   [
+    "aprile",
+    "April"
+   ],
+   [
+    "maggio",
+    "May"
+   ],
+   [
+    "giugno",
+    "June"
+   ],
+   [
+    "luglio",
+    "July"
+   ],
+   [
+    "agosto",
+    "August"
+   ],
+   [
+    "settembre",
+    "September"
+   ],
+   [
+    "ottobre",
+    "October"
+   ],
+   [
+    "novembre",
+    "November"
+   ],
+   [
+    "dicembre",
+    "December"
+   ]
+  ],
+  "giorni": [
+   [
+    "lunedì",
+    "Monday"
+   ],
+   [
+    "martedì",
+    "Tuesday"
+   ],
+   [
+    "mercoledì",
+    "Wednesday"
+   ],
+   [
+    "giovedì",
+    "Thursday"
+   ],
+   [
+    "venerdì",
+    "Friday"
+   ],
+   [
+    "sabato",
+    "Saturday"
+   ],
+   [
+    "domenica",
+    "Sunday"
+   ]
+  ]
+ },
+ "casi": [
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi",
+    "t": "2026-04-20T09:46:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi alle 09:46",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi",
+    "t": "2026-04-20T09:46:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today at 09:46",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi",
+    "t": "2026-04-20T09:46:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi 09:46",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi",
+    "t": "2026-04-20T09:46:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today 09:46",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi-ora-tonda",
+    "t": "2026-04-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi alle 09:00",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi-ora-tonda",
+    "t": "2026-04-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today at 09:00",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi-ora-tonda",
+    "t": "2026-04-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi 09:00",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi-ora-tonda",
+    "t": "2026-04-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today 09:00",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi-mezza",
+    "t": "2026-04-20T09:30:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi alle 09:30",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi-mezza",
+    "t": "2026-04-20T09:30:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today at 09:30",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi-mezza",
+    "t": "2026-04-20T09:30:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi 09:30",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi-mezza",
+    "t": "2026-04-20T09:30:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today 09:30",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi-mezzanotte",
+    "t": "2026-04-20T00:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi alle 00:00",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi-mezzanotte",
+    "t": "2026-04-20T00:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today at 00:00",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi-mezzanotte",
+    "t": "2026-04-20T00:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi 00:00",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi-mezzanotte",
+    "t": "2026-04-20T00:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today 00:00",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri",
+    "t": "2026-04-19T13:07:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri alle 13:07",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri",
+    "t": "2026-04-19T13:07:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday at 13:07",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri",
+    "t": "2026-04-19T13:07:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri",
+    "t": "2026-04-19T13:07:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri-mezzanotte",
+    "t": "2026-04-19T00:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri alle 00:00",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri-mezzanotte",
+    "t": "2026-04-19T00:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday at 00:00",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri-mezzanotte",
+    "t": "2026-04-19T00:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri-mezzanotte",
+    "t": "2026-04-19T00:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri-prima-di-mezzanotte",
+    "t": "2026-04-19T23:55:00",
+    "adesso": "2026-04-20T00:05:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri alle 23:55",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri-prima-di-mezzanotte",
+    "t": "2026-04-19T23:55:00",
+    "adesso": "2026-04-20T00:05:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday at 23:55",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri-prima-di-mezzanotte",
+    "t": "2026-04-19T23:55:00",
+    "adesso": "2026-04-20T00:05:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri-prima-di-mezzanotte",
+    "t": "2026-04-19T23:55:00",
+    "adesso": "2026-04-20T00:05:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "il-1",
+    "t": "2026-04-01T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "il 1 aprile",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "il-1",
+    "t": "2026-04-01T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "April 1",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "il-1",
+    "t": "2026-04-01T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "1 apr",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "il-1",
+    "t": "2026-04-01T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Apr 1",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "l-8",
+    "t": "2026-04-08T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "l'8 aprile",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "l-8",
+    "t": "2026-04-08T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "April 8",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "l-8",
+    "t": "2026-04-08T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "8 apr",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "l-8",
+    "t": "2026-04-08T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Apr 8",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "l-11",
+    "t": "2026-04-11T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "l'11 aprile",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "l-11",
+    "t": "2026-04-11T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "April 11",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "l-11",
+    "t": "2026-04-11T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "11 apr",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "l-11",
+    "t": "2026-04-11T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Apr 11",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "il-18",
+    "t": "2026-04-18T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "il 18 aprile",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "il-18",
+    "t": "2026-04-18T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "April 18",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "il-18",
+    "t": "2026-04-18T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "18 apr",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "il-18",
+    "t": "2026-04-18T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Apr 18",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "domani",
+    "t": "2026-04-21T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "il 21 aprile",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "domani",
+    "t": "2026-04-21T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "April 21",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "domani",
+    "t": "2026-04-21T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "21 apr",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "domani",
+    "t": "2026-04-21T08:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Apr 21",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "altro-anno",
+    "t": "2025-12-31T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "il 31 dicembre 2025",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "altro-anno",
+    "t": "2025-12-31T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "December 31 2025",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "altro-anno",
+    "t": "2025-12-31T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "31 dic 2025",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "altro-anno",
+    "t": "2025-12-31T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Dec 31 2025",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "altro-anno-l-8",
+    "t": "2025-04-08T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "l'8 aprile 2025",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "altro-anno-l-8",
+    "t": "2025-04-08T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "April 8 2025",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "altro-anno-l-8",
+    "t": "2025-04-08T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "8 apr 2025",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "altro-anno-l-8",
+    "t": "2025-04-08T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Apr 8 2025",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "altro-anno-l-11",
+    "t": "2025-08-11T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "l'11 agosto 2025",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "altro-anno-l-11",
+    "t": "2025-08-11T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "August 11 2025",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "altro-anno-l-11",
+    "t": "2025-08-11T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "11 ago 2025",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "altro-anno-l-11",
+    "t": "2025-08-11T10:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Aug 11 2025",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi-primo-del-mese",
+    "t": "2026-04-01T00:20:00",
+    "adesso": "2026-04-01T09:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi alle 00:20",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "oggi-primo-del-mese",
+    "t": "2026-04-01T00:20:00",
+    "adesso": "2026-04-01T09:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today at 00:20",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi-primo-del-mese",
+    "t": "2026-04-01T00:20:00",
+    "adesso": "2026-04-01T09:00:00"
+   },
+   "lingua": "it",
+   "atteso": "oggi 00:20",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "oggi-primo-del-mese",
+    "t": "2026-04-01T00:20:00",
+    "adesso": "2026-04-01T09:00:00"
+   },
+   "lingua": "en",
+   "atteso": "today 00:20",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri-cambio-mese",
+    "t": "2026-03-31T22:10:00",
+    "adesso": "2026-04-01T09:00:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri alle 22:10",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri-cambio-mese",
+    "t": "2026-03-31T22:10:00",
+    "adesso": "2026-04-01T09:00:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday at 22:10",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri-cambio-mese",
+    "t": "2026-03-31T22:10:00",
+    "adesso": "2026-04-01T09:00:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri-cambio-mese",
+    "t": "2026-03-31T22:10:00",
+    "adesso": "2026-04-01T09:00:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri-cambio-anno",
+    "t": "2025-12-31T23:40:00",
+    "adesso": "2026-01-01T09:00:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri alle 23:40",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "ieri-cambio-anno",
+    "t": "2025-12-31T23:40:00",
+    "adesso": "2026-01-01T09:00:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday at 23:40",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri-cambio-anno",
+    "t": "2025-12-31T23:40:00",
+    "adesso": "2026-01-01T09:00:00"
+   },
+   "lingua": "it",
+   "atteso": "ieri",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "ieri-cambio-anno",
+    "t": "2025-12-31T23:40:00",
+    "adesso": "2026-01-01T09:00:00"
+   },
+   "lingua": "en",
+   "atteso": "yesterday",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "stesso-giorno-altro-mese",
+    "t": "2026-03-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "il 20 marzo",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "stesso-giorno-altro-mese",
+    "t": "2026-03-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "March 20",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "stesso-giorno-altro-mese",
+    "t": "2026-03-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "20 mar",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "stesso-giorno-altro-mese",
+    "t": "2026-03-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Mar 20",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "stesso-giorno-altro-anno",
+    "t": "2025-04-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "il 20 aprile 2025",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "stesso-giorno-altro-anno",
+    "t": "2025-04-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "April 20 2025",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "stesso-giorno-altro-anno",
+    "t": "2025-04-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "20 apr 2025",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "stesso-giorno-altro-anno",
+    "t": "2025-04-20T09:00:00",
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Apr 20 2025",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "futuro-anno-dopo",
+    "t": "2027-01-05T09:00:00",
+    "adesso": "2026-12-14T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "il 5 gennaio 2027",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "futuro-anno-dopo",
+    "t": "2027-01-05T09:00:00",
+    "adesso": "2026-12-14T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "January 5 2027",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "futuro-anno-dopo",
+    "t": "2027-01-05T09:00:00",
+    "adesso": "2026-12-14T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "5 gen 2027",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "futuro-anno-dopo",
+    "t": "2027-01-05T09:00:00",
+    "adesso": "2026-12-14T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Jan 5 2027",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "settembre",
+    "t": "2026-09-05T09:00:00",
+    "adesso": "2026-11-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "il 5 settembre",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "settembre",
+    "t": "2026-09-05T09:00:00",
+    "adesso": "2026-11-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "September 5",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "settembre",
+    "t": "2026-09-05T09:00:00",
+    "adesso": "2026-11-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "5 set",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "settembre",
+    "t": "2026-09-05T09:00:00",
+    "adesso": "2026-11-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "Sep 5",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "mai",
+    "t": null,
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "mai",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "quando",
+   "argomenti": {
+    "id": "mai",
+    "t": null,
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "never",
+   "fonte": "sb-app.py quando() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "mai",
+    "t": null,
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "it",
+   "atteso": "mai",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "data_breve",
+   "argomenti": {
+    "id": "mai",
+    "t": null,
+    "adesso": "2026-04-20T10:00:00"
+   },
+   "lingua": "en",
+   "atteso": "never",
+   "fonte": "sb-app.py data_breve() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": null
+   },
+   "lingua": "it",
+   "atteso": "",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": null
+   },
+   "lingua": "en",
+   "atteso": "",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 0
+   },
+   "lingua": "it",
+   "atteso": "0 s",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 0
+   },
+   "lingua": "en",
+   "atteso": "0 s",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 4
+   },
+   "lingua": "it",
+   "atteso": "4 s",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 4
+   },
+   "lingua": "en",
+   "atteso": "4 s",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 4.9
+   },
+   "lingua": "it",
+   "atteso": "4 s",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 4.9
+   },
+   "lingua": "en",
+   "atteso": "4 s",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 59
+   },
+   "lingua": "it",
+   "atteso": "59 s",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 59
+   },
+   "lingua": "en",
+   "atteso": "59 s",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 60
+   },
+   "lingua": "it",
+   "atteso": "1 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 60
+   },
+   "lingua": "en",
+   "atteso": "1 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 720
+   },
+   "lingua": "it",
+   "atteso": "12 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 720
+   },
+   "lingua": "en",
+   "atteso": "12 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 3599
+   },
+   "lingua": "it",
+   "atteso": "59 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 3599
+   },
+   "lingua": "en",
+   "atteso": "59 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 3600
+   },
+   "lingua": "it",
+   "atteso": "1 h",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 3600
+   },
+   "lingua": "en",
+   "atteso": "1 h",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 7200
+   },
+   "lingua": "it",
+   "atteso": "2 h",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 7200
+   },
+   "lingua": "en",
+   "atteso": "2 h",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 23940
+   },
+   "lingua": "it",
+   "atteso": "6 h 39 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 23940
+   },
+   "lingua": "en",
+   "atteso": "6 h 39 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 86399
+   },
+   "lingua": "it",
+   "atteso": "23 h 59 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 86399
+   },
+   "lingua": "en",
+   "atteso": "23 h 59 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 172799
+   },
+   "lingua": "it",
+   "atteso": "47 h 59 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 172799
+   },
+   "lingua": "en",
+   "atteso": "47 h 59 min",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 172800
+   },
+   "lingua": "it",
+   "atteso": "2 giorni",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 172800
+   },
+   "lingua": "en",
+   "atteso": "2 days",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 259200
+   },
+   "lingua": "it",
+   "atteso": "3 giorni",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "durata",
+   "argomenti": {
+    "s": 259200
+   },
+   "lingua": "en",
+   "atteso": "3 days",
+   "fonte": "sb-app.py durata() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 0
+   },
+   "lingua": "it",
+   "atteso": "0",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 0
+   },
+   "lingua": "en",
+   "atteso": "0",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 7
+   },
+   "lingua": "it",
+   "atteso": "7",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 7
+   },
+   "lingua": "en",
+   "atteso": "7",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 999
+   },
+   "lingua": "it",
+   "atteso": "999",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 999
+   },
+   "lingua": "en",
+   "atteso": "999",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 1000
+   },
+   "lingua": "it",
+   "atteso": "1.000",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 1000
+   },
+   "lingua": "en",
+   "atteso": "1,000",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 2012
+   },
+   "lingua": "it",
+   "atteso": "2.012",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 2012
+   },
+   "lingua": "en",
+   "atteso": "2,012",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 12305
+   },
+   "lingua": "it",
+   "atteso": "12.305",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 12305
+   },
+   "lingua": "en",
+   "atteso": "12,305",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 1234567
+   },
+   "lingua": "it",
+   "atteso": "1.234.567",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 1234567
+   },
+   "lingua": "en",
+   "atteso": "1,234,567",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 2.4
+   },
+   "lingua": "it",
+   "atteso": "2",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 2.4
+   },
+   "lingua": "en",
+   "atteso": "2",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 2.5
+   },
+   "lingua": "it",
+   "atteso": "2",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 2.5
+   },
+   "lingua": "en",
+   "atteso": "2",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 3.6
+   },
+   "lingua": "it",
+   "atteso": "4",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": 3.6
+   },
+   "lingua": "en",
+   "atteso": "4",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": -1500
+   },
+   "lingua": "it",
+   "atteso": "-1.500",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "numero",
+   "argomenti": {
+    "n": -1500
+   },
+   "lingua": "en",
+   "atteso": "-1,500",
+   "fonte": "sb_audio_testi.py numero() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 1.1,
+    "cifre": 2
+   },
+   "lingua": "it",
+   "atteso": "1,10",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 1.1,
+    "cifre": 2
+   },
+   "lingua": "en",
+   "atteso": "1.10",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 0.5,
+    "cifre": 2
+   },
+   "lingua": "it",
+   "atteso": "0,50",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 0.5,
+    "cifre": 2
+   },
+   "lingua": "en",
+   "atteso": "0.50",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 1234.5,
+    "cifre": 2
+   },
+   "lingua": "it",
+   "atteso": "1234,50",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 1234.5,
+    "cifre": 2
+   },
+   "lingua": "en",
+   "atteso": "1234.50",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 12.0,
+    "cifre": 1
+   },
+   "lingua": "it",
+   "atteso": "12,0",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 12.0,
+    "cifre": 1
+   },
+   "lingua": "en",
+   "atteso": "12.0",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 0.25,
+    "cifre": 1
+   },
+   "lingua": "it",
+   "atteso": "0,2",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 0.25,
+    "cifre": 1
+   },
+   "lingua": "en",
+   "atteso": "0.2",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 3.14159,
+    "cifre": 3
+   },
+   "lingua": "it",
+   "atteso": "3,142",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "decimale",
+   "argomenti": {
+    "x": 3.14159,
+    "cifre": 3
+   },
+   "lingua": "en",
+   "atteso": "3.142",
+   "fonte": "sb_audio_testi.py decimale() a 95211f60"
+  },
+  {
+   "funzione": "data",
+   "argomenti": {
+    "giorno": "2026-11-13",
+    "anno": false
+   },
+   "lingua": "it",
+   "atteso": "13 novembre",
+   "fonte": "sb_audio_testi.py data() a 95211f60"
+  },
+  {
+   "funzione": "data",
+   "argomenti": {
+    "giorno": "2026-11-13",
+    "anno": false
+   },
+   "lingua": "en",
+   "atteso": "13 November",
+   "fonte": "sb_audio_testi.py data() a 95211f60"
+  },
+  {
+   "funzione": "data",
+   "argomenti": {
+    "giorno": "2026-11-13",
+    "anno": true
+   },
+   "lingua": "it",
+   "atteso": "13 novembre 2026",
+   "fonte": "sb_audio_testi.py data() a 95211f60"
+  },
+  {
+   "funzione": "data",
+   "argomenti": {
+    "giorno": "2026-11-13",
+    "anno": true
+   },
+   "lingua": "en",
+   "atteso": "13 November 2026",
+   "fonte": "sb_audio_testi.py data() a 95211f60"
+  },
+  {
+   "funzione": "data",
+   "argomenti": {
+    "giorno": "2026-08-01",
+    "anno": false
+   },
+   "lingua": "it",
+   "atteso": "1 agosto",
+   "fonte": "sb_audio_testi.py data() a 95211f60"
+  },
+  {
+   "funzione": "data",
+   "argomenti": {
+    "giorno": "2026-08-01",
+    "anno": false
+   },
+   "lingua": "en",
+   "atteso": "1 August",
+   "fonte": "sb_audio_testi.py data() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": []
+   },
+   "lingua": "it",
+   "atteso": "",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": []
+   },
+   "lingua": "en",
+   "atteso": "",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": [
+     "a"
+    ]
+   },
+   "lingua": "it",
+   "atteso": "a",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": [
+     "a"
+    ]
+   },
+   "lingua": "en",
+   "atteso": "a",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": [
+     "a",
+     "b"
+    ]
+   },
+   "lingua": "it",
+   "atteso": "a e b",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": [
+     "a",
+     "b"
+    ]
+   },
+   "lingua": "en",
+   "atteso": "a and b",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "lingua": "it",
+   "atteso": "a, b e c",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "lingua": "en",
+   "atteso": "a, b and c",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": [
+     "Nome",
+     "Aiuto",
+     "Fonte",
+     "Ora"
+    ]
+   },
+   "lingua": "it",
+   "atteso": "Nome, Aiuto, Fonte e Ora",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "elenco",
+   "argomenti": {
+    "pezzi": [
+     "Nome",
+     "Aiuto",
+     "Fonte",
+     "Ora"
+    ]
+   },
+   "lingua": "en",
+   "atteso": "Nome, Aiuto, Fonte and Ora",
+   "fonte": "sb_inspiration.py _elenco_e() a 95211f60"
+  },
+  {
+   "funzione": "virgolette",
+   "argomenti": {
+    "testo": "Usa il testo"
+   },
+   "lingua": "it",
+   "atteso": "«Usa il testo»",
+   "fonte": "la regola di sb_audio_testi.py frase_la_tua_scelta() a 95211f60 (le virgolette a, b)"
+  },
+  {
+   "funzione": "virgolette",
+   "argomenti": {
+    "testo": "Usa il testo"
+   },
+   "lingua": "en",
+   "atteso": "“Usa il testo”",
+   "fonte": "la regola di sb_audio_testi.py frase_la_tua_scelta() a 95211f60 (le virgolette a, b)"
+  },
+  {
+   "funzione": "virgolette",
+   "argomenti": {
+    "testo": ""
+   },
+   "lingua": "it",
+   "atteso": "«»",
+   "fonte": "la regola di sb_audio_testi.py frase_la_tua_scelta() a 95211f60 (le virgolette a, b)"
+  },
+  {
+   "funzione": "virgolette",
+   "argomenti": {
+    "testo": ""
+   },
+   "lingua": "en",
+   "atteso": "“”",
+   "fonte": "la regola di sb_audio_testi.py frase_la_tua_scelta() a 95211f60 (le virgolette a, b)"
+  }
+ ]
+}

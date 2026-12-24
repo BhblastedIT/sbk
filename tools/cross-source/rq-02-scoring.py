@@ -18,6 +18,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 import pandas as pd
 
 from sbk_config import (
@@ -31,7 +32,6 @@ from sbk_config import (
     RQ_SCORES_V2_FILE,
     RQ_SIGNALS_FILE,
     TACTIQ_DIR,
-    is_owner_speaker,
     safe_write_json,
     safe_write_parquet,
 )
@@ -41,6 +41,34 @@ log = logging.getLogger("rq-02")
 # Your own addresses (sbk.config.json "own_emails") as one regex, plus the "owner"
 # placeholder rq-00 writes when own_emails is empty.
 _OWN_ADDR_RE = "|".join([r"^owner$"] + [re.escape(e) for e in sorted(OWN_EMAILS)])
+
+
+def aggiorna_scheda(detail_file: Path, campi: dict) -> bool:
+    ""
+
+
+
+
+
+
+    dati: dict = {}
+    if detail_file.exists():
+        try:
+            letto = json.loads(detail_file.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
+            log.warning(
+                "relationship record unreadable, not rewriting it: %s (%s)", detail_file.name, e
+            )
+            return False
+        if not isinstance(letto, dict):
+            log.warning(
+                "relationship record is not an object, not rewriting it: %s", detail_file.name
+            )
+            return False
+        dati = letto
+    dati.update(campi)
+    safe_write_json(detail_file, dati)
+    return True
 
 
 def _recalc_circle(score: float) -> str:
@@ -61,11 +89,11 @@ def _recalc_circle(score: float) -> str:
 def _get_circle_label(circle: str) -> str:
     ""
     labels = {
-        "inner_circle": "Collaboratore strettissimo",
-        "sympathy_group": "Contatto importante",
-        "active_network": "Contatto regolare",
-        "full_network": "Conoscenza",
-        "extended": "Sotto soglia",
+        "inner_circle": "Closest collaborator",
+        "sympathy_group": "Important contact",
+        "active_network": "Regular contact",
+        "full_network": "Acquaintance",
+        "extended": "Below threshold",
     }
     return labels.get(circle, circle)
 
@@ -421,6 +449,16 @@ def _load_shared_email_threads() -> dict[str, int]:
     return result
 
 
+
+
+_SEGNO_DEL_TITOLARE = dati_propri.carica(
+    "rq-02-scoring", "SEGNO_DEL_TITOLARE", "_owner_", facoltativa=True
+)
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "rq-02-scoring", "NOME_DI_BATTESIMO", "\x00", facoltativa=True
+)
+
+
 def _load_shared_calls() -> dict[str, int]:
     ""
 
@@ -447,7 +485,7 @@ def _load_shared_calls() -> dict[str, int]:
         count = int(row.meeting_count) if pd.notna(row.meeting_count) else 1
 
 
-        owner_marker = "_OWNER_"
+        owner_marker = _SEGNO_DEL_TITOLARE
         if s1 == owner_marker and s2 and s2 != owner_marker:
             result[s2] = result.get(s2, 0) + count
             result[s2.lower()] = result.get(s2.lower(), 0) + count
@@ -514,8 +552,8 @@ def _load_bidirectional_counts() -> dict[str, tuple[int, int]]:
                 msg_type = str(row.message_type) if pd.notna(row.message_type) else ""
                 if msg_type != "dm_1to1":
                     continue
-                from_is_owner = from_u.lower() in own_lower or is_owner_speaker(from_u)
-                to_is_owner = to_u.lower() in own_lower or is_owner_speaker(to_u)
+                from_is_owner = from_u.lower() in own_lower or _NOME_DI_BATTESIMO in from_u.lower()
+                to_is_owner = to_u.lower() in own_lower or _NOME_DI_BATTESIMO in to_u.lower()
                 if from_is_owner and not to_is_owner:
                     counts.setdefault(to_u, [0, 0])[0] += 1
                 elif to_is_owner and not from_is_owner:
@@ -629,7 +667,7 @@ def main():
         person_emails = _resolve_emails(str(person))
 
 
-        owner_mask = group["from_addr"].str.contains(_OWN_ADDR_RE, case=False, na=False, regex=True)
+        owner_mask = group["from_addr"].str.contains(_OWN_ADDR_RE, case=False, na=False)
         base_initiated = group.loc[owner_mask, "weight"].sum()
         base_received = group.loc[~owner_mask, "weight"].sum()
 
@@ -827,6 +865,7 @@ def main():
     KNOWLEDGE_RELATIONSHIPS_DIR.mkdir(parents=True, exist_ok=True)
     written = 0
     skipped = 0
+    illeggibili = 0
 
 
 
@@ -850,10 +889,18 @@ def main():
             "dunbar_circle": r["dunbar_circle"],
             "last_scored": datetime.now(UTC).isoformat(),
         }
-        safe_write_json(detail_file, detail)
-        written += 1
+        if aggiorna_scheda(detail_file, detail):
+            written += 1
+        else:
+            illeggibili += 1
 
     log.info("Written %d relationship detail JSONs (skipped %d malformed)", written, skipped)
+    if illeggibili:
+        log.warning(
+            "%d relationship records existed and could not be read: not rewritten, the score is in"
+            " composite-scores.parquet",
+            illeggibili,
+        )
 
 
     if not v2_df.empty:

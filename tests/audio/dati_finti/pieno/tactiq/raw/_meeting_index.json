@@ -1,0 +1,41 @@
+[
+ {
+  "id": "TQ00000000000000001A",
+  "title": "Riunione di avanzamento",
+  "date": "2026-11-20",
+  "duration": 2700,
+  "platform": "GOOGLE_MEET",
+  "language": "it-IT",
+  "participants": [
+   "Persona Uno",
+   "Utente Prova"
+  ],
+  "shared": false
+ },
+ {
+  "id": "TQ00000000000000002B",
+  "title": "Punto sul bilancio",
+  "date": "2026-11-18",
+  "duration": 1800,
+  "platform": "MS_TEAMS",
+  "language": "it-IT",
+  "participants": [
+   "Persona Tre",
+   "Utente Prova"
+  ],
+  "shared": false
+ },
+ {
+  "id": "TQ00000000000000003C",
+  "title": "Revisione mensile",
+  "date": "2026-11-12",
+  "duration": 1200,
+  "platform": "UPLOADED_AUDIO",
+  "language": "it-IT",
+  "participants": [
+   "Persona Tre",
+   "Utente Prova"
+  ],
+  "shared": false
+ }
+]

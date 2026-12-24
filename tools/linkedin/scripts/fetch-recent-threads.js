@@ -28,8 +28,11 @@ const SESSION_FILE = process.env.LINKEDIN_SESSION
   || path.join(process.env.SBK_DATA_ROOT || path.join(require('os').homedir(), '.sbk-data'), 'linkedin', 'raw', 'linkedin-session.json');
 
 const ownUrn = require('./li-own-urn.js');
-// Your own member id: SBK_LINKEDIN_OWN_URN or sbk.config.json linkedin.own_urn, else read from LinkedIn below.
-let MY_URN = ownUrn.ownUrnFromConfig();
+const dati_propri = require('../dati_propri.js');
+// Your own member id: your own data (MY_URN), else SBK_LINKEDIN_OWN_URN or sbk.config.json linkedin.own_urn,
+// else read from LinkedIn below.
+let MY_URN =
+  ownUrn.idFromUrn(dati_propri.carica('fetch-recent-threads', 'MY_URN', '')) || ownUrn.ownUrnFromConfig();
 const VOYAGER_BASE = 'https://www.linkedin.com/voyager/api';
 
 
@@ -41,7 +44,9 @@ const MAX_THREAD_PAGES = 5;     // per conversation full-thread fetch (was 20)
 
 const args = process.argv.slice(2);
 const sinceIdx = args.indexOf('--since');
-const sinceDate = sinceIdx >= 0 ? args[sinceIdx + 1] : '2020-01-01';
+
+
+const sinceDate = sinceIdx >= 0 ? args[sinceIdx + 1] : dati_propri.carica('fetch-recent-threads', 'DATA_INIZIO', '2020-01-01', { facoltativa: true });
 const sinceDateMs = new Date(sinceDate + 'T00:00:00Z').getTime();
 
 const outputIdx = args.indexOf('--output');
@@ -79,7 +84,10 @@ function makeHeaders(session, accept) {
     'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     'x-li-track': JSON.stringify({
       clientVersion: '1.13.42316', mpVersion: '1.13.42316', osName: 'web',
-      timezoneOffset: 0, timezone: 'UTC', deviceFormFactor: 'DESKTOP',
+
+      timezoneOffset: dati_propri.carica('li-l0-scraper', 'SCARTO_ORE', 0, { facoltativa: true }),
+      timezone: dati_propri.carica('titolare', 'FUSO', 'UTC', { facoltativa: true }),
+      deviceFormFactor: 'DESKTOP',
       mpName: 'voyager-web', displayDensity: 1, displayWidth: 1280, displayHeight: 720,
     }),
   };

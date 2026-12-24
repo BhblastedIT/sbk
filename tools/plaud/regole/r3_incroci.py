@@ -44,10 +44,13 @@ _REPO = Path(__file__).resolve().parents[3]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from tools import titolare as _titolare  # noqa: E402
 from tools.plaud.regole.nomi import OWNER_CANONICO, norm  # noqa: E402
 
 DATA = Path(
-    os.environ.get("SBK_DATA") or os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data"
+    os.environ.get("SBK_DATA")
+    or os.environ.get("SBK_DATA_ROOT")
+    or Path.home() / ".sbk-data"
 ).expanduser()
 QUADRO = DATA / "plaud" / "quadro"
 SEGNALI = QUADRO / "segnali"
@@ -236,7 +239,7 @@ def segnali_tema(
                     "R3-10-tema",
                     nome=nome,
                     famiglia="argomento vs persona",
-                    sottotipo="tema delle sue altre registrazioni",
+                    sottotipo="topic of their other recordings",
                     gruppo="tema",
                     punteggio=v,
                     rango=rk,
@@ -265,11 +268,11 @@ def segnali_rete(regs: list[dict], ix: Indici, giorni: float = 14) -> list[dict]
                     "R3-07-rete-14g",
                     nome=nome,
                     famiglia="rete",
-                    sottotipo="visti entro 14 giorni",
+                    sottotipo="seen within 14 days",
                     gruppo="rete",
                     punteggio=v / tot,
                     rango=rk,
-                    prova=f"ha un nome in registrazioni entro {int(giorni)} giorni (peso {v:.2f})",
+                    prova=f"has a name in recordings within {int(giorni)} days (weight {v:.2f})",
                 )
             )
     return out
@@ -299,8 +302,8 @@ def segnali_stesso_giorno(regs: list[dict], ix: Indici) -> list[dict]:
     regola = {"gemella": "R3-15-gemella", "spezzati": "R3-06-spezzati", "3ore": "R3-06-entro-3-ore"}
     sotto = {
         "gemella": "registrazione gemella (stessa ora, altro apparecchio)",
-        "spezzati": "file spezzati (entro 20 minuti)",
-        "3ore": "stesso giorno entro 3 ore",
+        "spezzati": "split files (within 20 minutes)",
+        "3ore": "same day within 3 hours",
     }
     out = []
     for i, r in enumerate(regs):
@@ -317,7 +320,7 @@ def segnali_stesso_giorno(regs: list[dict], ix: Indici) -> list[dict]:
                         r["id"],
                         regola[t],
                         nome=nome,
-                        famiglia="stesso giorno",
+                        famiglia="same day",
                         sottotipo=sotto[t],
                         gruppo="stesso-giorno",
                         punteggio=1.0,
@@ -367,7 +370,7 @@ def segnali_copresenza(regs: list[dict], ix: Indici) -> list[dict]:
                         gruppo="copresenza",
                         punteggio=val,
                         rango=rk,
-                        prova=f"compare di solito con {', '.join(sorted(ctx))[:120]}",
+                        prova=f"usually appears with {', '.join(sorted(ctx))[:120]}",
                     )
                 )
     return out
@@ -416,12 +419,12 @@ def segnali_citta(
                     r["id"],
                     "R3-18-citta-rara",
                     nome=nome,
-                    famiglia="dove era l'owner",
+                    famiglia=f"dove era {_titolare.T.it.nome}",
                     sottotipo="citta' rara",
                     gruppo="luogo",
                     punteggio=v / tot,
                     rango=rk,
-                    prova=f"quel giorno eri a {c}; ha un nome in {int(v)} registrazioni dei giorni a {c}",
+                    prova=f"that day the owner was in {c}; it has a name in {int(v)} recordings of the days in {c}",
                 )
             )
     return out
@@ -465,7 +468,7 @@ def segnali_titolo(
                     gruppo="titolo",
                     punteggio=min(1.0, v),
                     rango=rk,
-                    prova=f"titolo quasi uguale a registrazioni dove ha un nome ({' '.join(sorted(t))[:100]})",
+                    prova=f"title almost the same as recordings where it has a name ({' '.join(sorted(t))[:100]})",
                 )
             )
     return out
@@ -499,10 +502,10 @@ def segnali_finestra(
                     nome=p,
                     direzione="contro",
                     famiglia="vincoli",
-                    sottotipo="fuori dal periodo in cui compare",
+                    sottotipo="outside the period in which they appear",
                     gruppo="finestra",
                     punteggio=min(1.0, dist / 180),
-                    prova=f"compare fra {dt.date.fromtimestamp(min(ds))} e {dt.date.fromtimestamp(max(ds))}, questa e' {int(dist)} giorni oltre il margine",
+                    prova=f"appears between {dt.date.fromtimestamp(min(ds))} and {dt.date.fromtimestamp(max(ds))}, this one is {int(dist)} days beyond the margin",
                 )
             )
     return out
@@ -544,11 +547,11 @@ def segnali_quota(
                             slot=v["slot"],
                             tipo="voce",
                             nome=p,
-                            famiglia="abitudini della persona",
-                            sottotipo="quota di parlato abituale",
+                            famiglia="habits of the person",
+                            sottotipo="usual share of speech",
                             gruppo="quota",
                             punteggio=d / m,
-                            prova=f"voce al {100 * s:.0f}% del parlato, quota abituale per la persona",
+                            prova=f"voice at {100 * s:.0f}% of the speech, usual share for the person",
                         )
                     )
     return out
@@ -579,7 +582,7 @@ def segnali_stessa_voce(regs: list[dict]) -> list[dict]:
                             sottotipo="stessa impronta Plaud (embeddingKey)",
                             gruppo="stessa-voce",
                             attributo={"stessa_voce_di": altre},
-                            prova=f"stessa impronta Plaud di {len(per_chiave[k]) - 1} altre voci",
+                            prova=f"same Plaud fingerprint as {len(per_chiave[k]) - 1} other voices",
                         )
                     )
     return out
@@ -637,16 +640,10 @@ def canon_map(etichette: Counter) -> dict[str, str]:
 
 
 def conferme() -> dict[tuple[str, str], dict]:
-    p = QUADRO / "conferme-owner.jsonl"
-    out = {}
-    if p.exists():
-        for line in p.read_text().splitlines():
-            try:
-                c = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            out[(c["file_id"], c["slot"])] = c
-    return out
+
+    from tools.plaud import pl_conferme
+
+    return pl_conferme.per_voce(p=QUADRO / "conferme-owner.jsonl")
 
 
 def carica() -> tuple[list[dict], list[str], dict[str, str]]:
@@ -700,7 +697,9 @@ def carica() -> tuple[list[dict], list[str], dict[str, str]]:
             c = conf.get((r["id"], v["voce"]))
             if c and c.get("nome"):
                 nome = norm(c["nome"])
-            elif c and c.get("non_e") and norm(c["non_e"]) == nome:
+            elif c and nome in {
+                norm(x) for x in c.get("non_e_tutti") or [c.get("non_e") or ""] if x
+            }:
                 nome = ""
             voci.append(
                 {

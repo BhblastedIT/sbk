@@ -44,7 +44,8 @@ if str(_TOOLS_DIR) not in sys.path:
 _PROJECT_ROOT = _TOOLS_DIR.parent
 load_dotenv(_PROJECT_ROOT / ".env", override=True)
 
-from secrets_adapter import get_secret  # noqa: E402
+import dati_propri  # noqa: E402
+from secrets_adapter import SegretoNonLeggibile, get_secret  # noqa: E402
 
 from sbk_config import (  # noqa: E402
     DATA_ROOT,
@@ -73,9 +74,25 @@ log = logging.getLogger("slack-dm-dl")
 
 
 
+def _voce_slack(conto: str) -> str | None:
+    ""
+
+
+
+
+    try:
+        return get_secret("sbk-slack", conto)
+    except SegretoNonLeggibile as e:
+        log.warning(e.riga_ripiego())
+        return None
+
+
 def get_user_token() -> str | None:
     """Your user token (xoxp-): Keychain sbk-slack/user-token, then SLACK_USER_TOKEN."""
-    token = get_secret("sbk-slack", "user-token")
+
+
+
+    token = _voce_slack("user-token")
     if token and token.startswith("xoxp-"):
         log.info("User token loaded from Keychain (sbk-slack/user-token)")
         return token
@@ -121,7 +138,28 @@ def load_user_cache_from_file() -> dict[str, str]:
 
 
 
-def list_dm_conversations(user_token: str) -> list[dict] | None:
+def detect_team_id(user_token: str) -> str | None:
+    ""
+
+
+
+
+    result = slack_api("auth.test", user_token)
+    if not result:
+        return None
+
+    is_enterprise = result.get("is_enterprise_install", False)
+    if is_enterprise:
+
+
+
+        team_id = dati_propri.carica("sl-l0-download-dm", "TEAM_ID_PRINCIPALE", "")
+        log.info(f"Enterprise Grid detected, using workspace team_id={team_id}")
+        return team_id
+    return None
+
+
+def list_dm_conversations(user_token: str, team_id: str | None = None) -> list[dict] | None:
     ""
 
 
@@ -133,6 +171,8 @@ def list_dm_conversations(user_token: str) -> list[dict] | None:
 
     while True:
         params: dict = {"types": "im", "limit": "200"}
+        if team_id:
+            params["team_id"] = team_id
         if cursor:
             params["cursor"] = cursor
 
@@ -705,7 +745,8 @@ def main():
     dm_channels: list[dict] | None = None
 
     log.info("Attempting fast path: conversations.list(types=im)...")
-    dm_channels = list_dm_conversations(user_token)
+    team_id = detect_team_id(user_token)
+    dm_channels = list_dm_conversations(user_token, team_id=team_id)
     if dm_channels:
         dm_channels = [c for c in dm_channels if c.get("id") not in SLACK_EXCLUDE_CHANNEL_IDS]
 

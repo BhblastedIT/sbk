@@ -44,8 +44,23 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+_CARTELLA_TOOLS = Path(__file__).resolve().parent.parent
+if str(_CARTELLA_TOOLS) not in sys.path:
+    sys.path.insert(0, str(_CARTELLA_TOOLS))
+
+import dati_propri  # noqa: E402
+
+
+
+_MOTORE = str(Path(__file__).resolve().parents[1] / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
+
 DATA = Path(
-    os.environ.get("SBK_DATA") or os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data"
+    os.environ.get("SBK_DATA")
+    or os.environ.get("SBK_DATA_ROOT")
+    or Path.home() / ".sbk-data"
 ).expanduser()
 PLAUD = DATA / "plaud"
 INDICE = PLAUD / "raw" / "_file_index.json"
@@ -370,13 +385,46 @@ def _trova(fid: str) -> dict:
     return m[0]
 
 
+def _lette() -> set[str]:
+    try:
+        return set(json.loads((PLAUD / "quadro" / "letture-cieche.json").read_text()))
+    except (OSError, ValueError):
+        return set()
+
+
+def da_tagliare(r: dict, lette: set[str]) -> bool:
+    ""
+
+
+
+    lunga = (r.get("durata_min") or 0) >= SOGLIA_ORE * 60 and not r.get(
+        "sostituita_da"
+    )
+    return lunga and (bool(r.get("una_voce_sola")) or r["id"] not in lette)
+
+
+def senza_trascrizione(indice: list[dict], nel_quadro: set[str], tagliate: set[str]) -> list[dict]:
+    ""
+
+    return [
+        {"id": x["id"], "durata_min": float(x.get("duration_sec") or 0) / 60, "data": x.get("date") or "",
+         "titolo": x.get("filename") or "", "una_voce_sola": True}
+        for x in indice
+        if not x.get("has_transcript") and not x.get("is_trash") and x["id"] not in nel_quadro
+        and x["id"] not in tagliate and float(x.get("duration_sec") or 0) >= SOGLIA_ORE * 3600
+    ]
+
+
 def elenco() -> list[dict]:
     q = json.loads((PLAUD / "quadro" / "quadro.json").read_text())
-    out = [
-        r
-        for r in q["registrazioni"]
-        if (r["durata_min"] or 0) >= SOGLIA_ORE * 60 and r["una_voce_sola"]
-    ]
+    lette = _lette()
+    out = [r for r in q["registrazioni"] if da_tagliare(r, lette)]
+    tagliate = {r["orig_id"] for r in leggi_registro().values() if r.get("file_id")}
+    try:
+        indice = json.loads(INDICE.read_text())
+    except (OSError, ValueError):
+        indice = []
+    out += senza_trascrizione(indice, {r["id"] for r in q["registrazioni"]}, tagliate)
     for r in sorted(out, key=lambda r: r["data"]):
         print(r["data"], r["id"][:8], round(r["durata_min"]), (r["titolo"] or "")[:60])
     print(len(out), "recordings,", round(sum(r["durata_min"] for r in out) / 60, 1), "hours")
@@ -457,6 +505,14 @@ def carica(fid: str) -> None:
     print("original", "identical" if prima == dopo else f"CHANGED {prima} -> {dopo}")
 
 
+def pezzo_vuoto(risposta: dict) -> bool:
+    ""
+
+    from tools.plaud.pl_trascrizioni import interpreta
+
+    return bool(risposta) and interpreta(risposta)[0] == "vuota"
+
+
 def controlla(fid: str) -> None:
     x = _trova(fid)
     pz = [r for r in leggi_registro().values() if r.get("orig_id") == x["id"] and r.get("file_id")]
@@ -464,10 +520,20 @@ def controlla(fid: str) -> None:
         if r.get("voci"):
             print(f"part {r['k']}: {r['voci']} voices, diarization {r.get('diarization')}")
             continue
+        if r.get("stato") == "vuota":
+            print(f"part {r['k']}: empty, Plaud finds no speech in it")
+            continue
         try:
-            chiedi_trascrizione(r["file_id"])
+            risposta = chiedi_trascrizione(r["file_id"])
         except RuntimeError as e:
+            risposta = {}
             print(f"part {r['k']}: {e}")
+        if pezzo_vuoto(risposta):
+            scrivi_registro(
+                {k: r[k] for k in ("orig_id", "serial", "k", "n", "file_id")} | {"stato": "vuota"}
+            )
+            print(f"part {r['k']}: empty, Plaud finds no speech in it")
+            continue
         diar, n = voci_del_pezzo(r["file_id"])
         if n is None:
             print(f"part {r['k']}: transcription in progress")
@@ -480,9 +546,8 @@ def controlla(fid: str) -> None:
 
 
 
-# Recordings already cut live as stato "tagliata" in the registry (registro.jsonl);
-# none are hardcoded here.
-GIA_TAGLIATE: frozenset[str] = frozenset()
+
+GIA_TAGLIATE = frozenset(dati_propri.carica("pl_lunghe", "GIA_TAGLIATE", []))
 
 
 
@@ -510,19 +575,15 @@ def tutte(minuti_max: float | None = None) -> None:
     usati = 0.0
     reg = leggi_registro()
     fatte = {r["orig_id"] for r in reg.values() if r.get("file_id")}
-    tagliate = {
-        r["orig_id"][:8]
-        for r in reg.values()
-        if r.get("stato") == "tagliata" and r.get("orig_id")
-    }
     for r in elenco():
-        if r["id"][:8] in GIA_TAGLIATE or r["id"][:8] in tagliate or r["id"] in fatte:
+        if r["id"][:8] in GIA_TAGLIATE or r["id"] in fatte:
             continue
         if usati + r["durata_min"] + 2 > budget:
             print(
-                f"Plaud has no room beyond the {MARGINE_ORE} hour margin: resumes when it frees up, from {r['id'][:8]}"
+                f"Plaud has no room beyond the {MARGINE_ORE} hour margin for {r['id'][:8]} "
+                f"({round(r['durata_min'])} min): it waits until room frees up, the next one is tried"
             )
-            break
+            continue
         print(f"== {r['id'][:8]} {round(r['durata_min'])} min")
         try:
             carica(r["id"])
@@ -538,7 +599,10 @@ def tutte(minuti_max: float | None = None) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description=((__doc__ or "").strip().splitlines() or ["Plaud long recordings"])[0]
+        description=F(
+            (__doc__ or "").partition("\n")[0],
+            "Plaud long recordings: split single-voice recordings over three hours into pieces at silences, upload the pieces to Plaud and check their transcription.",
+        )
     )
     # English commands; the older Italian names are accepted too (hidden aliases).
     comandi = {

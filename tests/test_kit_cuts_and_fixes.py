@@ -3,7 +3,7 @@
 - The dashboard has no fundraising page, investor momentum or investor funnel, and no FUNDRAISING_DIR.
 - The knowledge-extract stage no longer runs a metrics tool that wrote into the repo.
 - Inspiration is off until inspiration.archive_dir is set; its folder follows SBK_DATA_ROOT.
-- sbk-monitor loads signal-detector.py by path; internal callers pass --propagate.
+- The dashboard loads signal-detector.py by path (the monitor no longer runs it); internal callers pass --propagate.
 - Freshness and the email L1 steps run on an empty data root without a traceback.
 - xs-l1-match-vcf takes your CSV with --csv (required) and writes its report under the data root.
 
@@ -162,10 +162,13 @@ def test_inspiration_missing_archive_script_says_so(clean):
 # --- monitor, callers, empty data root ----------------------------------------------------
 
 
-def test_monitor_loads_signal_detector_by_path():
-    text = _text("tools/monitoring/sbk-monitor.py")
-    assert "monitoring.signal_detector" not in text
-    assert '"signal-detector.py"' in text
+def test_signal_detector_is_loaded_by_path():
+    # the monitor no longer runs the signal detector; the dashboard's scan runs it by path
+    monitor = _text("tools/monitoring/sbk-monitor.py")
+    assert "monitoring.signal_detector" not in monitor and "signal-detector" not in monitor
+    dashboard = _text("dashboard/app/api/signals.py")
+    assert "monitoring.signal_detector" not in dashboard
+    assert '"signal-detector.py"' in dashboard
     assert (ROOT / "tools/monitoring/signal-detector.py").is_file()
 
 

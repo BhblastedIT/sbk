@@ -20,11 +20,18 @@
 from __future__ import annotations
 
 import logging
+import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy import stats
+
+_TOOLS = str(Path(__file__).resolve().parents[1])
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)
+import dati_propri  # noqa: E402
 
 log = logging.getLogger("correlation-engine")
 
@@ -725,8 +732,11 @@ PERF_FRESHNESS_CONFIG = {
 }
 
 
-# Clinical marker plausibility ranges: load from user config (default empty)
-CLINICAL_PLAUSIBILITY: dict[str, dict] = {}
+
+
+CLINICAL_PLAUSIBILITY = dati_propri.carica(
+    "correlation_engine", "CLINICAL_PLAUSIBILITY", {}, facoltativa=True
+)
 
 
 def compute_coverage(df: pd.DataFrame, columns: list[str] | None = None) -> dict[str, float]:

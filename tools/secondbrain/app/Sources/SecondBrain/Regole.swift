@@ -49,6 +49,20 @@ struct RegoleFonte: Decodable, Identifiable {
     let prove: [String]
     let note: String
     let con_regole: Bool
+
+
+
+    let corsia_vista: Lieve<CorsiaVistaRegola>?
+
+    var da_collegare: Bool? = nil
+}
+
+
+
+struct CorsiaVistaRegola: Decodable {
+    let distintivo: String?
+    let aiuto: String?
+    let valore: String?
 }
 
 struct RegoleStadio: Decodable, Identifiable {
@@ -59,6 +73,8 @@ struct RegoleStadio: Decodable, Identifiable {
     let frase: String
     let strato: String
     let pagato: Bool
+
+    let coi_modelli_frase: String?
     let fuori_ciclo: Bool
     let perimetri: [String]
     let tetto_s: Int?
@@ -104,15 +120,17 @@ struct Regole: Decodable {
 }
 
 enum VistaRegole: String, CaseIterable, Identifiable {
-    case fonti, stadi, generali
+
+    case fonti, stadi, generali, audio
 
     var id: String { rawValue }
 
-    var nome: String {
+    @MainActor var nome: String {
         switch self {
-        case .fonti: "Sources"
+        case .fonti: L.l("Fonti", "Sources")
         case .stadi: "Step"
-        case .generali: "General rules"
+        case .generali: L.l("Regole generali", "General rules")
+        case .audio: AudioStore.condiviso.tSeC_e("regole_audio").isEmpty ? "Audio" : AudioStore.condiviso.t("regole_audio")
         }
     }
 }
@@ -122,10 +140,10 @@ enum EsitoRegola {
     static func segnale(_ esito: String) -> Segnale {
         if let s = Vocabolario.segnale("regola", esito) { return s }
         return switch esito {
-        case "sì": Segnale(salute: .ok, simbolo: "checkmark.circle.fill", parola: "rispettata")
-        case "in parte": Segnale(salute: .attenzione, simbolo: "circle.lefthalf.filled", parola: "in parte")
-        case "no": Segnale(salute: .errore, simbolo: "xmark.circle.fill", parola: "non rispettata")
-        default: Segnale(salute: .neutra, simbolo: Simbolo.nonMisurata, parola: "non verificata")
+        case "sì": Segnale(salute: .ok, simbolo: "checkmark.circle.fill", parola: L.l("rispettata", "met"))
+        case "in parte": Segnale(salute: .attenzione, simbolo: "circle.lefthalf.filled", parola: L.l("in parte", "partly"))
+        case "no": Segnale(salute: .errore, simbolo: "xmark.circle.fill", parola: L.l("non rispettata", "not met"))
+        default: Segnale(salute: .neutra, simbolo: Simbolo.nonMisurata, parola: L.l("non verificata", "not verified"))
         }
     }
 
@@ -144,8 +162,8 @@ extension Quando {
 
 
     static func tetto(_ secondi: Int) -> String {
-        if secondi % 3600 == 0 { return secondi == 3600 ? "an hour" : "\(secondi / 3600) hours" }
-        if secondi < 3600 { return "\(secondi / 60) minutes" }
+        if secondi % 3600 == 0 { return secondi == 3600 ? L.l("un'ora", "an hour") : L.l("\(secondi / 3600) ore", "\(secondi / 3600) hours") }
+        if secondi < 3600 { return L.l("\(secondi / 60) minuti", "\(secondi / 60) minutes") }
         return durata(Double(secondi))
     }
 }
@@ -158,29 +176,33 @@ struct PaginaRegole: View {
 
     var body: some View {
         @Bindable var store = store
-        PaginaScorrevole(stato: stato, titolo: "Rules", sottotitolo: "How it downloads each source and what each step does, with your rules and whether the code follows them",
+        PaginaScorrevole(stato: stato, titolo: L.l("Regole", "Rules"), sottotitolo: L.l("Come scarica ogni fonte e cosa fa ogni step, con le tue regole e se il codice le rispetta", "How it downloads each source and what each step does, with your rules and whether the code follows them"),
                          vaiA: store.regolaVaiA) {
             if let r = store.regole {
                 RiepilogoRegole(regole: r)
-                Picker("View", selection: $store.vistaRegole) {
+                Picker(L.l("Vista", "View"), selection: $store.vistaRegole) {
                     ForEach(VistaRegole.allCases) { v in Text(v.nome).tag(v) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 420)
+                .frame(maxWidth: 520)
                 switch store.vistaRegole {
                 case .fonti: ElencoRegoleFonti(regole: r, stato: stato)
                 case .stadi: ElencoRegoleStadi(regole: r, stato: stato)
                 case .generali: ElencoRegoleGenerali(regole: r)
+                case .audio: ElencoRegoleAudio()
                 }
+            } else if store.vistaRegole == .audio {
+
+                ElencoRegoleAudio()
             } else if let errore = store.erroreRegole {
                 Fascia(salute: .attenzione, testo: errore, dettaglio: nil) {
-                    Button("Retry") { Task { await store.caricaRegole() } }
+                    Button(L.l("Riprova", "Retry")) { Task { await store.caricaRegole() } }
                 }
             } else {
                 HStack(spacing: Spazio.fratelli) {
                     ProgressView().controlSize(.small)
-                    Text("Reading the rules…").foregroundStyle(.secondary)
+                    Text(L.l("Leggo le regole…", "Reading the rules…")).foregroundStyle(.secondary)
                 }
                 .scheda()
             }
@@ -209,30 +231,30 @@ struct RiepilogoRegole: View {
                 .fixedSize(horizontal: false, vertical: true)
             let senza = regole.senza_regole.fonti.count + regole.senza_regole.stadi.count
             if senza > 0 {
-                Label(senza == 1 ? "One step or source does not have its rules written yet." : "\(senza) of the steps and sources do not have their rules written yet.",
+                Label(senza == 1 ? L.l("Uno step o una fonte non ha ancora le regole scritte.", "One step or source does not have its rules written yet.") : L.l("\(senza) fra step e fonti non hanno ancora le regole scritte.", "\(senza) of the steps and sources do not have their rules written yet."),
                       systemImage: Simbolo.attenzione)
                     .font(Testo.secondario)
                     .foregroundStyle(Salute.attenzione.colore)
             }
-            Toggle("Only the rules to fix", isOn: $store.soloDaSistemare)
+            Toggle(L.l("Solo le regole da sistemare", "Only the rules to fix"), isOn: $store.soloDaSistemare)
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .help("Shows only your rules that the code partly follows or does not follow, with the sources and steps that have them")
+                .help(L.l("Mostra solo le tue regole che il codice rispetta in parte o non rispetta, con le fonti e gli step che le hanno", "Shows only your rules that the code partly follows or does not follow, with the sources and steps that have them"))
         }
         .scheda()
     }
 
     @ViewBuilder private func cifre(_ si: Int, _ parte: Int, _ no: Int) -> some View {
-        Contatore(numero: si + parte + no, parola: "your rules about the software", segnale: nil)
-        Contatore(numero: si, parola: "rispettate", segnale: EsitoRegola.segnale("sì"))
-        Contatore(numero: parte, parola: "in parte", segnale: EsitoRegola.segnale("in parte"))
-        Contatore(numero: no, parola: "non rispettate", segnale: EsitoRegola.segnale("no"))
+        Contatore(numero: si + parte + no, parola: L.l("tue regole sul software", "your rules about the software"), segnale: nil)
+        Contatore(numero: si, parola: L.l("rispettate", "met"), segnale: EsitoRegola.segnale("sì"))
+        Contatore(numero: parte, parola: L.l("in parte", "partly"), segnale: EsitoRegola.segnale("in parte"))
+        Contatore(numero: no, parola: L.l("non rispettate", "not met"), segnale: EsitoRegola.segnale("no"))
     }
 
     private var riga: String {
-        let quando = (regole.verificate.map { "Verified against the code on \(Quando.giorno($0))." } ?? "Verified against the code.")
-            + (regole.ricontrollate.map { " The ones to fix, again on \(Quando.giorno($0))." } ?? "")
-        return "\(quando) Timings, lanes and the runs each step runs in are read by the engine now, from the code. A rule is counted once for each source or step it touches."
+        let quando = (regole.verificate.map { L.l("Verificate sul codice il \(Quando.giorno($0)).", "Verified against the code on \(Quando.giorno($0)).") } ?? L.l("Verificate sul codice.", "Verified against the code."))
+            + (regole.ricontrollate.map { L.l(" Quelle da sistemare, di nuovo il \(Quando.giorno($0)).", " The ones to fix, again on \(Quando.giorno($0)).") } ?? "")
+        return L.l("\(quando) Tempi, corsie e run in cui gira ogni step li legge il motore adesso, dal codice. Una regola la conti una volta per ogni fonte o step che tocca.", "\(quando) Timings, lanes and the runs each step runs in are read by the engine now, from the code. A rule is counted once for each source or step it touches.")
     }
 }
 
@@ -262,31 +284,45 @@ struct ElencoRegoleFonti: View {
 
     var body: some View {
         let fonti = regole.fonti.filter { !store.soloDaSistemare || $0.regole_di_owner.contains(where: EsitoRegola.daSistemare) }
-        let giro = fonti.filter { !$0.a_mano && $0.chiusa != true }, aMano = fonti.filter(\.a_mano)
+
+        let giro = fonti.filter { !$0.a_mano && $0.chiusa != true && $0.da_collegare != true }, aMano = fonti.filter(\.a_mano)
         let chiuse = fonti.filter { $0.chiusa == true }
+        let daCollegare = fonti.filter { $0.da_collegare == true && !$0.a_mano && $0.chiusa != true }
         if fonti.isEmpty {
-            Text("No source has rules to fix.").foregroundStyle(.secondary).scheda()
+            Text(L.l("Nessuna fonte ha regole da sistemare.", "No source has rules to fix.")).foregroundStyle(.secondary).scheda()
         }
         if !giro.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                TitoloGruppo(titolo: "In the download cycle", conteggio: "\(giro.count)") {
-                    Text("one after another, Drive last").font(.callout).foregroundStyle(.secondary)
+                TitoloGruppo(titolo: L.l("Nel giro dello scarico", "In the download cycle"), conteggio: "\(giro.count)") {
+                    Text(L.l("una dopo l'altra, Drive per ultimo", "one after another, Drive last")).font(.callout).foregroundStyle(.secondary)
                 }
                 ForEach(giro) { f in CartaRegoleFonte(fonte: f, stato: stato).id("fonte:\(f.id)") }
             }
         }
+        if !daCollegare.isEmpty {
+
+            VStack(alignment: .leading, spacing: 10) {
+                TitoloGruppo(titolo: stato.gruppi_fonti.first { $0.id == "da_collegare" }?.nome ?? L.l("Da collegare", "To connect"),
+                             conteggio: "\(daCollegare.count)") {
+                    if let coda = ParoleDati.frase("regole_da_collegare_coda") {
+                        Text(coda).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(daCollegare) { f in CartaRegoleFonte(fonte: f, stato: stato).id("fonte:\(f.id)") }
+            }
+        }
         if !aMano.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                TitoloGruppo(titolo: "By hand", conteggio: "\(aMano.count)") {
-                    Text("you bring them, outside the cycle").font(.callout).foregroundStyle(.secondary)
+                TitoloGruppo(titolo: L.l("A mano", "By hand"), conteggio: "\(aMano.count)") {
+                    Text(L.l("le porti tu, fuori dal giro", "you bring them, outside the cycle")).font(.callout).foregroundStyle(.secondary)
                 }
                 ForEach(aMano) { f in CartaRegoleFonte(fonte: f, stato: stato).id("fonte:\(f.id)") }
             }
         }
         if !chiuse.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                TitoloGruppo(titolo: "Closed", conteggio: "\(chiuse.count)") {
-                    Text("no longer downloaded, the archives remain").font(.callout).foregroundStyle(.secondary)
+                TitoloGruppo(titolo: L.l("Chiuse", "Closed"), conteggio: "\(chiuse.count)") {
+                    Text(L.l("non si scaricano più, restano gli archivi", "no longer downloaded, the archives remain")).font(.callout).foregroundStyle(.secondary)
                 }
                 ForEach(chiuse) { f in CartaRegoleFonte(fonte: f, stato: stato).id("fonte:\(f.id)") }
             }
@@ -305,7 +341,7 @@ struct CartaRegoleFonte: View {
         let aperta = store.regoleAperte.contains(chiave)
         VStack(alignment: .leading, spacing: 14) {
             TestaCarta(aperta: aperta, chiave: chiave, titolo: fonte.nome,
-                       sotto: fonte.incrementale.isEmpty ? "" : "Only the new? " + primaFrase(fonte.incrementale),
+                       sotto: fonte.incrementale.isEmpty ? "" : L.l("Solo il nuovo? ", "Only the new? ") + primaFrase(fonte.incrementale),
                        conteggio: fonte.conteggio) {
                 if let f = stato.fonti.first(where: { $0.id == fonte.id }) {
                     IconaFonte(fonte: f, lato: 32)
@@ -313,18 +349,29 @@ struct CartaRegoleFonte: View {
                     TesseraIcona(simbolo: Simbolo.manuale, colore: .teal, lato: 32)
                 }
             } distintivi: {
-                if fonte.a_mano { Distintivo.aMano.help("You bring it: not downloaded in the full run.") }
-                if fonte.leggera {
-                    Distintivo(testo: "downloads even during a full run", simbolo: "arrow.down.circle", tinta: .blue)
-                        .help("It is light, so you can download it on its own even while a full run is going, without waiting.")
+                if fonte.a_mano { Distintivo.aMano.help(L.l("La porti tu: non si scarica nel full run.", "You bring it: not downloaded in the full run.")) }
+
+                if fonte.da_collegare == true, let d = ParoleDati.frase("regole_da_collegare_distintivo") {
+                    Distintivo(testo: d, simbolo: Simbolo.daCostruire, tinta: .gray)
+                        .help(ParoleDati.frase("regole_da_collegare_aiuto") ?? d)
                 }
-                if !fonte.corsia.isEmpty && fonte.corsia != "base" {
-                    Distintivo(testo: "has its own lane", simbolo: "arrow.triangle.branch", tinta: .teal)
-                        .help("In the full run it downloads alongside the other sources, in a lane of its own, if the Mac's memory allows. Otherwise it waits its turn.")
+                if fonte.leggera {
+                    Distintivo(testo: L.l("si scarica anche durante un full run", "downloads even during a full run"), simbolo: "arrow.down.circle", tinta: .blue)
+                        .help(L.l("È leggera, quindi la puoi scaricare da sola anche mentre gira un full run, senza aspettare.", "It is light, so you can download it on its own even while a full run is going, without waiting."))
+                }
+                if let vista = fonte.corsia_vista?.valore {
+
+                    if let d = vista.distintivo, !d.isEmpty {
+                        Distintivo(testo: d, simbolo: "arrow.triangle.branch", tinta: .teal)
+                            .help(vista.aiuto ?? d)
+                    }
+                } else if !fonte.corsia.isEmpty && fonte.corsia != "base" {
+                    Distintivo(testo: L.l("ha una corsia sua", "has its own lane"), simbolo: "arrow.triangle.branch", tinta: .teal)
+                        .help(L.l("Nel full run scarica accanto alle altre fonti, in una fila sua, se la memoria del Mac lo permette. Altrimenti aspetta il suo turno.", "In the full run it downloads alongside the other sources, in a lane of its own, if the Mac's memory allows. Otherwise it waits its turn."))
                 }
                 if let tetto = fonte.passi.map(\.tetto_s).max() {
-                    Distintivo(testo: "up to \(Quando.tetto(tetto)) per attempt", simbolo: "timer")
-                        .help("Each download attempt stops after \(Quando.tetto(tetto)). There are three attempts.")
+                    Distintivo(testo: L.l("fino a \(Quando.tetto(tetto)) a tentativo", "up to \(Quando.tetto(tetto)) per attempt"), simbolo: "timer")
+                        .help(L.l("Ogni tentativo di scarico si ferma dopo \(Quando.tetto(tetto)). I tentativi sono tre.", "Each download attempt stops after \(Quando.tetto(tetto)). There are three attempts."))
                 }
             }
             if aperta {
@@ -343,34 +390,43 @@ struct CorpoRegoleFonte: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !fonte.con_regole {
-                Label("This source's rules are not written yet.", systemImage: Simbolo.attenzione)
+                Label(L.l("Le regole di questa fonte non sono ancora scritte.", "This source's rules are not written yet."), systemImage: Simbolo.attenzione)
                     .foregroundStyle(Salute.attenzione.colore)
             }
-            if fonte.a_mano && !fonte.come_a_mano.isEmpty { Paragrafo(titolo: "How it enters", testo: fonte.come_a_mano) }
-            if !fonte.cosa_scarica.isEmpty { Paragrafo(titolo: "What it downloads", testo: fonte.cosa_scarica) }
-            if !fonte.incrementale.isEmpty { Paragrafo(titolo: "How it avoids re-downloading", testo: fonte.incrementale) }
-            if !fonte.cosa_salta.isEmpty { Puntato(titolo: "What it skips", voci: fonte.cosa_salta) }
-            if !fonte.limiti.isEmpty { Puntato(titolo: "Limits", voci: fonte.limiti) }
+            if fonte.a_mano && !fonte.come_a_mano.isEmpty { Paragrafo(titolo: L.l("Come entra", "How it enters"), testo: fonte.come_a_mano) }
+            if !fonte.cosa_scarica.isEmpty { Paragrafo(titolo: L.l("Cosa scarica", "What it downloads"), testo: fonte.cosa_scarica) }
+            if !fonte.incrementale.isEmpty { Paragrafo(titolo: L.l("Come evita di riscaricare", "How it avoids re-downloading"), testo: fonte.incrementale) }
+            if !fonte.cosa_salta.isEmpty { Puntato(titolo: L.l("Cosa salta", "What it skips"), voci: fonte.cosa_salta) }
+            if !fonte.limiti.isEmpty { Puntato(titolo: L.l("Limiti", "Limits"), voci: fonte.limiti) }
             RegoleDiOwner(regole: fonte.regole_di_owner)
-            if !fonte.passi.isEmpty { Tabellina(titolo: "How it runs, read now from the code", voci: voci) }
+            if !fonte.passi.isEmpty { Tabellina(titolo: L.l("Come gira, letto adesso dal codice", "How it runs, read now from the code"), voci: voci) }
             PerChiRipara {
-                Elenco(titolo: "Where it writes", voci: fonte.dove_scrive)
-                Elenco(titolo: fonte.passi.count > 1 ? "Commands" : "Command", voci: fonte.passi.map(\.comando))
-                Elenco(titolo: "Errors the app recognizes", voci: fonte.errori)
-                Elenco(titolo: "Tests in the code", voci: fonte.prove)
-                if !fonte.note.isEmpty { Elenco(titolo: "Notes", voci: [fonte.note]) }
+                Elenco(titolo: L.l("Dove scrive", "Where it writes"), voci: fonte.dove_scrive)
+                Elenco(titolo: fonte.passi.count > 1 ? L.l("Comandi", "Commands") : L.l("Comando", "Command"), voci: fonte.passi.map(\.comando))
+                Elenco(titolo: L.l("Errori che l'app riconosce", "Errors the app recognizes"), voci: fonte.errori)
+                Elenco(titolo: L.l("Prove nel codice", "Tests in the code"), voci: fonte.prove)
+                if !fonte.note.isEmpty { Elenco(titolo: L.l("Note", "Notes"), voci: [fonte.note]) }
             }
         }
     }
 
     private var voci: [Voce] {
+
+        let tetti = store.stato?.tetti?.valore
         var v: [Voce] = fonte.passi.map { p in
-            Voce(etichetta: p.nome, valore: "up to \(Quando.tetto(p.tetto_s)), \(fonte.tentativi) attempts")
+            if let f = tetti?["l0:\(p.nome)"]?.frase {
+                return Voce(etichetta: p.nome, valore: L.l("\(f), \(fonte.tentativi) tentativi", "\(f), \(fonte.tentativi) attempts"))
+            }
+            return Voce(etichetta: p.nome, valore: L.l("fino a \(Quando.tetto(p.tetto_s)), \(fonte.tentativi) tentativi", "up to \(Quando.tetto(p.tetto_s)), \(fonte.tentativi) attempts"))
         }
-        v.append(Voce(etichetta: "Lane", valore: fonte.corsia == "base" ? "with the other sources, in line" : "its own, alongside the others"))
-        v.append(Voce(etichetta: "On its own during a full run", valore: fonte.leggera ? "yes" : "no, waits for it to finish"))
-        if !fonte.natura.isEmpty { v.append(Voce(etichetta: "How it arrives", valore: fonte.natura)) }
-        if let r = fonte.ritmo_giorni { v.append(Voce(etichetta: "Should be checked after", valore: r == 1 ? "one day" : "\(r) days")) }
+        if let valore = fonte.corsia_vista?.valore?.valore, !valore.isEmpty {
+            v.append(Voce(etichetta: L.l("Corsia", "Lane"), valore: valore))
+        } else {
+            v.append(Voce(etichetta: L.l("Corsia", "Lane"), valore: fonte.corsia == "base" ? L.l("con le altre fonti, in fila", "with the other sources, in line") : L.l("sua, accanto alle altre", "its own, alongside the others")))
+        }
+        v.append(Voce(etichetta: L.l("Da sola durante un full run", "On its own during a full run"), valore: fonte.leggera ? L.l("sì", "yes") : L.l("no, aspetta che finisca", "no, waits for it to finish")))
+        if !fonte.natura.isEmpty { v.append(Voce(etichetta: L.l("Come arriva", "How it arrives"), valore: fonte.natura)) }
+        if let r = fonte.ritmo_giorni { v.append(Voce(etichetta: L.l("Va guardata dopo", "Should be checked after"), valore: r == 1 ? L.l("un giorno", "one day") : L.l("\(r) giorni", "\(r) days"))) }
         return v
     }
 }
@@ -385,7 +441,7 @@ struct ElencoRegoleStadi: View {
     var body: some View {
         let stadi = regole.stadi.filter { !store.soloDaSistemare || $0.regole_di_owner.contains(where: EsitoRegola.daSistemare) }
         if stadi.isEmpty {
-            Text("No step has rules to fix.").foregroundStyle(.secondary).scheda()
+            Text(L.l("Nessuno step ha regole da sistemare.", "No step has rules to fix.")).foregroundStyle(.secondary).scheda()
         }
 
         ForEach(stato.fasi) { fase in
@@ -402,7 +458,7 @@ struct ElencoRegoleStadi: View {
         let fuori = stadi.filter { s in !stato.fasi.contains(where: { $0.stadi.contains(s.id) }) }
         if !fuori.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                TitoloGruppo(titolo: "Other steps", conteggio: "\(fuori.count)")
+                TitoloGruppo(titolo: L.l("Altri step", "Other steps"), conteggio: "\(fuori.count)")
                 ForEach(fuori) { s in CartaRegoleStadio(stadio: s).id("stadio:\(s.id)") }
             }
         }
@@ -415,6 +471,22 @@ struct CartaRegoleStadio: View {
 
     private var chiave: String { "stadio:\(stadio.id)" }
 
+
+
+
+    private var aiutoModelli: String {
+        if store.stato?.azioni.runUnico == true,
+           let f = store.stato?.guida?.legenda.first(where: { $0.simbolo == "a_pagamento" })?.frase, !f.isEmpty {
+            return f
+        }
+
+
+        if ModoSpesa.corrente == .chiave {
+            return L.l("Chiama il modello a consumo. Parte solo con la Full run completa, quando lo scegli tu.", "Calls the model on a metered basis. It starts only with the Complete full run, when you choose it.")
+        }
+        return L.l("Legge i testi col modello sugli abbonamenti. Parte solo con la Full run completa, quando lo scegli tu.", "Reads the texts with the model using your subscriptions. It starts only with the Complete full run, when you choose it.")
+    }
+
     var body: some View {
         let aperta = store.regoleAperte.contains(chiave)
         VStack(alignment: .leading, spacing: 14) {
@@ -426,10 +498,10 @@ struct CartaRegoleStadio: View {
                     .frame(width: 32)
             } distintivi: {
                 Etichetta(testo: stadio.strato)
-                if stadio.pagato { Distintivo.aPagamento.help("Calls the model on a metered basis. It starts only with the Full run complete, when you choose it.") }
+                if stadio.pagato { Distintivo.aPagamento.help(aiutoModelli) }
                 if let tetto = stadio.tetto_s {
-                    Distintivo(testo: "up to \(Quando.tetto(tetto))", simbolo: "timer")
-                        .help("If it lasts more than \(Quando.tetto(tetto)) the step stops and retries.")
+                    Distintivo(testo: L.l("fino a \(Quando.tetto(tetto))", "up to \(Quando.tetto(tetto))"), simbolo: "timer")
+                        .help(L.l("Se dura più di \(Quando.tetto(tetto)) lo step si ferma e riprova.", "If it lasts more than \(Quando.tetto(tetto)) the step stops and retries."))
                 }
             }
             if aperta {
@@ -449,24 +521,26 @@ struct CorpoRegoleStadio: View {
         VStack(alignment: .leading, spacing: 14) {
             if stadio.fuori_ciclo {
                 HStack(spacing: Spazio.fratelli) {
-                    Text("The download has rules source by source.").foregroundStyle(.secondary)
-                    Button("Go to sources") { store.vistaRegole = .fonti }
+                    Text(L.l("Lo scarico ha le regole fonte per fonte.", "The download has rules source by source.")).foregroundStyle(.secondary)
+                    Button(L.l("Vai alle fonti", "Go to sources")) { store.vistaRegole = .fonti }
                         .buttonStyle(.link)
                 }
             }
             if !stadio.con_regole {
-                Label("This step's rules are not written yet.", systemImage: Simbolo.attenzione)
+                Label(L.l("Le regole di questo step non sono ancora scritte.", "This step's rules are not written yet."), systemImage: Simbolo.attenzione)
                     .foregroundStyle(Salute.attenzione.colore)
             }
-            if !stadio.cosa_fa.isEmpty { Paragrafo(titolo: "What it does", testo: stadio.cosa_fa) }
-            if !stadio.incrementale.isEmpty { Paragrafo(titolo: "Redoes everything or only the new", testo: stadio.incrementale) }
-            if !stadio.memoria.isEmpty { Paragrafo(titolo: "Mac memory", testo: stadio.memoria) }
-            if !stadio.se_fallisce.isEmpty { Paragrafo(titolo: "If it doesn't close", testo: stadio.se_fallisce) }
-            if !stadio.dipende_da.isEmpty { Paragrafo(titolo: "What it depends on", testo: stadio.dipende_da) }
-            if !stadio.chi_lo_usa.isEmpty { Paragrafo(titolo: "Who uses it", testo: stadio.chi_lo_usa) }
+            if !stadio.cosa_fa.isEmpty { Paragrafo(titolo: L.l("Cosa fa", "What it does"), testo: stadio.cosa_fa) }
+            if !stadio.incrementale.isEmpty { Paragrafo(titolo: L.l("Rifà tutto o solo il nuovo", "Redoes everything or only the new"), testo: stadio.incrementale) }
+            if !stadio.memoria.isEmpty { Paragrafo(titolo: L.l("Memoria del Mac", "Mac memory"), testo: stadio.memoria) }
+            if !stadio.se_fallisce.isEmpty { Paragrafo(titolo: L.l("Se non chiude", "If it doesn't close"), testo: stadio.se_fallisce) }
+            if !stadio.dipende_da.isEmpty { Paragrafo(titolo: L.l("Da cosa dipende", "What it depends on"), testo: stadio.dipende_da) }
+            if !stadio.chi_lo_usa.isEmpty { Paragrafo(titolo: L.l("Chi lo usa", "Who uses it"), testo: stadio.chi_lo_usa) }
             if !stadio.spesa.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("How it spends", systemImage: Simbolo.aPagamento)
+
+                    Label(ParoleDati.frase("modelli_voci_titolo") ?? L.l("Coi modelli", "With the models"),
+                          systemImage: Simbolo.aPagamento)
                         .font(Testo.secondario.weight(.semibold)).foregroundStyle(.purple)
                     ForEach(stadio.spesa, id: \.self) { v in
                         VStack(alignment: .leading, spacing: 2) {
@@ -479,25 +553,37 @@ struct CorpoRegoleStadio: View {
                 .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: Raggio.piccolo))
             }
             RegoleDiOwner(regole: stadio.regole_di_owner)
-            Tabellina(titolo: "How it runs, read now from the code", voci: voci)
+            Tabellina(titolo: L.l("Come gira, letto adesso dal codice", "How it runs, read now from the code"), voci: voci)
             PerChiRipara {
                 Elenco(titolo: "Script", voci: [stadio.script, stadio.argomenti].filter { !$0.isEmpty })
-                Elenco(titolo: "Reads", voci: stadio.legge)
-                Elenco(titolo: "Writes", voci: stadio.scrive)
-                Elenco(titolo: "Tests in the code", voci: stadio.prove)
-                if !stadio.note.isEmpty { Elenco(titolo: "Notes", voci: [stadio.note]) }
+                Elenco(titolo: L.l("Legge", "Reads"), voci: stadio.legge)
+                Elenco(titolo: L.l("Scrive", "Writes"), voci: stadio.scrive)
+                Elenco(titolo: L.l("Prove nel codice", "Tests in the code"), voci: stadio.prove)
+                if !stadio.note.isEmpty { Elenco(titolo: L.l("Note", "Notes"), voci: [stadio.note]) }
                 Text("\(stadio.nome_tecnico) · \(stadio.id)").font(Testo.log).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
     }
 
     private var voci: [Voce] {
-        var v = [Voce(etichetta: "Step", valore: "\(stadio.numero) of \(store.regole?.stadi.count ?? 0)")]
-        v.append(Voce(etichetta: "Runs in", valore: stadio.perimetri.isEmpty ? "no re-read run" : stadio.perimetri.joined(separator: ", ")))
-        if let t = stadio.tetto_s {
-            v.append(Voce(etichetta: "Cap", valore: stadio.strato == "L1" ? "\(Quando.tetto(t)) per script, Drive more" : Quando.tetto(t)))
+        var v = [Voce(etichetta: "Step", valore: L.l("\(stadio.numero) di \(store.regole?.stadi.count ?? 0)", "\(stadio.numero) of \(store.regole?.stadi.count ?? 0)"))]
+        v.append(Voce(etichetta: L.l("Gira in", "Runs in"), valore: stadio.perimetri.isEmpty ? L.l("nessun run della rilettura", "no re-read run") : stadio.perimetri.joined(separator: ", ")))
+
+
+        if let etichetta = TettoStep.etichetta, let f = store.stato?.tetti?.valore?[stadio.id]?.frase {
+            v.append(Voce(etichetta: etichetta, valore: f))
+        } else if let t = stadio.tetto_s {
+            v.append(Voce(etichetta: L.l("Tetto", "Cap"), valore: stadio.strato == "L1" ? L.l("\(Quando.tetto(t)) per script, Drive di più", "\(Quando.tetto(t)) per script, Drive more") : Quando.tetto(t)))
         }
-        v.append(Voce(etichetta: "Paid", valore: stadio.pagato ? "yes, only with your spend confirmation" : "no"))
+
+
+
+
+        let siModelli = (store.stato?.azioni.runUnico == true ? ParoleDati.frase("regole_coi_modelli_si") : nil)
+            ?? (ModoSpesa.corrente == .chiave
+                ? L.l("sì, solo con la tua conferma della spesa", "yes, only with your spend confirmation")
+                : L.l("sì, sugli abbonamenti, quando lo scegli", "yes, using your subscriptions, when you choose it"))
+        v.append(Voce(etichetta: L.l("Coi modelli", "With models"), valore: stadio.coi_modelli_frase ?? (stadio.pagato ? siModelli : "no")))
         return v
     }
 }
@@ -511,12 +597,12 @@ struct ElencoRegoleGenerali: View {
     var body: some View {
         let elenco = regole.generali.filter { !store.soloDaSistemare || EsitoRegola.daSistemare($0) }
         if regole.generali.isEmpty {
-            Text("The general rules are not written yet.").foregroundStyle(.secondary).scheda()
+            Text(L.l("Le regole generali non sono ancora scritte.", "The general rules are not written yet.")).foregroundStyle(.secondary).scheda()
         } else if elenco.isEmpty {
-            Text("No general rule to fix.").foregroundStyle(.secondary).scheda()
+            Text(L.l("Nessuna regola generale da sistemare.", "No general rule to fix.")).foregroundStyle(.secondary).scheda()
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                TitoloGruppo(titolo: "Apply to the whole pipeline", conteggio: "\(elenco.count)")
+                TitoloGruppo(titolo: L.l("Valgono per tutta la pipeline", "Apply to the whole pipeline"), conteggio: "\(elenco.count)")
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(elenco.enumerated()), id: \.offset) { i, r in
                         if i > 0 { Separatore() }
@@ -573,7 +659,7 @@ struct TestaCarta<Icona: View, Distintivi: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint(aperta ? "Closes the rules" : "Opens the rules")
+        .accessibilityHint(aperta ? L.l("Chiude le regole", "Closes the rules") : L.l("Apre le regole", "Opens the rules"))
     }
 }
 
@@ -591,7 +677,10 @@ struct ContoRegole: View {
                         Image(systemName: s.simbolo).foregroundStyle(s.salute.colore)
                         Text("\(n)").monospacedDigit()
                     }
-                    .help("\(n) \(n == 1 ? "regola" : "regole") \(s.parola == "rispettata" ? (n == 1 ? "rispettata" : "rispettate") : (s.parola == "non rispettata" ? (n == 1 ? "non rispettata" : "non rispettate") : s.parola))")
+
+
+                    .help(L.l("\(n) \(n == 1 ? "regola" : "regole") \(s.parola == "rispettata" ? (n == 1 ? "rispettata" : "rispettate") : (s.parola == "non rispettata" ? (n == 1 ? "non rispettata" : "non rispettate") : s.parola))",
+                              "\(n) \(n == 1 ? "rule" : "rules") \(s.parola)"))
                 }
             }
         }
@@ -620,7 +709,7 @@ struct RegoleDiOwner: View {
         let elenco = regole.filter { !store.soloDaSistemare || EsitoRegola.daSistemare($0) }
         if !elenco.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Your rules").font(Testo.secondario.weight(.semibold)).foregroundStyle(.secondary)
+                Text(L.l("Le tue regole", "Your rules")).font(Testo.secondario.weight(.semibold)).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(elenco.enumerated()), id: \.offset) { i, r in
                         if i > 0 { Separatore() }
@@ -653,9 +742,9 @@ struct RigaRegola: View {
                 }
                 HStack(spacing: 6) {
                     Text(s.parola.prima()).foregroundStyle(s.salute == .neutra ? Color.secondary : s.salute.colore)
-                    if !regola.quando.isEmpty { Text("· since \(Quando.giorno(regola.quando))").foregroundStyle(.secondary) }
+                    if !regola.quando.isEmpty { Text(L.l("· dal \(Quando.giorno(regola.quando))", "· since \(Quando.giorno(regola.quando))")).foregroundStyle(.secondary) }
                     if !regola.prova.isEmpty || !regola.fonte.isEmpty {
-                        Button(prova ? "Hide where it comes from" : "Where it comes from and the proof") { prova.toggle() }
+                        Button(prova ? L.l("Nascondi da dove viene", "Hide where it comes from") : L.l("Da dove viene e la prova", "Where it comes from and the proof")) { prova.toggle() }
                             .buttonStyle(.link)
                     }
                 }
@@ -700,7 +789,7 @@ struct PerChiRipara<Contenuto: View>: View {
     @ViewBuilder var contenuto: () -> Contenuto
 
     var body: some View {
-        DisclosureGroup("For whoever fixes it, files and tests") {
+        DisclosureGroup(L.l("Per chi ripara, file e prove", "For whoever fixes it, files and tests")) {
             VStack(alignment: .leading, spacing: 10) { contenuto() }
                 .padding(.top, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -744,10 +833,10 @@ struct ComeLavoraFonte: View {
         Group {
             if let f = store.regole?.fonti.first(where: { $0.id == id }), f.con_regole {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("How it works").font(Testo.secondario.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(L.l("Come lavora", "How it works")).font(Testo.secondario.weight(.semibold)).foregroundStyle(.secondary)
                     if !f.incrementale.isEmpty { Text(f.incrementale).fixedSize(horizontal: false, vertical: true) }
                     if !f.cosa_salta.isEmpty {
-                        Text("Skips \(f.cosa_salta.prefix(3).joined(separator: ", "))\(f.cosa_salta.count > 3 ? " and more" : "").")
+                        Text(L.l("Salta \(f.cosa_salta.prefix(3).joined(separator: ", "))\(f.cosa_salta.count > 3 ? " e altro" : "").", "Skips \(f.cosa_salta.prefix(3).joined(separator: ", "))\(f.cosa_salta.count > 3 ? " and more" : "")."))
                             .font(Testo.secondario).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -766,11 +855,17 @@ struct ComeLavoraStadio: View {
     var body: some View {
         Group {
             if let s = store.regole?.stadi.first(where: { $0.id == id }), s.con_regole {
+
+
+
+                let lingua = store.stato?.pipelineMotore?.come_lavora?[id]
+                let incrementale = lingua.map { $0.incrementale ?? "" } ?? s.incrementale
+                let seFallisce = lingua.map { $0.se_fallisce ?? "" } ?? s.se_fallisce
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("How it works").font(Testo.secondario.weight(.semibold)).foregroundStyle(.secondary)
-                    if !s.incrementale.isEmpty { Text(s.incrementale).fixedSize(horizontal: false, vertical: true) }
-                    if !s.se_fallisce.isEmpty {
-                        Text(primaFrase(s.se_fallisce)).font(Testo.secondario).foregroundStyle(.secondary)
+                    Text(L.l("Come lavora", "How it works")).font(Testo.secondario.weight(.semibold)).foregroundStyle(.secondary)
+                    if !incrementale.isEmpty { Text(incrementale).fixedSize(horizontal: false, vertical: true) }
+                    if !seFallisce.isEmpty {
+                        Text(primaFrase(seFallisce)).font(Testo.secondario).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     RigaVaiRegole(chiave: "stadio:\(s.id)", vista: .stadi, conteggio: s.conteggio)
@@ -789,7 +884,7 @@ struct RigaVaiRegole: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button("All the rules") { store.apriRegola(chiave, vista: vista) }
+            Button(L.l("Tutte le regole", "All the rules")) { store.apriRegola(chiave, vista: vista) }
                 .buttonStyle(.link)
             ContoRegole(conteggio: conteggio)
         }

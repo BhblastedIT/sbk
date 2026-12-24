@@ -63,7 +63,9 @@ def main():
 
     print("Reading the Plaud app session (Electron safeStorage)...")
     token = _dl.get_token_direct()
-    print("  Session OK\n")
+    print(
+        "  Token OK\n"
+    )
 
     print("Fetching the full file list (read-only)...")
     data = api_get(

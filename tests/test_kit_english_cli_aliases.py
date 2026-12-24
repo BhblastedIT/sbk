@@ -182,13 +182,22 @@ def test_drift_report_missing_section_is_english(tmp_path):
         mod.load_classification(p)
 
 
-@pytest.mark.parametrize("key", ["funds", "fondi"])
-def test_inspiration_funds_group_accepts_the_english_key(monkeypatch, key):
+def test_inspiration_areas_are_shown_in_english_and_no_clickup_list_is_read(monkeypatch):
+    # Inspiration no longer files ideas into ClickUp lists per group: every area the sorting knows has its English
+    # word, the areas are generic ones (none says what the owner's own businesses are), and a ClickUp list in
+    # sbk.config.json is not read.
     sys.path.insert(0, str(ROOT / "tools"))
     import sbk_config
 
     monkeypatch.setattr(
-        sbk_config, "_USER_CFG", {"inspiration": {"clickup_lists": {"groups": {key: "L-42"}}}}
+        sbk_config, "_USER_CFG", {"inspiration": {"clickup_lists": {"groups": {"funds": "L-42"}}}}
     )
     smista = _load("tools/secondbrain/sb_inspiration_smista.py")
-    assert smista.DEL_GRUPPO["fondi"]["lista_id"] == "L-42"
+    assert smista.ATTIVITA and not hasattr(smista, "DEL_GRUPPO")
+    assert not {"fondi", "deal", "menu", "locale"} & set(smista.ATTIVITA)
+    assert "clickup_lists" not in (ROOT / "tools/secondbrain/sb_inspiration_smista.py").read_text(
+        encoding="utf-8"
+    )
+    inspiration = _load("tools/secondbrain/sb_inspiration.py")
+    assert inspiration.AREE_PAROLE["vendite"] == "Sales"
+    assert all(inspiration.AREE_PAROLE.get(a) for a in smista.ATTIVITA)

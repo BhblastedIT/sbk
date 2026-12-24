@@ -3,6 +3,9 @@
 about, when) or to the semantic search, and runs it.
 """
 
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -19,14 +22,20 @@ if str(_TOOLS_DIR) not in sys.path:
 
 import importlib.util  # noqa: E402
 
-from sbk_config import OWN_PERSON_ID, OWNER_NAME  # noqa: E402
-
 _KQ_PATH = Path(__file__).resolve().parent / "xs-l3-knows-query.py"
 _spec = importlib.util.spec_from_file_location("xs_l3_knows_query", _KQ_PATH)
 kq = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(kq)
 
+import dati_propri  # noqa: E402
+
 log = logging.getLogger("sbk-xs-l3-router")
+
+
+
+_NOME_INTERO_TITOLARE = dati_propri.carica(
+    "xs-l3-router", "NOME_INTERO_TITOLARE", "", facoltativa=True
+)
 
 
 
@@ -169,11 +178,7 @@ def route(query: str) -> dict:
         return {"route": "structured", "intent": "who_knows", "error": "topic not extracted"}
 
     if matched == "co_participation":
-        pid = (
-            _resolve_person_in_query(q, qp)
-            or OWN_PERSON_ID
-            or (kq.resolve_person(OWNER_NAME) if OWNER_NAME else None)
-        )
+        pid = _resolve_person_in_query(q, qp) or kq.resolve_person(_NOME_INTERO_TITOLARE)
         if pid:
             return {
                 "route": "structured",

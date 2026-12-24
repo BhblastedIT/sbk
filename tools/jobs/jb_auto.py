@@ -38,7 +38,7 @@ def _scrivi(phase: str, outcome: str | None = None, detail: str = "") -> None:
         from jb_model import Event, append_event
 
         if _STATO["a_mano"]:
-            detail = (detail + " [manual]").strip()
+            detail = (detail + " [manuale]").strip()
         append_event(Event(job=_STATO["job"], phase=phase, outcome=outcome, detail=detail[:400]))
     except Exception:  # noqa: BLE001 -- the registry must not break the work
         pass
@@ -96,6 +96,7 @@ def _motivo_segnale(num: int, job: str | None, t0: float) -> tuple[str, str]:
 
     try:
         from jb_model import fermato_da_fuori, motivo_stop, nome_segnale
+
     except Exception:  # noqa: BLE001 -- without the model we stay on the old one
         return "failed", f"killed by signal {num}"
     nome = nome_segnale(num)
@@ -130,7 +131,7 @@ def _segnale(num, _frame):
     os.kill(os.getpid(), num)
 
 
-def _a_mano() -> bool:
+def _a_mano(job: str | None = None) -> bool:
     ""
 
 
@@ -149,7 +150,17 @@ def _a_mano() -> bool:
 
     import os as _os
 
-    return bool(_os.environ.get("TERM") or _os.environ.get("SSH_TTY"))
+    if _os.environ.get("TERM") or _os.environ.get("SSH_TTY"):
+        return True
+    if not job:
+        return False
+    try:
+        from jb_model import lanciato_dall_app
+
+        return lanciato_dall_app(job)
+
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def aggancia(job: str) -> None:
@@ -161,7 +172,7 @@ def aggancia(job: str) -> None:
 
     if any(a in ("-h", "--help") for a in sys.argv[1:]):
         return
-    _STATO["a_mano"] = _a_mano()
+    _STATO["a_mano"] = _a_mano(job)
     _STATO["job"] = job
     _STATO["t0"] = time.time()
     _scrivi("start")

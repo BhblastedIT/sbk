@@ -24,6 +24,8 @@
 
 
 
+
+
 from __future__ import annotations
 
 import argparse
@@ -46,29 +48,54 @@ for _p in (_REPO, _REPO / "tools"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from tools.plaud.pl_quadro import PAROLE_COMUNI, norm  # noqa: E402
-from tools.plaud.regole.nomi import OWNER_CANONICO, OWNER_TOKENS  # noqa: E402
+import dati_propri  # noqa: E402
+
+from tools import titolare as _titolare  # noqa: E402
+from tools.plaud.pl_quadro import LUOGO_TELEFONO_RX, PAROLE_COMUNI, norm  # noqa: E402
+
+
+
+_MOTORE = str(Path(__file__).resolve().parents[2] / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
 
 try:
     from sbk_config import OWN_EMAILS  # noqa: E402
 
     _OWN = {e.lower() for e in OWN_EMAILS}
-except Exception:  # pragma: no cover - config absent in isolated tests
+
+except Exception:  # pragma: no cover
     _OWN = set()
 
-# You (sbk.config.json owner / own_names / own_emails): names, and the local
-# parts of your addresses ("alex.demo" in alex.demo@...).
-_OWNER_NOMI = set(OWNER_TOKENS) | ({OWNER_CANONICO} if OWNER_CANONICO else set())
-_OWNER_LOCALI = {e.split("@")[0] for e in _OWN if "@" in e}
+
+
+try:
+    from sbk_config import ATTIO_WORKSPACE_DIRS  # noqa: E402
+
+    _CARTELLE_ATTIO = tuple(p.name for p in ATTIO_WORKSPACE_DIRS.values()) or ("attio",)
+
+except Exception:  # pragma: no cover
+    _CARTELLE_ATTIO = ("attio",)
 
 DATA = Path(
-    os.environ.get("SBK_DATA") or os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data"
+    os.environ.get("SBK_DATA")
+    or os.environ.get("SBK_DATA_ROOT")
+    or Path.home() / ".sbk-data"
 ).expanduser()
 QUADRO = DATA / "plaud" / "quadro"
 OUT = QUADRO / "segnali" / "r1.jsonl"
 CACHE = QUADRO / "cache" / "r1"
-ROME = ZoneInfo("UTC")
+
+
+
+FUSO = ZoneInfo(os.environ.get("SBK_DISPLAY_TZ") or "UTC")
 APPLE_EPOCH = 978307200
+OWNER = dati_propri.carica("sb_plaud", "OWNER", "") or F("il proprietario", "the owner")
+
+_NOMI_OWNER = set(dati_propri.carica("r1_fonti", "NOMI_OWNER", []))
+
+_PEZZI_OWNER = dati_propri.carica("sb_plaud", "OWNER", "").split() or ["\x00"]
 
 
 
@@ -356,7 +383,10 @@ REGOLE: dict[str, dict] = {
     },
 }
 
-STOP = set(PAROLE_COMUNI) | {t for n in _OWNER_NOMI for t in n.split()} | {
+STOP = set(PAROLE_COMUNI) | {
+    _PEZZI_OWNER[0],
+    _PEZZI_OWNER[-1],
+    "owner",
     "speaker",
     "privato",
     "privata",
@@ -372,8 +402,37 @@ STOP = set(PAROLE_COMUNI) | {t for n in _OWNER_NOMI for t in n.split()} | {
     "nuovo",
     "business",
 }
+
+
+OWNER_LOCALI = re.compile(
+    r"^("
+    + _PEZZI_OWNER[0]
+    + r"|s\."
+    + _PEZZI_OWNER[-1]
+    + r"|"
+    + _PEZZI_OWNER[0]
+    + r"\."
+    + _PEZZI_OWNER[-1]
+    + r"|"
+    + _PEZZI_OWNER[-1]
+    + r")",
+    re.I,
+)
 WORD = re.compile(r"[a-zàèéìòù]{4,}")
 MIN_RARE = 15
+
+
+
+
+
+MIN_TERNE = 6
+RARE_SENZA_TERNE = 25
+SCARTO_SENZA_TERNE = 60
+
+
+
+FINESTRA_S = 900
+FINESTRA_ATTIO_S = 1800
 
 
 
@@ -389,15 +448,12 @@ def words(s) -> list[str]:
 
 def is_owner_email(em: str) -> bool:
     em = (em or "").lower().strip()
-    local = em.split("@")[0]
-    return bool(em) and (em in _OWN or local == "owner" or local in _OWNER_LOCALI)
+    return em in _OWN or bool(OWNER_LOCALI.match(em.split("@")[0])) or _PEZZI_OWNER[-1] in em
 
 
 def is_owner_name(n: str) -> bool:
     n = norm(n)
-    return bool(n) and (
-        n in _OWNER_NOMI or n == "me" or bool(OWNER_CANONICO and n.startswith(OWNER_CANONICO))
-    )
+    return _PEZZI_OWNER[-1] in n or n in _NOMI_OWNER
 
 
 def bad_email(em: str) -> bool:
@@ -475,6 +531,11 @@ def a_due_slot(voci: list[dict]) -> str | None:
     return next(v["slot"] for v in big if v is not ego[0])
 
 
+
+QUOTA_MINIMA_CAL = 0.30
+CAL_TITOLO_EMETTE = False
+
+
 def overlap_quality(ea: float, eb: float, a: float, b: float) -> str | None:
     ""
 
@@ -488,7 +549,11 @@ def overlap_quality(ea: float, eb: float, a: float, b: float) -> str | None:
 
 
 def align(
-    segs: list[dict], st: float, parole: list[tuple], toll: float = 25.0
+    segs: list[dict],
+    st: float,
+    parole: list[tuple],
+    toll: float = 25.0,
+    finestra: float = FINESTRA_S,
 ) -> tuple[dict, int, int | None]:
     ""
 
@@ -505,7 +570,7 @@ def align(
                 continue
             for tt in lst:
                 d = tt - ts
-                if abs(d) <= 900:
+                if abs(d) <= finestra:
                     diffs[round(d / 5) * 5] += 1
     if not diffs:
         return {}, 0, None
@@ -528,6 +593,36 @@ def align(
                 if t0 - toll <= tt <= t1 + toll and spk:
                     votes[slot][spk] += 1
     return dict(votes), n, off
+
+
+def terne_allo_scarto(segs: list[dict], st: float, parole: list[tuple]) -> int:
+    ""
+
+    seq = [(tt, w) for tt, _spk, w in parole]
+    idx: dict[tuple, list[float]] = defaultdict(list)
+    for i in range(len(seq) - 2):
+        idx[(seq[i][1], seq[i + 1][1], seq[i + 2][1])].append(seq[i][0])
+    voti: Counter = Counter()
+    for s in segs:
+        ts = st + (s.get("start_time") or 0) / 1000
+        w = words(s.get("content"))
+        for x in set(zip(w, w[1:], w[2:])):
+            occ = idx.get(x)
+            if not occ or len(occ) > 5:
+                continue
+            for tt in occ:
+                voti[round((tt - ts) / 30)] += 1
+    return max((voti[k] + voti.get(k - 1, 0) + voti.get(k + 1, 0) for k in voti), default=0)
+
+
+def stessa_conversazione(n: int, scarto, terne: int) -> bool:
+    ""
+
+    if n < MIN_RARE:
+        return False
+    if terne >= MIN_TERNE:
+        return True
+    return n >= RARE_SENZA_TERNE and scarto is not None and abs(scarto) <= SCARTO_SENZA_TERNE
 
 
 def segnali_gemello(
@@ -662,7 +757,7 @@ NOME_RX = re.compile(
 
 
 def ora_combacia(text: str, st: float, rx: re.Pattern = ORA_RX, toll_min: int = 45) -> bool:
-    h = dt.datetime.fromtimestamp(st, ROME)
+    h = dt.datetime.fromtimestamp(st, FUSO)
     for hh, mm, ap in rx.findall(text or ""):
         try:
             hh = int(hh)
@@ -678,7 +773,7 @@ def ora_combacia(text: str, st: float, rx: re.Pattern = ORA_RX, toll_min: int = 
 
 def data_combacia(text: str, st: float) -> bool:
     ""
-    d = dt.datetime.fromtimestamp(st, ROME)
+    d = dt.datetime.fromtimestamp(st, FUSO)
     t = (text or "").lower()
     m = MESI[d.month]
     pats = [
@@ -692,8 +787,8 @@ def data_combacia(text: str, st: float) -> bool:
 
 def giorno_ok(text: str, msg_t: float, st: float) -> bool:
     ""
-    m = dt.datetime.fromtimestamp(msg_t, ROME).date()
-    r = dt.datetime.fromtimestamp(st, ROME).date()
+    m = dt.datetime.fromtimestamp(msg_t, FUSO).date()
+    r = dt.datetime.fromtimestamp(st, FUSO).date()
     t = norm(text)
     if re.search(r"\bdopodomani\b", t):
         return (r - m).days == 2
@@ -745,8 +840,34 @@ def nomi_titolo(titolo: str, pool: frozenset, cognomi: set) -> list[str]:
 
 
 
+def nomi_titolo_evento(
+    titolo: str, pool: frozenset, interi: dict | None, primi_veri: set | None
+) -> list[str]:
+    ""
+
+
+
+    tk = toks(titolo)
+    out, i = [], 0
+    while i < len(tk):
+        if interi and i + 1 < len(tk) and f"{tk[i]} {tk[i + 1]}" in interi and tk[i] in pool:
+            out.append(f"{tk[i]} {tk[i + 1]}")
+            i += 2
+            continue
+        if tk[i] in pool and (primi_veri is None or tk[i] in primi_veri):
+            out.append(tk[i])
+        i += 1
+    return out
+
+
 def regole_calendario(
-    r: dict, events: list[dict], starts: list[float], en: dict, pool: frozenset
+    r: dict,
+    events: list[dict],
+    starts: list[float],
+    en: dict,
+    pool: frozenset,
+    interi: dict | None = None,
+    primi_veri: set | None = None,
 ) -> list[dict]:
     if not r["st"]:
         return []
@@ -757,7 +878,16 @@ def regole_calendario(
         q = overlap_quality(e["a"], e["b"], a, b)
         if not q:
             continue
-        hhmm = dt.datetime.fromtimestamp(e["a"], ROME).strftime("%H:%M")
+
+
+
+
+        if (
+            q == "sovrapposto"
+            and (min(e["b"], b) - max(e["a"], a)) / max(60.0, b - a) < QUOTA_MINIMA_CAL
+        ):
+            continue
+        hhmm = dt.datetime.fromtimestamp(e["a"], FUSO).strftime("%H:%M")
         tit = f"«{e['titolo'][:60]}» {hhmm}"
         inv = e["invitati"]
         owner_no = e["owner_status"] in ("declined", "tentative")
@@ -773,7 +903,10 @@ def regole_calendario(
                         r["id"],
                         "R1-cal-owner-rifiutato",
                         nome,
-                        f"event {tit}: you replied {e['owner_status']}",
+                        F(
+                            f"evento {tit}: {_titolare.T.it.Nome} ha risposto {e['owner_status']}",
+                            f"event {tit}: you replied {e['owner_status']}",
+                        ),
                     )
                 )
                 continue
@@ -819,7 +952,10 @@ def regole_calendario(
                         r["id"],
                         "R1-cal-owner-accettato",
                         nome,
-                        f"event {tit} accepted by you or yours",
+                        F(
+                            f"evento {tit} accettato {_titolare.T.it.da} o suo",
+                            f"event {tit} accepted by you or yours",
+                        ),
                     )
                 )
             if q == "stretto" and len(inv) == 1:
@@ -834,12 +970,13 @@ def regole_calendario(
                             slot=slot,
                         )
                     )
-        if not owner_no:
-            for t in toks(e["titolo"]):
-                if t in pool:
-                    out.append(
-                        segnale(r["id"], "R1-cal-titolo", t, f"name in the event title {tit}")
-                    )
+
+
+        if not owner_no and CAL_TITOLO_EMETTE:
+            for t in nomi_titolo_evento(e["titolo"], pool, interi, primi_veri):
+                out.append(
+                    segnale(r["id"], "R1-cal-titolo", t, f"name in the event title {tit}")
+                )
     return out
 
 
@@ -858,7 +995,7 @@ def regole_wa_chiamate(r: dict, calls: list[dict]) -> list[dict]:
         ov = min(b, cb) - max(a, ca)
         if ov <= 0 or ov < 0.3 * min(b - a, cb - ca):
             continue
-        hh = dt.datetime.fromtimestamp(ca, ROME).strftime("%H:%M")
+        hh = dt.datetime.fromtimestamp(ca, FUSO).strftime("%H:%M")
         prova = f"WhatsApp call at {hh}, {round(c['durata'] / 60)} min"
         for n in c["nomi"]:
             nome = nome_persona(n)
@@ -1004,7 +1141,10 @@ def regole_titolo(r: dict, pool: frozenset, cognomi: set) -> list[dict]:
                     r["id"],
                     "R1-titolo-a-due",
                     nomi[0],
-                    f"a single name in the title «{r['titolo'][:80]}» and two voices, one yours",
+                    F(
+                        f"un solo nome nel titolo «{r['titolo'][:80]}» e due voci, una {_titolare.T.it.nome}",
+                        f"one name in the title “{r['titolo'][:80]}” and two voices, one is {_titolare.T.en.nome}",
+                    ),
                     slot=slot,
                 )
             )
@@ -1034,7 +1174,8 @@ def _cache(nome: str, paths: list[Path], build, usa: bool):
             d = pickle.loads(p.read_bytes())
             if d.get("firma") == firma:
                 return d["dati"]
-        except Exception:  # noqa: BLE001 - broken cache: it is rebuilt
+
+        except Exception:  # noqa: BLE001
             pass
     dati = build()
     tmp = p.with_suffix(".tmp")
@@ -1075,13 +1216,8 @@ def carica_registrazioni() -> list[dict]:
     return regs
 
 
-def _attio_dirs() -> list[Path]:
-    """Every Attio workspace folder: attio/ (primary) and attio-<label>/ (attio.extra_workspaces)."""
-    return [DATA / "attio", *sorted(p for p in DATA.glob("attio-*") if p.is_dir())]
-
-
 def carica_email_nomi(usa: bool) -> dict[str, str]:
-    attio_people = [d / "people.parquet" for d in _attio_dirs()]
+    attio_people = [DATA / w / "people.parquet" for w in _CARTELLE_ATTIO]
     contacts = DATA / "contacts" / "contacts.parquet"
     email_index = DATA / "plaud" / "_email_index.json"
     files = [
@@ -1180,7 +1316,8 @@ def carica_eventi(usa: bool) -> list[dict]:
                             f"{loc} {desc}",
                             re.I,
                         )
-                    ),
+                    )
+                    or bool(LUOGO_TELEFONO_RX.search(loc or "")),
                     "ricorrente": bool(rec) or bool(re.search(r"_\d{8}(T\d{6}Z?)?$", eid or "")),
                     "invitati": inv,
                     "owner_status": owner_status,
@@ -1207,7 +1344,7 @@ def carica_gemelli(regs: list[dict], usa: bool) -> list[dict]:
     ""
     tactiq = sorted((DATA / "tactiq" / "raw").glob("*.json"))
     gem = sorted(p for p in (DATA / "gdrive").rglob("*.md") if "Gemini" in p.name)
-    attio = [d / "call-recordings.parquet" for d in _attio_dirs()]
+    attio = [DATA / w / "call-recordings.parquet" for w in _CARTELLE_ATTIO]
     finestre = sorted((r["st"], r["st"] + r["dur"]) for r in regs if r["st"])
     starts = [a for a, _ in finestre]
 
@@ -1238,6 +1375,7 @@ def carica_gemelli(regs: list[dict], usa: bool) -> list[dict]:
                 out.append(
                     {
                         "fonte": "Tactiq",
+                        "id": d.get("id") or f.stem,
                         "a": st,
                         "b": max(st + float(d.get("duration") or 0), ws[-1][0]),
                         "titolo": d.get("title") or "",
@@ -1278,6 +1416,7 @@ def carica_gemelli(regs: list[dict], usa: bool) -> list[dict]:
                     out.append(
                         {
                             "fonte": "Attio",
+                            "id": f"{cr.parent.name}/{file}",
                             "a": st,
                             "b": ws[-1][0],
                             "titolo": title or "",
@@ -1302,6 +1441,9 @@ def carica_gemelli(regs: list[dict], usa: bool) -> list[dict]:
         }
         rx = re.compile(r"(\d{4})_(\d{2})_(\d{2}) (\d{2})_(\d{2}) ([A-Z]{2,5})")
         visti = set()
+
+
+        copie: dict[tuple, list[str]] = defaultdict(list)
         for f in gem:
             m = rx.search(f.name)
             if not m or m.group(6) not in tz:
@@ -1316,7 +1458,10 @@ def carica_gemelli(regs: list[dict], usa: bool) -> list[dict]:
                 tzinfo=dt.timezone(dt.timedelta(hours=tz[z])),
             ).timestamp()
             k = (round(st / 60), f.name[:40])
-            if k in visti or not tocca(st - 900, st + 4 * 3600):
+            if k in visti:
+                copie[k].append(str(f.relative_to(DATA)))
+                continue
+            if not tocca(st - 900, st + 4 * 3600):
                 continue
             visti.add(k)
             try:
@@ -1345,6 +1490,8 @@ def carica_gemelli(regs: list[dict], usa: bool) -> list[dict]:
                 out.append(
                     {
                         "fonte": "Google Meet",
+                        "id": str(f.relative_to(DATA)),
+                        "_chiave": k,
                         "a": st,
                         "b": max(x[0] for x in ws) + 60,
                         "titolo": f.name[:60],
@@ -1353,9 +1500,14 @@ def carica_gemelli(regs: list[dict], usa: bool) -> list[dict]:
                         "toll": 120.0,
                     }
                 )
+        for x in out:
+            k = x.pop("_chiave", None)
+            if k is not None and copie.get(k):
+                x["copie"] = sorted(copie[k])
         return sorted(out, key=lambda x: x["a"])
 
-    return _cache("gemelli", tactiq + gem + attio + [QUADRO / "quadro.json"], build, usa)
+
+    return _cache("gemelli-3", tactiq + gem + attio + [QUADRO / "quadro.json"], build, usa)
 
 
 def _pb(b: bytes) -> list[tuple]:
@@ -1423,13 +1575,50 @@ def chiamata_da_metadato(md: bytes) -> tuple[int | None, int, list[str]]:
     return esito, durata, parts
 
 
+def senza_doppioni(copie: list[list[tuple[tuple, object]]]) -> list:
+    ""
+
+
+    out: list = []
+    viste: set[tuple] = set()
+    for copia in copie:
+        volte: Counter = Counter()
+        nuove: set[tuple] = set()
+        for chiavi, voce in copia:
+            mie = set()
+            for k in set(chiavi):
+                volte[k] += 1
+                mie.add((k, volte[k]))
+            nuove |= mie
+            if not mie & viste:
+                out.append(voce)
+        viste |= nuove
+    return out
+
+
+def _chiavi_wa(istante: float, chat: str | None, nome: str | None, cosa) -> tuple:
+    ""
+    return tuple((istante, k, c, cosa) for k, c in (("jid", chat), ("nome", nome)) if c) or (
+        (istante, "", "", cosa),
+    )
+
+
+def copie_whatsapp() -> list[Path]:
+    return sorted((DATA / "whatsapp").glob("iphone-chatstorage-*/ChatStorage.sqlite"))
+
+
 def carica_whatsapp(usa: bool) -> tuple[list[dict], list[tuple]]:
-    dbs = sorted((DATA / "whatsapp").glob("chatstorage-*/ChatStorage.sqlite"))
+    ""
+
+
+    dbs = copie_whatsapp()
     chats = sorted((DATA / "whatsapp" / "chats").glob("*.json"))
 
     def build():
-        calls, msgs, fine_db = [], [], 0.0
-        for db in dbs:
+        fine_db = 0.0
+        copie_calls, copie_msgs = [], []
+        for db in reversed(dbs):
+            calls, msgs = [], []
             con = sqlite3.connect(f"file:{db}?mode=ro&immutable=1", uri=True)
             jid = {}
             for q in (
@@ -1440,8 +1629,8 @@ def carica_whatsapp(usa: bool) -> tuple[list[dict], list[tuple]]:
                 for j, n in con.execute(q):
                     if j and n:
                         jid.setdefault(j, n)
-            for date, stype, partner, md in con.execute(
-                "select m.ZMESSAGEDATE, s.ZSESSIONTYPE, s.ZPARTNERNAME, mi.ZMETADATA from ZWAMESSAGE m join ZWACHATSESSION s on s.Z_PK=m.ZCHATSESSION "
+            for date, stype, partner, chat, md in con.execute(
+                "select m.ZMESSAGEDATE, s.ZSESSIONTYPE, s.ZPARTNERNAME, s.ZCONTACTJID, mi.ZMETADATA from ZWAMESSAGE m join ZWACHATSESSION s on s.Z_PK=m.ZCHATSESSION "
                 "join ZWAMEDIAITEM mi on mi.Z_PK=m.ZMEDIAITEM where m.ZMESSAGETYPE=59"
             ):
                 if md is None or date is None:
@@ -1449,21 +1638,33 @@ def carica_whatsapp(usa: bool) -> tuple[list[dict], list[tuple]]:
                 _esito, durata, parts = chiamata_da_metadato(md)
                 nomi = [partner] if stype == 0 and partner else [jid[j] for j in parts if j in jid]
                 calls.append(
-                    {
-                        "t": date + APPLE_EPOCH,
-                        "durata": durata,
-                        "gruppo": stype != 0,
-                        "nomi": [n for n in nomi if not is_owner_name(n)],
-                    }
+                    (
+                        _chiavi_wa(date, chat, partner, durata),
+                        {
+                            "t": date + APPLE_EPOCH,
+                            "durata": durata,
+                            "gruppo": stype != 0,
+                            "nomi": [n for n in nomi if not is_owner_name(n)],
+                        },
+                    )
                 )
-            for date, me, stype, partner, text in con.execute(
-                "select m.ZMESSAGEDATE, m.ZISFROMME, s.ZSESSIONTYPE, s.ZPARTNERNAME, m.ZTEXT from ZWAMESSAGE m join ZWACHATSESSION s on s.Z_PK=m.ZCHATSESSION "
+            for date, me, stype, partner, chat, text in con.execute(
+                "select m.ZMESSAGEDATE, m.ZISFROMME, s.ZSESSIONTYPE, s.ZPARTNERNAME, s.ZCONTACTJID, m.ZTEXT from ZWAMESSAGE m join ZWACHATSESSION s on s.Z_PK=m.ZCHATSESSION "
                 "where m.ZMESSAGETYPE=0 and m.ZTEXT is not null"
             ):
                 t = date + APPLE_EPOCH
                 fine_db = max(fine_db, t)
-                msgs.append((t, bool(me), stype != 0, partner or "", text))
+                msgs.append(
+                    (
+                        _chiavi_wa(date, chat, partner, text),
+                        (t, bool(me), stype != 0, partner or "", text),
+                    )
+                )
             con.close()
+            copie_calls.append(calls)
+            copie_msgs.append(msgs)
+        calls = senza_doppioni(copie_calls)
+        msgs = senza_doppioni(copie_msgs)
         for f in chats:
             try:
                 d = json.loads(f.read_text())
@@ -1480,7 +1681,7 @@ def carica_whatsapp(usa: bool) -> tuple[list[dict], list[tuple]]:
                 try:
                     t = (
                         dt.datetime.fromisoformat(m.get("timestamp") or "")
-                        .replace(tzinfo=ROME)
+                        .replace(tzinfo=FUSO)
                         .timestamp()
                     )
                 except ValueError:
@@ -1563,15 +1764,7 @@ def carica_slack(usa: bool) -> list[tuple]:
             for k, v in users.items()
             if isinstance(v, dict) and str(v.get("is_bot")) != "True"
         }
-        owner = {
-            k
-            for k, v in users.items()
-            if isinstance(v, dict)
-            and (
-                is_owner_name(v.get("real_name") or v.get("name") or "")
-                or str((v.get("profile") or {}).get("email", "")).lower() in _OWN
-            )
-        }
+        owner = {k for k, v in users.items() if _PEZZI_OWNER[-1] in json.dumps(v).lower()}
         msgs = []
         for f in (s / "dm").glob("U*.json"):
             try:
@@ -1644,12 +1837,148 @@ def segmenti_plaud() -> dict[str, Path]:
     return out
 
 
+def nomi_interi_kb() -> dict[str, int]:
+    ""
+    from tools.plaud.pl_quadro import nomi_kb
+
+    return nomi_kb()[1]
+
+
 def pool_nomi() -> frozenset:
     ""
     from tools.plaud.pl_quadro import nomi_kb
 
     pool, _ = nomi_kb()
     return pool
+
+
+
+
+NOMI_FONTI = {
+    "whatsapp_chiamate": "WhatsApp chiamate",
+    "whatsapp_messaggi": "WhatsApp messaggi (telefono ed export)",
+    "whatsapp_messaggi_telefono": "WhatsApp messages from the phone copy",
+    "calendari": "calendari",
+    "email": "email",
+    "slack": "Slack",
+    "tactiq": "Tactiq",
+    "attio": "Attio calls",
+    "gemini": "Gemini notes",
+}
+
+
+def giorno(t: float | None) -> str | None:
+    return dt.datetime.fromtimestamp(t, FUSO).date().isoformat() if t else None
+
+
+def freschezza(
+    ultimi: dict[str, float | None], giorni_reg: list[str], conti: dict | None = None
+) -> dict:
+    ""
+
+    out = {}
+    for fonte, t in ultimi.items():
+        g = giorno(t)
+        out[fonte] = {
+            "nome": NOMI_FONTI.get(fonte, fonte),
+            "ultimo_dato": g,
+            "registrazioni_dopo": sum(1 for x in giorni_reg if x and (g is None or x > g)),
+        }
+        if (conti or {}).get(fonte):
+            out[fonte]["conti"] = {c: giorno(x) for c, x in sorted(conti[fonte].items())}
+    return out
+
+
+def righe_freschezza(f: dict) -> list[str]:
+    out = []
+    for x in f.values():
+        g = x["ultimo_dato"]
+        quando = f"{g[8:]}/{g[5:7]}/{g[:4]}" if g else "nessun dato"
+        out.append(f"{x['nome']} {quando}, {x['registrazioni_dopo']} registrazioni dopo")
+    return out
+
+
+def _massimi_parquet(
+    cartella: str, file: str, colonna: str, adesso: float
+) -> dict[str, float | None]:
+    ""
+
+    out = {}
+    con = _duck()
+    for p in sorted((DATA / cartella).glob(f"*/{file}")):
+        out[p.parent.name] = None
+        try:
+            cols = {r[0] for r in con.execute(f"describe select * from '{p}'").fetchall()}
+            if colonna not in cols:
+                continue
+            t = con.execute(
+                f"select max(x) from (select epoch(try_cast({colonna} as timestamptz)) as x from '{p}') where x <= {adesso}"
+            ).fetchone()[0]
+
+        except Exception:  # noqa: BLE001
+            continue
+        if t:
+            out[p.parent.name] = float(t)
+    return out
+
+
+def ultimi_dati(
+    calls: list[dict], wa_msgs: list[tuple], slack: list[tuple], usa: bool
+) -> tuple[dict, dict]:
+    ""
+
+    adesso = time.time()
+
+    def massimo(xs) -> float | None:
+        return max((x for x in xs if x and x <= adesso), default=None)
+
+    cal = _massimi_parquet("calendars", "events.parquet", "updated", adesso)
+    mail = _massimi_parquet("emails", "messages.parquet", "date", adesso)
+    att = {}
+    for w in _CARTELLE_ATTIO:
+        f = DATA / w / "call-recordings.parquet"
+        if f.exists():
+            t = _duck().execute(f"select max(created_at) from '{f}'").fetchone()[0]
+            att[w] = _iso(t) if t else None
+    tel = []
+    for db in copie_whatsapp():
+        con = sqlite3.connect(f"file:{db}?mode=ro&immutable=1", uri=True)
+        t = con.execute("select max(ZMESSAGEDATE) from ZWAMESSAGE where ZMESSAGETYPE=0").fetchone()[0]
+        con.close()
+        tel.append(t + APPLE_EPOCH if t else None)
+    file_tactiq = sorted((DATA / "tactiq" / "raw").glob("*.json"))
+
+    def build():
+        ts = []
+        for f in file_tactiq:
+            try:
+                d = json.loads(f.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(d, dict) and d.get("created"):
+                ts.append(d["created"] / 1000)
+        return massimo(ts)
+
+    rx = re.compile(r"(\d{4})_(\d{2})_(\d{2}) (\d{2})_(\d{2})")
+    gem = []
+    for p in (DATA / "gdrive").rglob("*Gemini*.md"):
+        m = rx.search(p.name)
+        if m:
+            try:
+                gem.append(dt.datetime(*map(int, m.groups()), tzinfo=FUSO).timestamp())
+            except ValueError:
+                continue
+    return {
+        "whatsapp_chiamate": massimo(c["t"] for c in calls),
+        "whatsapp_messaggi": massimo(m[0] for m in wa_msgs),
+        "whatsapp_messaggi_telefono": massimo(tel),
+        "calendari": massimo(cal.values()),
+        "email": massimo(mail.values()),
+        "slack": massimo(m[0] for m in slack),
+        "tactiq": _cache("freschezza_tactiq", file_tactiq, build, usa),
+        "attio": massimo(att.values()),
+        "gemini": massimo(gem),
+    }, {"calendari": cal, "email": mail, "attio": att}
 
 
 
@@ -1662,6 +1991,8 @@ def calcola(usa_cache: bool = True) -> tuple[list[dict], dict]:
     en = carica_email_nomi(usa_cache)
 
     cognomi = {t[-1] for t in (toks(n) for n in set(en.values())) if len(t) >= 2}
+    primi_veri = {t[0] for t in (toks(n) for n in set(en.values())) if len(t) >= 2}
+    interi = nomi_interi_kb()
     events = carica_eventi(usa_cache)
     ev_starts = [e["a"] for e in events]
     gemelli = carica_gemelli(regs, usa_cache)
@@ -1675,7 +2006,8 @@ def calcola(usa_cache: bool = True) -> tuple[list[dict], dict]:
     tempi = {"caricamento_s": round(time.time() - t0, 1)}
 
     out: list[dict] = []
-    allineate = 0
+    allineate = forse = 0
+    coppie: list[dict] = []
     for r in regs:
         if not r["st"]:
             continue
@@ -1691,15 +2023,23 @@ def calcola(usa_cache: bool = True) -> tuple[list[dict], dict]:
             except (OSError, json.JSONDecodeError, TypeError):
                 segs = []
             for t in tw:
-                votes, n, _off = align(segs, r["st"], t["parole"], t["toll"])
-                if n >= MIN_RARE:
-                    allineate += 1
+                fin = FINESTRA_ATTIO_S if t["fonte"] == "Attio" else FINESTRA_S
+                votes, n, _off = align(segs, r["st"], t["parole"], t["toll"], fin)
+                if n < MIN_RARE:
+                    continue
+                terne = terne_allo_scarto(segs, r["st"], t["parole"])
+                sicura = stessa_conversazione(n, _off, terne)
+                coppie.append(coppia_gemello(r["id"], t, n, _off, terne, sicura))
+                if not sicura:
+                    forse += 1
+                    continue
+                allineate += 1
                 out += segnali_gemello(
                     r["id"], votes, n, t["fonte"], t["titolo"], t["parlanti"], pool
                 )
         out += regole_wa_chiamate(r, calls)
         out += regole_wa_messaggi(r, wa_msgs, wa_t)
-        out += regole_calendario(r, events, ev_starts, en, pool)
+        out += regole_calendario(r, events, ev_starts, en, pool, interi, primi_veri)
         out += regole_email(r, mails, mail_t)
         out += regole_slack(r, slack, slack_t, pool)
         out += regole_titolo(r, pool, cognomi)
@@ -1716,20 +2056,50 @@ def calcola(usa_cache: bool = True) -> tuple[list[dict], dict]:
         if k not in visti:
             visti.add(k)
             uniq.append(s)
+    ultimi, conti = ultimi_dati(calls, wa_msgs, slack, usa_cache)
+    giorni_reg = [r["data"] or giorno(r["st"]) or "" for r in regs]
     stat = {
         **tempi,
         "totale_s": round(time.time() - t0, 1),
         "registrazioni": len(regs),
         "gemelli_caricati": len(gemelli),
         "gemelli_allineati": allineate,
+        "gemelli_forse": forse,
         "chiamate_wa": len(calls),
         "segnali": len(uniq),
         "per_regola": dict(Counter(s["regola"] for s in uniq).most_common()),
         "registrazioni_per_regola": {
             k: len({s["file_id"] for s in uniq if s["regola"] == k}) for k in REGOLE
         },
+        "freschezza": freschezza(ultimi, giorni_reg, conti),
     }
+    scrivi_gemelli(coppie)
     return uniq, stat
+
+
+
+GEMELLI = QUADRO / "gemelli.jsonl"
+
+
+def coppia_gemello(
+    file_id: str, t: dict, n: int, scarto, terne: int | None = None, sicura: bool | None = None
+) -> dict:
+    ""
+
+    return {"file_id": file_id, "fonte": t.get("fonte"), "id_gemello": t.get("id"), "titolo": t.get("titolo") or "",
+            "parole_rare": int(n), "scarto_s": None if scarto is None else round(float(scarto), 1),
+            "inizio": t.get("a"), "fine": t.get("b"), "parlanti": t.get("parlanti") or [],
+            **({"copie": list(t["copie"])} if t.get("copie") else {}),
+            **({"terne": int(terne)} if terne is not None else {}),
+            **({"sicura": bool(sicura)} if sicura is not None else {})}
+
+
+def scrivi_gemelli(coppie: list[dict], path: Path | None = None) -> None:
+    path = path or GEMELLI
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in coppie))
+    tmp.replace(path)
 
 
 def scrivi(segnali: list[dict], path: Path = OUT) -> None:
@@ -1741,7 +2111,10 @@ def scrivi(segnali: list[dict], path: Path = OUT) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description=((__doc__ or "").strip().splitlines() or ["Plaud rules R1, other sources"])[0]
+        description=F(
+            (__doc__ or "").partition("\n")[0],
+            "Plaud rules R1 (other sources): who speaks in each recording, from calendar events, email, Slack, WhatsApp and titles that line up with it in time.",
+        )
     )
     ap.add_argument(
         "--no-cache",
@@ -1759,6 +2132,7 @@ def main() -> int:
     CACHE.mkdir(parents=True, exist_ok=True)
     (CACHE / "ultimo-giro.json").write_text(json.dumps(stat, ensure_ascii=False, indent=1))
     print(json.dumps(stat, ensure_ascii=False, indent=1))
+    print("\n".join(righe_freschezza(stat["freschezza"])))
     print(f"wrote {OUT} ({len(segnali)} signals)")
     return 0
 

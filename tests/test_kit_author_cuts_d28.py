@@ -164,7 +164,15 @@ def test_sb_who_selftest_names_nobody_and_passes_on_a_fresh_knowledge_base(tmp_p
     (data / "knowledge" / "entities" / "person").mkdir(parents=True)
     cfg = tmp_path / "sbk.config.json"
     cfg.write_text(json.dumps({"owner": "Alex Demo"}), encoding="utf-8")
-    env = {**os.environ, "SBK_CONFIG": str(cfg), "SBK_DATA_ROOT": str(data), "HOME": str(tmp_path)}
+    # no own data, so the owner of sbk.config.json is what is read (the order: own data, then sbk.config.json)
+    (tmp_path / "own").mkdir()
+    env = {
+        **os.environ,
+        "SBK_CONFIG": str(cfg),
+        "SBK_DATA_ROOT": str(data),
+        "HOME": str(tmp_path),
+        "SBK_PRIVATE_DIR": str(tmp_path / "own"),
+    }
     code = (
         "import importlib.util, json, sys; sys.path.insert(0, 'tools'); "
         "s = importlib.util.spec_from_file_location('sb_who_t', 'tools/util/sb-who.py'); "
@@ -324,7 +332,12 @@ def test_full_run_and_lanes_write_the_same_english_markers():
 
 
 def test_plaud_page_shows_english_labels_for_the_quadro_codes(tmp_path, monkeypatch):
-    page = _load("pl_quadro_pagina_d28", ROOT / "tools" / "plaud" / "pl_quadro_pagina.py")
+    # The data keep the codes of quadro.json; the English page (PAGINA, chosen by language when the module loads)
+    # translates them in the browser with its ETI map, and a code with the owner's name through the suffix rule.
+    import sb_lingua
+
+    with sb_lingua.con_lingua("en"):
+        page = _load("pl_quadro_pagina_d28", ROOT / "tools" / "plaud" / "pl_quadro_pagina.py")
     monkeypatch.setattr(page, "QUADRO", tmp_path)
     (tmp_path / "lotto-verifiche.json").write_text(
         json.dumps(
@@ -342,7 +355,15 @@ def test_plaud_page_shows_english_labels_for_the_quadro_codes(tmp_path, monkeypa
         "per_mese": [],
     }
     d = page.compatta(q)
-    assert d["lotto"]["voci"][0]["prove"] == ["text", "is called by name"]
+    assert d["lotto"]["voci"][0]["prove"] == ["testo", "is called by name"]
+    assert "etichette" not in d
+    js = page.PAGINA
+    start = js.index("const ETI=") + len("const ETI=")
+    labels = json.loads(js[start : js.index("};", start) + 1])
+    assert (
+        "const EN=k=>ETI[k]??String(k??'').replace(/ su più speaker$/,' on more than one speaker');"
+        in js
+    )
     for code in (
         "confermato",
         "solido",
@@ -353,7 +374,6 @@ def test_plaud_page_shows_english_labels_for_the_quadro_codes(tmp_path, monkeypa
         "senza nome",
         "il testo la chiama con un altro nome",
         "stesso nome su più speaker",
-        "il proprietario su più speaker",
         "nome di più persone nel KB",
         "solo il nome di battesimo",
         "agenti con citazione",
@@ -364,10 +384,8 @@ def test_plaud_page_shows_english_labels_for_the_quadro_codes(tmp_path, monkeypa
         "sotto il 50%",
         "aspetta te",
     ):
-        label = d["etichette"][code]
+        label = labels[code]
         assert label and label != code and label.isascii(), code
-    js = page.PAGINA
-    assert "const EN=k=>(D.etichette||{})[k]??k;" in js
     for raw in ("></i>${k}: ", "'#333'}\">${k}</span>", "`${k} ${n(v)}`", "with confidence ${k}`"):
         assert raw not in js, raw
 

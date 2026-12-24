@@ -304,8 +304,12 @@ class Fact:
 
 
     ritiro: dict | None = None
-    # the entity a merge moved this fact from (kept so the merge can be undone)
-    source_entity_id: str | None = None
+
+
+
+
+
+    altri: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -317,6 +321,8 @@ class EntityProfile:
     created_at: str = ""
     updated_at: str = ""
     version: int = 1
+
+    altri: dict = field(default_factory=dict)
 
 
 
@@ -403,6 +409,15 @@ def dict_to_fact_observation(d: dict) -> FactObservation:
     )
 
 
+
+_CAMPI_FATTO = frozenset({"fact_id", "entity_id", "entity_type", "attribute", "value", "confidence", "valid_from",
+                          "valid_to", "created_at", "expired_at", "source", "record", "superseded_by", "superseded_at",
+                          "observations", "rank", "ritiro"})
+_CAMPI_PROFILO = frozenset(
+    {"entity_id", "entity_type", "canonical_name", "facts", "created_at", "updated_at", "version"}
+)
+
+
 def fact_to_dict(f: Fact) -> dict:
     return {
         "fact_id": f.fact_id,
@@ -434,7 +449,8 @@ def fact_to_dict(f: Fact) -> dict:
 
 
         **({"ritiro": f.ritiro} if f.ritiro else {}),
-        **({"source_entity_id": f.source_entity_id} if f.source_entity_id else {}),
+
+        **{k: v for k, v in (f.altri or {}).items() if k not in _CAMPI_FATTO},
     }
 
 
@@ -457,7 +473,7 @@ def dict_to_fact(d: dict) -> Fact:
         observations=[dict_to_fact_observation(o) for o in d.get("observations", [])],
         rank=d.get("rank"),
         ritiro=d.get("ritiro"),
-        source_entity_id=d.get("source_entity_id"),
+        altri={k: v for k, v in d.items() if k not in _CAMPI_FATTO},
     )
 
 
@@ -470,6 +486,7 @@ def profile_to_dict(p: EntityProfile) -> dict:
         "created_at": p.created_at,
         "updated_at": p.updated_at,
         "version": p.version,
+        **{k: v for k, v in (p.altri or {}).items() if k not in _CAMPI_PROFILO},
     }
 
 
@@ -482,6 +499,7 @@ def dict_to_profile(d: dict) -> EntityProfile:
         created_at=d.get("created_at", ""),
         updated_at=d.get("updated_at", ""),
         version=d.get("version", 1),
+        altri={k: v for k, v in d.items() if k not in _CAMPI_PROFILO},
     )
 
 

@@ -5,6 +5,22 @@ metrics. --ingest rereads the sources on disk up to the knowledge base without p
 SBK_ALLOW_SPEND gives consent up front). --dry-run prints the plan.
 """
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -16,7 +32,7 @@ import signal
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,12 +43,17 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import copia_ferma  # noqa: E402
+
 from sbk_config import (
     DATA_ROOT,
     ENABLED_SOURCES,
     ENRICHED_DIR,
     KB_SILENZIO_GIORNI,
     KNOWLEDGE_LAST_EXTRACTION_FILE,
+    MARCA_PORTA_CHIUSA,
+    RIGA_INVARIATO,
+    VARIABILE_FILE_ATTESI,
     acquire_pid_lock,
     kb_giorni_di_silenzio,
     release_pid_lock,
@@ -145,6 +166,9 @@ def _rubrica_con_persone() -> bool:
 SCRIPTS = {
     "l2_merge": _THIS_DIR / "xs-l2-merge.py",
     "l2_entity_map_cleanup": _THIS_DIR / "xs-l2-entity-map-cleanup.py",
+
+
+    "l2_people_universe": _THIS_DIR / "xs-l2-people-universe.py",
     "l2_entity_resolve": _THIS_DIR / "xs-l2-entity-resolve.py",
     "l2_entity_boost": _THIS_DIR / "xs-l2-entity-boost.py",
     "l2_duckdb": _THIS_DIR / "xs-l2-duckdb-setup.py",
@@ -165,6 +189,15 @@ SCRIPTS = {
 
     "l2_episodes": _THIS_DIR / "xs-l2-episodes.py",
     "l2_calendar_episodes": _THIS_DIR / "xs-l2-calendar-episodes.py",
+
+
+    "l2_plaud_incontri": _THIS_DIR / "xs-l2-plaud-incontri.py",
+
+
+    "l2_riunioni_incontri": _THIS_DIR / "xs-l2-riunioni-incontri.py",
+
+
+    "l2_temi_legami": _THIS_DIR / "xs-l2-temi-legami.py",
     "l2_email_participants": _THIS_DIR / "xs-l2-email-participants.py",
     "l2_knows": _THIS_DIR / "xs-l2-knows.py",
     "l3_subject_index": _THIS_DIR / "xs-l3-knows-query.py",
@@ -198,8 +231,22 @@ SCRIPTS = {
 
     "rqv4_bridge": _THIS_DIR / "rq_entity_bridge.py",
     "rqv4_backfill": _THIS_DIR / "rq-05-backfill-events.py",
-    "rqv4_content_quality": _THIS_DIR / "rq-backfill-content-quality.py",
+    "rqv4_content_quality": _THIS_DIR / "rq-06-backfill-content-quality.py",
     "rqv4_snapshot": _THIS_DIR / "rq-daily-snapshot.py",
+
+
+
+
+    "audio_prepara": _TOOLS_DIR / "plaud" / "pl_giro.py",
+    "audio_indice": _TOOLS_DIR / "audio" / "au-indice.py",
+    "plaud_letture": _TOOLS_DIR / "plaud" / "pl_letture_stadio.py",
+    "audio_chiudi": _TOOLS_DIR / "plaud" / "pl_giro.py",
+    "audio_indice_fine": _TOOLS_DIR / "audio" / "au-indice.py",
+
+
+    "l2_incroci_calendario": _TOOLS_DIR / "plaud" / "pl_incroci_calendario.py",
+
+    "l3_temi_riunioni": _THIS_DIR / "xs-l3-temi-riunioni.py",
 }
 
 
@@ -250,6 +297,9 @@ L1_SCRIPTS_BASE = {
 
 
     "whoop": _TOOLS_DIR / "whoop" / "wp-l1-process.py",
+
+
+
     "slack": _TOOLS_DIR / "slack" / "sl-l1-enrich.py",
     "notion": _TOOLS_DIR / "notion" / "no-l1-enrich.py",
     "gdrive": _TOOLS_DIR / "gdrive" / "gd-l1-enrich.py",
@@ -352,47 +402,13 @@ def argomenti_l1(name: str) -> list[str]:
 
 
 
-STEP_DURATA_MISURATA_S: dict[str, tuple[int, str]] = {
-    "L2 Knowledge Extract": (2000, "sample run"),
 
 
 
 
 
-
-
-
-
-
-
-
-    "L3 Graph": (681, "ingest"),
-}
-
-STEP_TIMEOUT_MARGINE = 3
 
 STEP_TIMEOUT_DEFAULT_S = 30 * 60
-
-L3_INDEX_TIMEOUT_S = 4 * 3600
-
-
-
-
-
-
-
-
-
-STEP_TIMEOUT_OVERRIDE_S: dict[str, int] = {
-    "L3 Extract": 26 * 3600,
-    "L3 Extract Relationships": 26 * 3600,
-    "L3 Deep Extract": 26 * 3600,
-
-
-
-    "L3 Index": 16 * 3600,
-
-}
 
 
 
@@ -421,15 +437,68 @@ L1_TIMEOUT_OVERRIDE_S: dict[str, int] = {
 }
 
 
+def _durate_lavorate() -> dict[str, list[float]]:
+    ""
+
+
+    global _DURATE_LAVORATE
+    if _DURATE_LAVORATE is None:
+        try:
+            import stima_run
+
+
+            questo = sys.modules[__name__]
+
+            _DURATE_LAVORATE = stima_run.durate_in_liste(
+                lavorate=True,
+                nomi=stima_run.nomi_del_catalogo(questo),
+                letture=stima_run.letture_del_catalogo(questo),
+            )
+        except Exception:  # noqa: BLE001
+            _DURATE_LAVORATE = {}
+    return _DURATE_LAVORATE
+
+
+_DURATE_LAVORATE: dict[str, list[float]] | None = None
+
+
+def tetto_di(
+    passo, durate: dict[str, list[float]] | None = None, *, scadenza_s: float | None = None
+):
+    ""
+
+
+
+
+    import tetti
+
+    durate = _durate_lavorate() if durate is None else durate
+    return tetti.regola(
+        STEP_TIMEOUT_DEFAULT_S,
+        durate.get(passo.id, []),
+        minimo_s=passo.tetto_minimo_s,
+        perche=passo.tetto_perche,
+        scadenza_s=scadenza_s,
+    )
+
+
+def tetto_l1(name: str, durate: dict[str, list[float]] | None = None):
+    ""
+
+    import tetti
+
+    durate = _durate_lavorate() if durate is None else durate
+    return tetti.regola(
+        L1_TIMEOUT_OVERRIDE_S.get(name, L1_PHASE_TIMEOUT_S), durate.get(f"l1:{name}", [])
+    )
+
+
 def _timeout_step(name: str) -> int:
     ""
-    override = STEP_TIMEOUT_OVERRIDE_S.get(name)
-    if override is not None:
-        return override
-    misura = STEP_DURATA_MISURATA_S.get(name)
-    if misura is None:
+    passo = next((p for p in CATENA if p.nome == name), None)
+    if passo is None:
         return STEP_TIMEOUT_DEFAULT_S
-    return max(STEP_TIMEOUT_DEFAULT_S, misura[0] * STEP_TIMEOUT_MARGINE)
+    return tetto_di(passo).secondi
 
 
 
@@ -498,6 +567,9 @@ WATCHED_FILES = {
     # the address book the kernel step xs-l1-contacts-enrich.py writes (run by the contacts
     # plugin's L1, or by hand after microsoft365 filled the slot)
     "contacts_iphone": DATA_ROOT / "contacts" / "processed" / "contacts-iphone.parquet",
+
+
+    "deep_facts": DATA_ROOT / "l3" / "nlp" / "deep-facts.parquet",
 }
 
 
@@ -524,7 +596,10 @@ WATCHED_CONSUMERS: dict[str, tuple[str, ...]] = {
     "contacts_merged": ("l3_graph", "l3_index", "l2_knowledge_extract"),
     "entity_map": ("l2_merge",),
     "interactions": ("l2_merge",),
-    "relationship_facts": ("l3_fact_index",),
+
+
+    "relationship_facts": ("l3_fact_index", "l2_knowledge_extract"),
+    "deep_facts": ("l2_knowledge_extract",),
     "plugin_intake": ("l2_merge", "l2_knowledge_extract"),
     "contacts_iphone": ("l2_merge",),
 }
@@ -566,6 +641,105 @@ def stadi_da_rifare(changes: dict[str, bool]) -> dict[str, bool]:
             for stadio in consumatori:
                 rifare[stadio] = True
     return rifare
+
+
+
+
+
+
+
+STADI_AUDIO = ("audio_prepara", "audio_indice", "audio_chiudi", "audio_indice_fine")
+
+
+
+_INGRESSI_INDICE_AUDIO = (
+    "plaud/raw",
+    "tactiq/raw",
+    "voice-memos/transcripts",
+    "gdrive/gdrive-index.json",
+    "attio*/transcripts",
+    "plaud/quadro/quadro.json",
+    "plaud/quadro/letture-cieche.json",
+    "audio/legami.jsonl",
+    "audio/identita-owner.jsonl",
+)
+_INGRESSI_QUADRO_PLAUD = (
+    "plaud/raw",
+    "plaud/note-owner",
+    "plaud/riassunti",
+    "plaud/quadro/conferme-owner.jsonl",
+    "plaud/quadro/risposte-libere.jsonl",
+    "audio/identita-owner.jsonl",
+)
+
+
+def derivati_negli_scarichi() -> tuple[str, ...]:
+    ""
+
+
+
+    return tuple(
+        sorted(
+            rel
+            for a in ARTEFATTI.values()
+            if a.dentro_l0_di
+            for rel in (a.percorso, *a.altri)
+            if "*" not in rel
+        )
+    )
+
+
+def _piu_recente(radice: Path, relativi: tuple[str, ...]) -> float:
+    ""
+
+
+
+
+    derivati = [radice / d for d in derivati_negli_scarichi()]
+    ultima = 0.0
+    for rel in relativi:
+        for p in radice.glob(rel) if "*" in rel else [radice / rel]:
+            ultima = max(ultima, _registro_l0.data_dello_scarico(p, derivati))
+    return ultima
+
+
+def _lotti_da_chiudere(radice: Path) -> list[str]:
+    ""
+
+
+    fuori = []
+    for g in sorted((radice / "plaud" / "lotti").glob("*/giro.json")):
+        try:
+            giro = json.loads(g.read_text(encoding="utf-8"))
+            passi = giro.get("passi") or {}
+        except (OSError, ValueError, AttributeError):
+            continue
+        stato = {k: (v or {}).get("stato") for k, v in passi.items() if isinstance(v, dict)}
+        if (stato.get("pronto") == "fatto" and stato.get("rigenera") != "fatto") or giro.get(
+            "scrittura_su_plaud"
+        ) == "rimandata":
+            fuori.append(g.parent.name)
+    return fuori
+
+
+def novita_audio(radice: Path | None = None) -> dict[str, str]:
+    ""
+
+    radice = Path(radice or DATA_ROOT)
+    fuori: dict[str, str] = {}
+    quadro = _piu_recente(radice, ("plaud/quadro/quadro.json",))
+    if not quadro or _piu_recente(radice, _INGRESSI_QUADRO_PLAUD) > quadro:
+        fuori["audio_prepara"] = "Plaud download or answers newer than the overview"
+    scelte = _piu_recente(radice, ("audio/indice/scelte.json",))
+    if not scelte or _piu_recente(radice, _INGRESSI_INDICE_AUDIO) > scelte:
+        fuori["audio_indice"] = "captures or links newer than the area index"
+    elif "audio_prepara" in fuori:
+        fuori["audio_indice"] = "the Plaud run redoes the overview in this run"
+    if lotti := _lotti_da_chiudere(radice):
+        fuori["audio_chiudi"] = f"lotti da chiudere: {', '.join(lotti)}"
+    if "audio_indice" in fuori or "audio_chiudi" in fuori:
+        fuori["audio_indice_fine"] = "the area index changes in this run"
+    return fuori
 
 
 
@@ -651,31 +825,30 @@ _AIUTO_MODI = {
 
 
 
-ALIAS_DEPRECATI = {
-    "--auto": "--propagate",
-    "--full": "--rebuild",
-    "--full-pipeline": "--ingest",
-}
-ALIAS_RIMOZIONE_NON_PRIMA_DEL = "a future release"
-ALIAS_DEPRECATI_DAL = "0.1"
 
 
-
-
-
-MODI_LEGACY = {
-    "auto": "propaga",
-    "full": "ricostruisci",
-    "full_pipeline": "ingest",
-    "full-pipeline": "ingest",
-}
 
 
 def normalizza_modo(mode: str) -> str | None:
     ""
     m = str(mode or "").strip().lower()
-    m = MODI_LEGACY.get(m, m)
     return m if m in MODI else None
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -702,9 +875,108 @@ MOTIVI_SALTO_INNOCUI = (
     "invariato",
     "ripreso",
     "fuori_dal_singolo",
+    "fuori_dal_regime",
     "non_elencata",
     "niente_da_leggere",
 )
+
+
+
+
+TIPO_MODELLI = "abbonamento"
+TIPI_COI_MODELLI = (TIPO_MODELLI, "pagato")
+
+
+
+
+MARCA_MODELLI = "[PAID]"
+
+OPZIONE_ABBONAMENTO = "--abbonamento"
+
+
+MARCA_NESSUN_ABBONAMENTO = "nessun abbonamento da prestare"
+
+
+MARCA_ESECUTORE_NON_PARTE = "esecutore sugli abbonamenti non parte"
+DETTAGLIO_SENZA_ABBONAMENTO = (
+    "nessun abbonamento da prestare adesso: quello letto resta, il giro dopo riprende"
+)
+
+
+
+
+MARCA_TEMPO_ABBONAMENTO = "tempo massimo del giro raggiunto, riprende al giro dopo"
+DETTAGLIO_TEMPO_ABBONAMENTO = (
+    "maximum run time reached: what was read stays, the next run resumes from there"
+)
+
+
+
+
+MARCA_GUASTI_ABBONAMENTO = "troppe chiamate fallite di fila"
+DETTAGLIO_GUASTI_ABBONAMENTO = "troppe chiamate al modello fallite di fila, riprova al giro dopo"
+DETTAGLIO_ESECUTORE_NON_PARTE = (
+    "the subscription executor does not start (the stage says why in the log): "
+    "it is retried when the configuration changes"
+)
+
+
+
+MARCA_CREDITI_USO = "crediti d'uso dell'account"
+
+
+
+
+
+MARCHE_IN_INGLESE = {
+    MARCA_NESSUN_ABBONAMENTO: "no subscription to lend",
+    MARCA_ESECUTORE_NON_PARTE: "subscription executor does not start",
+    MARCA_TEMPO_ABBONAMENTO: "maximum run time reached, it resumes on the next run",
+    MARCA_GUASTI_ABBONAMENTO: "too many calls failed in a row",
+    MARCA_CREDITI_USO: "account's usage credits",
+}
+
+
+
+
+
+
+MARCA_ASPETTA_INDICE_AUDIO = "aspetta l'indice della zona audio"
+DETTAGLIO_ASPETTA_INDICE_AUDIO = "the Audio area index is not up to date: the topics wait for its run and resume at the next run"
+MARCHE_IN_INGLESE[MARCA_ASPETTA_INDICE_AUDIO] = "waits for the audio area index"
+
+
+def _ha_marca(testo: str, marca: str) -> bool:
+    ""
+    return marca in testo or MARCHE_IN_INGLESE.get(marca, marca) in testo
+
+
+
+
+
+DETTAGLIO_DOPO_I_CREDITI = (
+    "a model stage of this run used the account's usage credits: "
+    "no other starts in this run, retried when the configuration changes"
+)
+
+
+
+
+_TITOLARE = "the owner"
+_TITOLARE_INIZIO = "The owner"
+_SENZA_ABBONAMENTO = (
+    "no subscription to lend right now (all at their limit, above the tools threshold or reserved): the stages "
+    "with models do not start, the rest of the chain does. What to do: nothing, the next run retries them."
+)
+_COME_GIRANO = (
+    "  The stages with models run on the subscriptions (%s, no spend) and start only if everything that comes "
+    "before has closed, download and reading of every source included, nothing skipped. Without a subscription to lend they "
+    "stop cleanly: what was read stays and the next run resumes."
+)
+_FERMO_PRIME = ""
+_PERCHE_TETTO_KE = "three times the duration of a successful full run"
+_PERCHE_TETTO_GRAFO = "three times the duration of a measured ingest, compressed Mac and one thread"
+_PERCHE_TETTO_INDICE = "24 hours: one run of the index almost filled the previous cap"
 
 
 @dataclass(frozen=True)
@@ -726,7 +998,493 @@ class Salto:
 
     def __str__(self) -> str:
         coda = f" — {self.dettaglio}" if self.dettaglio else ""
-        return f"{self.id} ({MOTIVI_EN.get(self.motivo, self.motivo)}){coda}"
+        return f"{self.id} ({self.motivo}){coda}"
+
+
+
+
+
+
+
+TIPI_ARTEFATTO = ("file", "cartella", "tabella_duckdb", "tabella_lance", "esterno")
+
+
+@dataclass(frozen=True)
+class Artefatto:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    id: str
+    percorso: str
+    tipo: str = "file"
+
+    altri: tuple[str, ...] = ()
+    l0_di: str = ""
+    dentro_l0_di: str = ""
+    fuori_catena: str = ""
+    modo: str = ""
+    deposito: str = ""
+    chiave: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    voci_dentro: bool = False
+    delle_persone: str = ""
+    nome_e_identita: bool = False
+
+    def __post_init__(self) -> None:
+        if self.tipo not in TIPI_ARTEFATTO:
+            raise ValueError(f"artifact {self.id}: unknown type {self.tipo!r}")
+
+
+ARTEFATTI: dict[str, Artefatto] = {
+    a.id: a
+    for a in (
+
+        Artefatto("l0", "*", "cartella", l0_di="*", modo="cresce"),
+        Artefatto("l0_posta", "emails/*/messages.parquet", l0_di="email", modo="cresce"),
+        Artefatto("l0_calendari", "calendars/*/events.parquet", l0_di="calendar", modo="cresce"),
+        Artefatto("l0_personio", "personio/*.json", l0_di="personio", modo="stato"),
+        Artefatto("l0_plaud", "plaud/raw", "cartella", l0_di="plaud", modo="cresce"),
+        Artefatto("l0_tactiq", "tactiq/raw", "cartella", l0_di="tactiq", modo="cresce"),
+        Artefatto(
+            "l0_inventario",
+            "spaceship/domini.json",
+            altri=(
+                "cloudflare/zone.json",
+                "vercel/inventario.json",
+                "gsc/property.json",
+                "analytics/property.json",
+                "github/repos.json",
+            ),
+            l0_di="inventario",
+            modo="stato",
+        ),
+
+
+
+        Artefatto(
+            "prime_150",
+            "rq/top-150-people.json",
+            fuori_catena=f"nobody rebuilds it (WATCHED_FILES{_FERMO_PRIME})",
+            modo="rifatto",
+        ),
+        Artefatto(
+            "allegati_whatsapp",
+            "whatsapp/attachments-index.json",
+            fuori_catena="only the manual WhatsApp import redoes it (WATCHED_FILES)",
+            modo="rifatto",
+        ),
+
+
+
+        Artefatto(
+            "rubrica_iphone",
+            "contacts/processed/contacts-iphone.parquet",
+            fuori_catena="tools/cross-source/xs-l1-contacts-enrich.py, outside the L1 reading",
+            modo="rifatto",
+        ),
+
+
+
+
+
+
+        Artefatto(
+            "promesse_persone",
+            "person-context",
+            "cartella",
+            fuori_catena="tools/cross-source/xs-context-enricher.py, by hand and pay-per-use, it is not switched back on",
+            modo="rifatto",
+        ),
+
+
+
+
+
+
+
+        Artefatto(
+            "risposte_audio",
+            "plaud/quadro/conferme-owner.jsonl",
+            altri=(
+                "plaud/quadro/risposte-libere.jsonl",
+                "plaud/quadro/verifiche.jsonl",
+                "plaud/quadro/domande-main.jsonl",
+                "plaud/quadro/attivita.json",
+                "plaud/quadro/perche.json",
+                "plaud/quadro/obiettivo.json",
+                "plaud/quadro/metodo.json",
+                "audio/identita-owner.jsonl",
+            ),
+            fuori_catena="people's answers and notes, from the app or from a session",
+            modo="a_mano",
+        ),
+
+        Artefatto(
+            "quadro_plaud",
+            "plaud/quadro/quadro.json",
+            altri=(
+                "plaud/quadro/segnali",
+                "plaud/quadro/cache",
+                "plaud/quadro/gemelli.jsonl",
+                "plaud/quadro/stile-meta.json",
+                "plaud/quadro/proposte.json",
+                "plaud/quadro/modello-vista.json",
+                "plaud/quadro/pesi-regole.json",
+                "plaud/quadro/regole-catalogo.json",
+                "plaud/quadro/lavoro.json",
+                "plaud/quadro/contesto.json",
+                "plaud/quadro/nomi-giusti.json",
+                "plaud/quadro/temi.json",
+                "plaud/quadro/libreria.json",
+                "plaud/quadro/banco-ultimo.json",
+                "plaud/quadro/pagina",
+            ),
+            modo="rifatto",
+        ),
+
+        Artefatto("domande_plaud", "plaud/quadro/domande.json", modo="stato"),
+
+        Artefatto(
+            "storia_plaud",
+            "plaud/quadro/storia.jsonl",
+            altri=("plaud/quadro/banco-storia.json",),
+            modo="cresce",
+        ),
+
+
+        Artefatto(
+            "lotti_plaud",
+            "plaud/quadro/lotti.json",
+            altri=("plaud/quadro/lotti-storico", "plaud/lotti"),
+            modo="storia",
+        ),
+
+
+        Artefatto(
+            "stato_letture_plaud",
+            "plaud/.tentativi-letture",
+            altri=("plaud/.lucchetto-letture-stadio",),
+            modo="stato",
+        ),
+
+
+        Artefatto(
+            "letture_plaud",
+            "plaud/quadro/letture-cieche.json",
+            modo="cresce",
+            deposito="deposito_letture_plaud",
+        ),
+        Artefatto(
+            "deposito_letture_plaud",
+            "plaud/quadro/letture-cieche-storico",
+            "cartella",
+            modo="storia",
+        ),
+
+        Artefatto(
+            "voci_plaud",
+            "plaud/embeddings/interventi",
+            "cartella",
+            altri=("plaud/embeddings/turni", "plaud/audio"),
+            modo="rifatto",
+        ),
+
+        Artefatto("plaud_nel_kb", "plaud/quadro/nel-kb.json", modo="rifatto"),
+
+        Artefatto("scritture_plaud", "plaud/write_history.jsonl", modo="storia"),
+
+
+        Artefatto(
+            "nomi_su_plaud",
+            "speaker names on the Plaud recordings",
+            "esterno",
+            modo="stato",
+        ),
+
+
+        Artefatto(
+            "l0_plaud_note",
+            "plaud/riassunti",
+            "cartella",
+            altri=("plaud/note-owner",),
+            l0_di="plaud",
+            modo="cresce",
+        ),
+
+
+        Artefatto(
+            "legami_audio",
+            "audio/legami.jsonl",
+            modo="storia",
+            delle_persone="people merge and split the recordings from the Audio area",
+        ),
+
+
+        Artefatto("indice_audio", "audio/indice", "cartella", modo="rifatto"),
+
+
+        Artefatto(
+            "memo_di_sistema",
+            "voice-memos/sistema",
+            "cartella",
+            dentro_l0_di="voicememos",
+            modo="cresce",
+        ),
+        Artefatto(
+            "correzioni_rq",
+            "rq/entity-overrides.json",
+            altri=("rq/non-person-blocklist.json",),
+            fuori_catena="scritte a mano",
+            modo="a_mano",
+        ),
+
+        Artefatto(
+            "l1_personio",
+            "personio/processed/employees.parquet",
+            altri=(
+                "personio/processed/employments.parquet",
+                "personio/processed/contacts-personio.parquet",
+                "personio/processed/org-chart.json",
+            ),
+            modo="rifatto",
+        ),
+        Artefatto("l1_assenze", "personio/processed/absences-daily.parquet", modo="rifatto"),
+        Artefatto(
+            "l1_fonti",
+            "*/processed",
+            "cartella",
+            altri=(
+                "enriched/contacts.parquet",
+                "enriched/interactions.parquet",
+                "enriched/contacts-calendar.parquet",
+                "enriched/interactions-calendar.parquet",
+            ),
+            modo="rifatto",
+        ),
+        Artefatto(
+            "l1_speaker", "plaud/raw/_speaker_analysis.json", dentro_l0_di="plaud", modo="rifatto"
+        ),
+
+
+        Artefatto(
+            "incroci_calendario",
+            "plaud/raw/_calendar_crossref.json",
+            dentro_l0_di="plaud",
+            modo="rifatto",
+        ),
+
+
+
+        Artefatto("indice_qualita_plaud", "plaud/processed/_quality_index.json", modo="rifatto"),
+        Artefatto("inventario", "inventory/*.parquet", modo="stato"),
+
+        Artefatto(
+            "contatti_uniti",
+            "enriched/contacts-merged.parquet",
+            altri=("exports/relationship-scores.parquet", "exports/contacts-summary.json"),
+            modo="rifatto",
+        ),
+
+
+        Artefatto(
+            "mappa_entita", "enriched/entity-map.json", modo="cresce", deposito="mappa_entita_tolte"
+        ),
+        Artefatto("mappa_entita_tolte", "enriched/entity-map-tolte.jsonl", modo="storia"),
+        Artefatto("viste_duckdb", "sbk.duckdb", "tabella_duckdb", modo="rifatto"),
+        Artefatto("qualita_segnali", "enriched/signal-quality-index.json", modo="rifatto"),
+
+
+        Artefatto("universo_persone", "enriched/people-universe.parquet", modo="rifatto"),
+
+
+
+
+
+        Artefatto(
+            "fatti_decisioni",
+            "l3/nlp/decisions.parquet",
+            altri=("l3/nlp/action-items.parquet", "l3/nlp/financial-mentions.parquet"),
+            modo="cresce",
+            chiave=(
+                ("l3/nlp/decisions.parquet", ("meeting_id", "decision_text")),
+                ("l3/nlp/action-items.parquet", ("meeting_id", "action_text")),
+                ("l3/nlp/financial-mentions.parquet", ("meeting_id", "amount", "entity", "type")),
+            ),
+        ),
+        Artefatto(
+            "fatti_relazioni",
+            "l3/nlp/relationship-facts.parquet",
+            modo="cresce",
+            chiave=(("l3/nlp/relationship-facts.parquet", ("fact_id",)),),
+        ),
+
+
+
+        Artefatto(
+            "segnalibro_decisioni",
+            "l1-checkpoints/l3-extract-input-mtime.json",
+            altri=("l1-checkpoints/l3-extract-pavimento.json",),
+            modo="stato",
+        ),
+        Artefatto(
+            "segnalibro_relazioni",
+            "l1-checkpoints/l3-extract-rel-input-mtime.json",
+            altri=("l1-checkpoints/l3-extract-rel-pavimento.json",),
+            modo="stato",
+        ),
+
+
+        Artefatto(
+            "fatti_profondi",
+            "l3/nlp/deep-facts.parquet",
+            modo="cresce",
+            deposito="deposito_fatti_profondi",
+        ),
+
+
+
+        Artefatto("impronte_fatti_profondi", "l3/nlp/deep-facts-impronte.json", modo="stato"),
+        Artefatto(
+            "deposito_fatti_profondi", "l3/nlp/deep-facts-deposito", "cartella", modo="storia"
+        ),
+        Artefatto(
+            "deposito_risposte_profonde",
+            "l3/nlp/deep-responses-deposito",
+            "cartella",
+            modo="storia",
+        ),
+
+
+        Artefatto(
+            "segnalibro_fatti_profondi",
+            "l1-checkpoints/l3-deep-extract-input-mtime.json",
+            modo="stato",
+        ),
+        Artefatto("misure_modelli", "system/misure-modelli.jsonl", modo="storia"),
+
+
+
+        Artefatto(
+            "temi_riunioni",
+            "l3/temi",
+            "cartella",
+            modo="cresce",
+            nome_e_identita=True,
+            deposito="deposito_temi",
+        ),
+        Artefatto("deposito_temi", "l3/temi-deposito", "cartella", modo="storia"),
+
+
+        Artefatto("risposte_temi", "l3/temi-risposte", "cartella", modo="cresce"),
+        Artefatto("segnalibro_temi", "l1-checkpoints/l3-temi-riunioni.json", modo="stato"),
+
+        Artefatto("tabella_temi", "l3/nlp/meeting-themes.parquet", modo="rifatto"),
+
+
+
+        Artefatto("fatti_per_tema", "l3/nlp/facts-by-theme.parquet", modo="rifatto"),
+
+
+        Artefatto("segnalibro_temi_legami", "l1-checkpoints/l2-temi-legami.json", modo="stato"),
+
+        Artefatto(
+            "kb",
+            "knowledge/entities",
+            "cartella",
+            altri=("knowledge/facts", "knowledge/meta/last-extraction.json"),
+            modo="cresce",
+        ),
+        Artefatto("ricorrenze", "knowledge/meta/ricorrenze.json", modo="rifatto"),
+
+
+        Artefatto(
+            "ricorrenze_verificate",
+            "knowledge/meta/ricorrenze-verificate.json",
+            modo="storia",
+            voci_dentro=True,
+
+
+
+            delle_persone=f"{_TITOLARE_INIZIO} moves people between verified and excluded "
+            "and corrects the dates from the calendar",
+        ),
+
+
+
+        Artefatto("episodi", "knowledge/episodes", "cartella", modo="cresce", nome_e_identita=True),
+        Artefatto("chi_sa", "knowledge/epistemic/knows.parquet", modo="rifatto"),
+        Artefatto("indice_temi", "knowledge/epistemic/subject_index.parquet", modo="rifatto"),
+        Artefatto("allegati_persona", "enriched/person-attachments-index.json", modo="rifatto"),
+        Artefatto("contesto_persona", "enriched/person-deep-context", "cartella", modo="rifatto"),
+
+        Artefatto("rq_pesi", "rq/interaction-weights.parquet", modo="rifatto"),
+        Artefatto("rq_decadimento", "rq/decay-state.parquet", modo="rifatto"),
+        Artefatto("rq_segnali", "rq/signals.parquet", modo="rifatto"),
+        Artefatto("rq_tipi", "rq/relationship-types.parquet", modo="rifatto"),
+        Artefatto(
+            "rq_punteggi",
+            "rq/composite-scores.parquet",
+            altri=("rq/composite-scores-v2.parquet", "rq/composite-scores-v3.parquet"),
+            modo="rifatto",
+        ),
+
+        Artefatto("schede_rapporti", "knowledge/relationships", "cartella", modo="cresce"),
+        Artefatto("rq_ponte", "rq/entity-bridge.json", modo="rifatto"),
+        Artefatto("rq_eventi", "rq/events.db", modo="storia"),
+
+
+
+        Artefatto("rq_segno_backfill", "rq/.backfill-watermarks.json", modo="stato"),
+
+
+
+
+
+
+        Artefatto("contatti_ombra", "l3/nlp/shadow-contacts.parquet", modo="rifatto"),
+        Artefatto(
+            "grafo_rete",
+            "l3/graph",
+            "cartella",
+            altri=("exports/network-graph.json",),
+            modo="rifatto",
+        ),
+        Artefatto("indice_ricerca", "l3/vectordb", "tabella_lance", modo="rifatto"),
+        Artefatto("indice_fatti", "l3/fact-index.json", modo="rifatto"),
+        Artefatto("decadimento_l3", "l3/decay", "cartella", modo="storia"),
+
+
+        Artefatto(
+            "freschezza",
+            "data-freshness.html",
+            fuori_catena="xs-util-freshness.py --html, by hand: it opens the browser, the chain does not pass it",
+            modo="rifatto",
+        ),
+        Artefatto("stato_pipeline", "pipeline-status.json", modo="stato"),
+        Artefatto(
+            "calendari_google", "calendari Google Compleanni e Onomastici", "esterno", modo="stato"
+        ),
+    )
+}
 
 
 @dataclass(frozen=True)
@@ -744,6 +1502,38 @@ class Passo:
 
     precondizioni: tuple[str, ...] = field(default_factory=tuple)
 
+
+
+
+
+    legge: tuple[str, ...] | None = None
+    scrive: tuple[str, ...] | None = None
+
+    fase: str = ""
+
+    fonti_l0: tuple[str, ...] = ()
+
+    lettura_di_fonte: bool = False
+
+    critico: bool = False
+
+
+
+    tetto_minimo_s: int | None = None
+    tetto_perche: str = ""
+
+    fuori_dal_regime: str = ""
+
+    @property
+    def script(self) -> Path | None:
+        ""
+        return SCRIPTS.get(self.id)
+
+    @property
+    def coi_modelli(self) -> bool:
+        ""
+        return self.tipo in TIPI_COI_MODELLI
+
     def nel_perimetro(self, modo: str) -> bool:
         ""
 
@@ -754,7 +1544,7 @@ class Passo:
             return False
         if self.tipo == "a_richiesta":
             return modo in ("ingest", "tutto") and self.id in STADI_A_RICHIESTA_ACCESI
-        if self.tipo == "pagato":
+        if self.coi_modelli:
             return modo == "tutto"
         if self.strato == "L1":
             return modo in ("ingest", "tutto")
@@ -763,14 +1553,6 @@ class Passo:
 
 
 _NOME_INVENTARIO = "L1 Inventory (domains, repos)"
-
-
-
-
-
-
-
-
 
 
 def _a_mano() -> str:
@@ -790,6 +1572,14 @@ def _a_mano() -> str:
 SORGENTI_A_MANO = _a_mano()
 
 
+
+
+
+
+
+
+
+
 CATENA: tuple[Passo, ...] = (
     Passo(
         id="l0_download",
@@ -803,6 +1593,17 @@ CATENA: tuple[Passo, ...] = (
             f"{SORGENTI_A_MANO}. The pipeline does not launch it: it REPORTS its age"
         ),
         precondizioni=("eta_l0",),
+        legge=(),
+        scrive=(
+            "l0",
+            "l0_posta",
+            "l0_calendari",
+            "l0_personio",
+            "l0_plaud",
+            "l0_tactiq",
+            "l0_inventario",
+        ),
+        fase="scarico",
     ),
     Passo(
         id="l1_personio",
@@ -810,8 +1611,13 @@ CATENA: tuple[Passo, ...] = (
         strato="L1",
         consuma=("file L0 su disco",),
         produce=("personio employees.parquet",),
-        perche_fuori="does not read the sources: no new fact enters from here",
+        perche_fuori="does not read the sources: no new fact comes in from here",
         precondizioni=("pressione_memoria",),
+        legge=("l0_personio",),
+        scrive=("l1_personio",),
+        fase="lettura",
+        fonti_l0=("personio",),
+        lettura_di_fonte=True,
     ),
     Passo(
         id="l1_personio_assenze",
@@ -819,8 +1625,13 @@ CATENA: tuple[Passo, ...] = (
         strato="L1",
         consuma=("personio absences-raw.json", "personio absence-periods-raw.json"),
         produce=("personio absences-daily.parquet",),
-        perche_fuori="does not read the sources: no new fact enters from here",
+        perche_fuori="does not read the sources: no new fact comes in from here",
         precondizioni=("pressione_memoria",),
+        legge=("l0_personio",),
+        scrive=("l1_assenze",),
+        fase="lettura",
+        fonti_l0=("personio_assenze",),
+        lettura_di_fonte=True,
     ),
     Passo(
         id="l1_phase1",
@@ -828,8 +1639,12 @@ CATENA: tuple[Passo, ...] = (
         strato="L1",
         consuma=("file L0 su disco",),
         produce=("parquet per-sorgente", "interactions.parquet"),
-        perche_fuori="does not read the sources: no new fact enters from here",
+        perche_fuori="does not read the sources: no new fact comes in from here",
         precondizioni=("pressione_memoria",),
+        legge=("l0", "l1_personio"),
+        scrive=("l1_fonti",),
+        fase="lettura",
+        lettura_di_fonte=True,
     ),
     Passo(
         id="l1_speaker_analysis",
@@ -839,15 +1654,32 @@ CATENA: tuple[Passo, ...] = (
         produce=("plaud _speaker_analysis.json",),
         perche_fuori="does not read the sources: only regenerates the list, no new fact",
         precondizioni=("pressione_memoria",),
+        legge=("l0_plaud",),
+        scrive=("l1_speaker",),
+        fase="lettura",
+        fonti_l0=("plaud",),
+        lettura_di_fonte=True,
     ),
     Passo(
         id="l1_phase2",
         nome="L1 phase 2 (tactiq + plaud)",
         strato="L1",
-        consuma=("contacts-merged.parquet (del run PRECEDENTE)", "plaud _speaker_analysis.json"),
+        consuma=("contacts-merged.parquet (of the PREVIOUS run)", "plaud _speaker_analysis.json"),
         produce=("tactiq/plaud L1",),
-        perche_fuori="does not read the sources: no new fact enters from here",
+        perche_fuori="does not read the sources: no new fact comes in from here",
         precondizioni=("pressione_memoria", "contacts_merged_del_run_precedente"),
+        legge=(
+            "l0_tactiq",
+            "l0_plaud",
+            "l1_fonti",
+            "l1_speaker",
+            "contatti_uniti",
+            "incroci_calendario",
+        ),
+        scrive=("l1_fonti", "indice_qualita_plaud"),
+        fase="lettura",
+        fonti_l0=("tactiq", "plaud"),
+        lettura_di_fonte=True,
     ),
     Passo(
         id="l1_phase3_wa_deep",
@@ -861,6 +1693,11 @@ CATENA: tuple[Passo, ...] = (
             "they run only when you add --whatsapp-extras to --ingest or --all"
         ),
         precondizioni=("pressione_memoria",),
+        legge=("l1_fonti", "allegati_whatsapp"),
+        scrive=("l1_fonti",),
+        fase="lettura",
+        fonti_l0=("whatsapp",),
+        lettura_di_fonte=True,
     ),
 
 
@@ -869,15 +1706,90 @@ CATENA: tuple[Passo, ...] = (
         nome=_NOME_INVENTARIO,
         strato="L2",
         consuma=(
+
             "gsc/property.json",
             "analytics/property.json",
             "github/repos.json",
         ),
-        produce=("inventory/domini.parquet", "inventory/repo.parquet"),
+        produce=(
+            "inventory/domini.parquet",
+            "inventory/repo.parquet",
+        ),
 
 
 
 
+        legge=("l0_inventario", "l0"),
+        scrive=("inventario",),
+        fase="lettura",
+        lettura_di_fonte=True,
+    ),
+
+
+
+
+
+
+    Passo(
+        id="audio_prepara",
+        nome="Audio · giro di Plaud fino a pronto",
+        strato="L2",
+        consuma=("plaud/raw, Plaud notes and summaries", "people's answers"),
+        produce=("Plaud overview", "open batch in plaud/lotti", "item fingerprints"),
+        legge=(
+            "l0_plaud",
+            "l0_plaud_note",
+            "l0_calendari",
+            "kb",
+            "risposte_audio",
+            "letture_plaud",
+            "lotti_plaud",
+            "plaud_nel_kb",
+        ),
+        scrive=("quadro_plaud", "domande_plaud", "storia_plaud", "lotti_plaud", "voci_plaud"),
+        fase="lettura",
+
+
+        tetto_minimo_s=14400,
+        tetto_perche="four hours: the items of a batch took up to 8,080 s over 37 measured runs, and a batch "
+        "of the chain reaches 50 recordings",
+    ),
+    Passo(
+        id="audio_indice",
+        nome="Audio · indice della zona (scelte per i modelli)",
+        strato="L2",
+        consuma=("the captures of all the audio tools", "Plaud overview", "area links"),
+        produce=("audio/indice (scelte.json)",),
+        legge=(
+            "l0",
+            "quadro_plaud",
+            "letture_plaud",
+            "lotti_plaud",
+            "risposte_audio",
+            "legami_audio",
+            "memo_di_sistema",
+            "episodi",
+            "kb",
+        ),
+        scrive=("indice_audio", "legami_audio"),
+        fase="lettura",
+    ),
+
+
+
+
+
+
+    Passo(
+        id="l2_incroci_calendario",
+        nome="L2 Incrocio Plaud e calendario",
+        strato="L2",
+        consuma=("plaud/quadro/quadro.json", "calendars/*/events.parquet", "plaud/raw/*.txt"),
+        produce=("plaud/raw/_calendar_crossref.json",),
+        precondizioni=("pressione_memoria",),
+        legge=("l0_calendari", "l0_plaud", "quadro_plaud"),
+        scrive=("incroci_calendario",),
+        fase="lettura",
     ),
     Passo(
         id="l2_merge",
@@ -885,6 +1797,10 @@ CATENA: tuple[Passo, ...] = (
         strato="L2",
         consuma=("parquet per-sorgente", "entity-map.json", "interactions.parquet"),
         produce=("contacts-merged.parquet",),
+        legge=("l1_fonti", "l1_personio", "mappa_entita", "incroci_calendario", "rubrica_iphone"),
+        scrive=("contatti_uniti",),
+        fase="unione",
+        critico=True,
     ),
     Passo(
         id="l2_entity_map_cleanup",
@@ -892,11 +1808,77 @@ CATENA: tuple[Passo, ...] = (
         strato="L2",
         consuma=("contacts-merged.parquet",),
         produce=("entity-map.json",),
+        legge=("contatti_uniti", "mappa_entita"),
+
+        scrive=("mappa_entita", "mappa_entita_tolte"),
+        fase="unione",
+    ),
+
+
+
+
+    Passo(
+        id="l2_people_universe",
+        nome="L2 People Universe",
+        strato="L2",
+        consuma=(
+            "contacts-merged.parquet",
+            "the people from Attio, Personio, Plaud, Tactiq, Slack, LinkedIn, DocuSign",
+        ),
+        produce=("people-universe.parquet",),
+        precondizioni=("pressione_memoria",),
+        legge=(
+            "contatti_uniti",
+            "mappa_entita",
+            "l1_fonti",
+            "l1_personio",
+            "l0",
+            "l0_tactiq",
+            "grafo_rete",
+            "fatti_relazioni",
+        ),
+        scrive=("universo_persone",),
+        fase="unione",
     ),
     Passo(
-        id="l2_duckdb", nome="L2 DuckDB Views", strato="L2", consuma=("contacts-merged.parquet",)
+        id="l2_duckdb",
+        nome="L2 DuckDB Views",
+        strato="L2",
+        consuma=("contacts-merged.parquet",),
+        scrive=("viste_duckdb",),
+        fase="unione",
     ),
-    Passo(id="l2_sqi", nome="L2 Signal Quality Index", strato="L2"),
+    Passo(
+        id="l2_sqi",
+        nome="L2 Signal Quality Index",
+        strato="L2",
+        legge=("l0", "l0_posta", "l1_fonti"),
+        scrive=("qualita_segnali",),
+        fase="unione",
+    ),
+
+
+
+
+    Passo(
+        id="plaud_letture",
+        nome="Letture di Plaud",
+        strato="L2",
+        tipo="abbonamento",
+        consuma=("open Plaud batch (packages and people)", "trascrizioni Plaud"),
+        produce=("blind readings of the batch",),
+        perche_fuori="calls the model on the subscriptions, hours of work: runs only inside --all",
+        precondizioni=("abbonamento",),
+        legge=("lotti_plaud", "l0_plaud", "quadro_plaud", "risposte_audio", "letture_plaud"),
+        scrive=("lotti_plaud", "stato_letture_plaud", "misure_modelli"),
+        fase="estrazione",
+
+        tetto_minimo_s=93600,
+        tetto_perche="26 hours, above the maximum time of the subscription executor (24 hours) with two hours for the "
+        "chiamate in volo",
+    ),
+
+
 
 
 
@@ -911,6 +1893,16 @@ CATENA: tuple[Passo, ...] = (
         produce=("decisions.parquet",),
         perche_fuori="paid (model calls): needs --all and spending consent",
         precondizioni=("chiave_api", "consenso_spesa"),
+        legge=(
+            "l0",
+            "l1_fonti",
+            "contatti_uniti",
+            "l0_posta",
+
+            "indice_audio",
+        ),
+        scrive=("fatti_decisioni", "segnalibro_decisioni", "misure_modelli"),
+        fase="estrazione",
     ),
     Passo(
         id="l3_extract_rel",
@@ -920,6 +1912,16 @@ CATENA: tuple[Passo, ...] = (
         produce=("relationship-facts.parquet",),
         perche_fuori="paid (model calls): needs --all and spending consent",
         precondizioni=("chiave_api", "consenso_spesa"),
+        legge=(
+            "l0",
+            "l0_posta",
+            "l1_fonti",
+            "contatti_uniti",
+
+            "indice_audio",
+        ),
+        scrive=("fatti_relazioni", "segnalibro_relazioni", "misure_modelli"),
+        fase="estrazione",
     ),
     Passo(
         id="l3_deep_extract",
@@ -929,6 +1931,92 @@ CATENA: tuple[Passo, ...] = (
         produce=("deep-facts.parquet",),
         perche_fuori="paid (model calls): needs --all and spending consent",
         precondizioni=("chiave_api", "consenso_spesa"),
+        legge=(
+            "l0",
+            "l0_posta",
+            "l1_fonti",
+            "contatti_uniti",
+
+            "indice_audio",
+        ),
+        scrive=(
+            "fatti_profondi",
+            "impronte_fatti_profondi",
+            "deposito_fatti_profondi",
+            "deposito_risposte_profonde",
+            "segnalibro_fatti_profondi",
+            "misure_modelli",
+        ),
+        fase="estrazione",
+
+
+
+
+    ),
+
+
+
+
+    Passo(
+        id="l3_temi_riunioni",
+        nome="L3 Temi delle riunioni",
+        strato="L3",
+        tipo="abbonamento",
+        consuma=("conversations of the Audio area", "text as chosen by the area"),
+        produce=("meeting topics", "meeting-themes.parquet"),
+        perche_fuori="calls the model on the subscriptions, hours of work: runs only inside --all",
+        precondizioni=("abbonamento",),
+        legge=("indice_audio", "quadro_plaud", "legami_audio", "l0", "l0_plaud", "l0_plaud_note"),
+        scrive=(
+            "temi_riunioni",
+            "deposito_temi",
+            "risposte_temi",
+            "segnalibro_temi",
+            "tabella_temi",
+            "misure_modelli",
+        ),
+        fase="estrazione",
+        tetto_minimo_s=93600,
+        tetto_perche="26 hours, above the maximum time of the subscription executor (24 hours) with two hours for the "
+        "chiamate in volo",
+    ),
+
+
+
+
+    Passo(
+        id="audio_chiudi",
+        nome="Audio · chiusura del giro di Plaud",
+        strato="L2",
+        consuma=("readings of the open batch", "Plaud overview"),
+        produce=("letture unite", "Plaud overview redone", "nomi certi su Plaud"),
+        legge=(
+            "lotti_plaud",
+            "quadro_plaud",
+            "letture_plaud",
+            "risposte_audio",
+            "l0_plaud",
+            "l0_plaud_note",
+            "l0_calendari",
+            "plaud_nel_kb",
+            "kb",
+        ),
+        scrive=(
+            "lotti_plaud",
+            "quadro_plaud",
+            "domande_plaud",
+            "storia_plaud",
+            "letture_plaud",
+            "deposito_letture_plaud",
+            "voci_plaud",
+            "scritture_plaud",
+            "nomi_su_plaud",
+        ),
+
+        fase="conoscenza",
+
+        tetto_minimo_s=3600,
+        tetto_perche="one hour: the regeneration of the Plaud run took up to 1,681 s on the measured batches",
     ),
     Passo(
         id="l2_knowledge_extract",
@@ -943,6 +2031,22 @@ CATENA: tuple[Passo, ...] = (
 
 
         precondizioni=("parquet_relazioni_sano", "tar_dello_store"),
+        legge=(
+            "contatti_uniti",
+            "fatti_relazioni",
+            "fatti_profondi",
+            "l0_personio",
+            "l1_fonti",
+            "l1_personio",
+            "indice_qualita_plaud",
+            "kb",
+        ),
+        scrive=("kb",),
+        fase="conoscenza",
+        tetto_minimo_s=16797,
+
+
+        tetto_perche=_PERCHE_TETTO_KE,
     ),
 
 
@@ -953,6 +2057,9 @@ CATENA: tuple[Passo, ...] = (
         consuma=("knowledge store", "ricorrenze-verificate.json"),
         produce=("knowledge store", "ricorrenze.json"),
         precondizioni=("tar_dello_store",),
+        legge=("kb", "ricorrenze_verificate"),
+        scrive=("kb", "ricorrenze"),
+        fase="conoscenza",
     ),
 
 
@@ -968,6 +2075,10 @@ CATENA: tuple[Passo, ...] = (
 
 
         precondizioni=("parquet_relazioni_sano", "tar_dello_store"),
+
+        legge=("fatti_relazioni", "fatti_profondi", "quadro_plaud", "episodi", "kb"),
+        scrive=("episodi", "kb"),
+        fase="conoscenza",
     ),
     Passo(
         id="l2_calendar_episodes",
@@ -975,6 +2086,87 @@ CATENA: tuple[Passo, ...] = (
         strato="L2",
         consuma=("knowledge/episodes",),
         produce=("knowledge/episodes",),
+        legge=("l0_calendari", "episodi", "kb"),
+        scrive=("episodi", "kb"),
+        fase="conoscenza",
+    ),
+    Passo(
+        id="l2_plaud_incontri",
+        nome="L2 Incontri da Plaud",
+        strato="L2",
+        consuma=("plaud/quadro (names of who speaks, readings)", "knowledge/episodes"),
+        produce=("knowledge/episodes", "knowledge store"),
+
+        precondizioni=("tar_dello_store",),
+
+
+
+        legge=("quadro_plaud", "letture_plaud", "risposte_audio", "episodi", "kb"),
+        scrive=("episodi", "kb", "plaud_nel_kb"),
+        fase="conoscenza",
+    ),
+    Passo(
+        id="l2_riunioni_incontri",
+        nome="L2 Incontri da Tactiq, Attio e Gemini",
+        strato="L2",
+        consuma=(
+            "tactiq/raw, attio/call-recordings, Gemini notes (readers of the audio zone)",
+            "plaud/quadro/gemelli.jsonl",
+
+
+            "audio/legami.jsonl, audio/identita-owner.jsonl",
+            "knowledge/episodes",
+        ),
+        produce=("knowledge/episodes", "knowledge store"),
+
+        precondizioni=("tar_dello_store",),
+        legge=(
+            "quadro_plaud",
+            "legami_audio",
+            "risposte_audio",
+            "l0",
+            "l1_fonti",
+            "episodi",
+            "kb",
+            "l0_tactiq",
+        ),
+        scrive=("episodi", "kb"),
+        fase="conoscenza",
+    ),
+
+
+
+
+
+    Passo(
+        id="l2_temi_legami",
+        nome="L2 Temi su episodi e fatti",
+        strato="L2",
+        consuma=(
+            "meeting topics",
+            "items of the Audio area index",
+            "deep-facts.parquet",
+            "knowledge/episodes",
+        ),
+        produce=("knowledge/episodes", "facts-by-theme.parquet", "names on the topic items"),
+        precondizioni=("tar_dello_store",),
+        legge=(
+            "temi_riunioni",
+            "indice_audio",
+            "fatti_profondi",
+            "episodi",
+            "fatti_per_tema",
+            "segnalibro_temi_legami",
+        ),
+        scrive=(
+            "temi_riunioni",
+            "deposito_temi",
+            "tabella_temi",
+            "episodi",
+            "fatti_per_tema",
+            "segnalibro_temi_legami",
+        ),
+        fase="conoscenza",
     ),
     Passo(
         id="l2_email_participants",
@@ -982,6 +2174,9 @@ CATENA: tuple[Passo, ...] = (
         strato="L2",
         consuma=("knowledge/episodes", "messages.parquet"),
         produce=("knowledge/episodes",),
+        legge=("episodi", "l0_posta", "l1_fonti", "kb"),
+        scrive=("episodi", "kb"),
+        fase="conoscenza",
     ),
     Passo(
         id="l2_knows",
@@ -989,6 +2184,9 @@ CATENA: tuple[Passo, ...] = (
         strato="L2",
         consuma=("knowledge/episodes",),
         produce=("knows.parquet",),
+        legge=("episodi",),
+        scrive=("chi_sa",),
+        fase="conoscenza",
     ),
     Passo(
         id="l3_subject_index",
@@ -999,19 +2197,187 @@ CATENA: tuple[Passo, ...] = (
 
 
 
+        legge=("chi_sa", "episodi", "kb"),
+        scrive=("indice_temi",),
+        fase="conoscenza",
     ),
-    Passo(id="l2_attachment_discovery", nome="L2 Attachment Discovery", strato="L2"),
-    Passo(id="l2_person_deep_context", nome="L2 Person Deep Context", strato="L2"),
-    Passo(id="rq_00_weights", nome="RQ-00 Weights", strato="RQ"),
-    Passo(id="rq_01_decay", nome="RQ-01 Decay", strato="RQ"),
-    Passo(id="rq_02b_signals", nome="RQ-02b Signals", strato="RQ"),
-    Passo(id="rq_03_types", nome="RQ-03 Types", strato="RQ"),
-    Passo(id="rq_02_scoring", nome="RQ-02 Scoring", strato="RQ"),
-    Passo(id="rqv4_bridge", nome="RQV4 Entity Bridge", strato="RQ"),
-    Passo(id="rqv4_backfill", nome="RQV4 Event Backfill", strato="RQ"),
-    Passo(id="rqv4_content_quality", nome="RQV4 Content Quality", strato="RQ"),
-    Passo(id="rqv4_snapshot", nome="RQV4 Score Snapshot", strato="RQ"),
-    Passo(id="l3_shadow", nome="L3 Shadow Extract", strato="L3"),
+    Passo(
+        id="l2_attachment_discovery",
+        nome="L2 Attachment Discovery",
+        strato="L2",
+        legge=(
+            "contatti_uniti",
+            "mappa_entita",
+            "rq_punteggi",
+            "l0",
+            "l1_fonti",
+            "l0_posta",
+            "allegati_whatsapp",
+        ),
+        scrive=("allegati_persona",),
+        fase="conoscenza",
+    ),
+    Passo(
+        id="l2_person_deep_context",
+        nome="L2 Person Deep Context",
+        strato="L2",
+        legge=(
+            "contatti_uniti",
+            "rq_punteggi",
+            "fatti_relazioni",
+            "fatti_profondi",
+            "mappa_entita",
+
+
+
+            "l1_fonti",
+        ),
+        scrive=("contesto_persona",),
+        fase="conoscenza",
+    ),
+    Passo(
+        id="rq_00_weights",
+        nome="RQ-00 Weights",
+        strato="RQ",
+        legge=("l0_posta", "l0_calendari", "l1_fonti", "qualita_segnali", "contatti_uniti"),
+        scrive=("rq_pesi",),
+        fase="relazioni",
+    ),
+    Passo(
+        id="rq_01_decay",
+        nome="RQ-01 Decay",
+        strato="RQ",
+        legge=("rq_pesi", "l1_personio"),
+        scrive=("rq_decadimento",),
+        fase="relazioni",
+    ),
+    Passo(
+        id="rq_02b_signals",
+        nome="RQ-02b Signals",
+        strato="RQ",
+        legge=(
+            "contatti_uniti",
+            "fatti_decisioni",
+            "l0_posta",
+            "l1_personio",
+            "fatti_relazioni",
+            "rq_pesi",
+
+            "promesse_persone",
+        ),
+        scrive=("rq_segnali",),
+        fase="relazioni",
+    ),
+    Passo(
+        id="rq_03_types",
+        nome="RQ-03 Types",
+        strato="RQ",
+        legge=(
+            "rq_punteggi",
+            "contatti_uniti",
+            "rq_ponte",
+            "l1_fonti",
+            "l0_posta",
+            "l1_personio",
+        ),
+        scrive=("rq_tipi", "schede_rapporti"),
+        fase="relazioni",
+    ),
+    Passo(
+        id="rq_02_scoring",
+        nome="RQ-02 Scoring",
+        strato="RQ",
+        legge=(
+            "rq_pesi",
+            "rq_decadimento",
+            "rq_segnali",
+            "rq_tipi",
+            "contatti_uniti",
+            "l1_personio",
+            "l0_posta",
+            "l0_calendari",
+            "l1_fonti",
+        ),
+        scrive=("rq_punteggi", "schede_rapporti"),
+        fase="relazioni",
+    ),
+    Passo(
+        id="rqv4_bridge",
+        nome="RQV4 Entity Bridge",
+        strato="RQ",
+        legge=("mappa_entita", "contatti_uniti", "universo_persone", "kb", "correzioni_rq"),
+        scrive=("rq_ponte",),
+        fase="relazioni",
+    ),
+    Passo(
+        id="rqv4_backfill",
+        nome="RQV4 Event Backfill",
+        strato="RQ",
+        legge=(
+            "l0_posta",
+            "l1_fonti",
+            "contatti_uniti",
+            "correzioni_rq",
+            "universo_persone",
+            "mappa_entita",
+            "rq_ponte",
+        ),
+
+
+        scrive=("rq_eventi", "rq_segno_backfill"),
+        fase="relazioni",
+    ),
+    Passo(
+        id="rqv4_content_quality",
+        nome="RQV4 Content Quality",
+        strato="RQ",
+        legge=(
+            "fatti_relazioni",
+            "fatti_profondi",
+            "rq_segnali",
+            "rq_ponte",
+            "rq_eventi",
+            "contatti_uniti",
+            "l1_fonti",
+            "indice_qualita_plaud",
+        ),
+        scrive=("rq_eventi",),
+        fase="relazioni",
+    ),
+    Passo(
+        id="rqv4_snapshot",
+        nome="RQV4 Score Snapshot",
+        strato="RQ",
+        legge=(
+            "rq_eventi",
+            "correzioni_rq",
+            "contatti_uniti",
+            "rq_segnali",
+            "rq_tipi",
+            "rq_punteggi",
+        ),
+
+
+        scrive=("rq_eventi",),
+        fase="relazioni",
+    ),
+    Passo(
+        id="l3_shadow",
+        nome="L3 Shadow Extract",
+        strato="L3",
+        legge=(
+            "universo_persone",
+            "mappa_entita",
+            "contatti_uniti",
+            "l1_fonti",
+            "l0_tactiq",
+            "l0_plaud",
+            "fatti_relazioni",
+            "rubrica_iphone",
+        ),
+        scrive=("contatti_ombra",),
+        fase="grafo",
+    ),
     Passo(
         id="l3_graph",
         nome="L3 Graph",
@@ -1028,6 +2394,21 @@ CATENA: tuple[Passo, ...] = (
         ),
         produce=("network-graph",),
         precondizioni=("pressione_memoria",),
+        legge=(
+            "contatti_uniti",
+            "l1_fonti",
+            "fatti_relazioni",
+            "fatti_profondi",
+            "contatti_ombra",
+            "mappa_entita",
+        ),
+        scrive=("grafo_rete",),
+        fase="grafo",
+
+
+
+        tetto_minimo_s=2043,
+        tetto_perche=_PERCHE_TETTO_GRAFO,
     ),
     Passo(
         id="l3_index",
@@ -1035,6 +2416,13 @@ CATENA: tuple[Passo, ...] = (
         strato="L3",
         consuma=("contacts-merged.parquet",),
         precondizioni=("pressione_memoria",),
+        scrive=("indice_ricerca",),
+        fase="grafo",
+
+
+
+        tetto_minimo_s=86400,
+        tetto_perche=_PERCHE_TETTO_INDICE,
     ),
     Passo(
         id="l3_fact_index",
@@ -1042,10 +2430,33 @@ CATENA: tuple[Passo, ...] = (
         strato="L3",
         consuma=("relationship-facts.parquet",),
         precondizioni=("parquet_relazioni_sano",),
+        legge=("fatti_relazioni",),
+        scrive=("indice_fatti",),
+        fase="grafo",
     ),
-    Passo(id="l3_decay", nome="L3 Decay", strato="L3"),
-    Passo(id="freshness", nome="Freshness", strato="L3"),
-    Passo(id="pipeline_status", nome="Pipeline Status", strato="L3"),
+    Passo(
+        id="l3_decay",
+        nome="L3 Decay",
+        strato="L3",
+        legge=("contatti_uniti", "l1_fonti"),
+        scrive=("decadimento_l3",),
+        fase="grafo",
+    ),
+    Passo(
+        id="freshness",
+        nome="Freshness",
+        strato="L3",
+
+        scrive=(),
+        fase="grafo",
+    ),
+    Passo(
+        id="pipeline_status",
+        nome="Pipeline Status",
+        strato="L3",
+        scrive=("stato_pipeline",),
+        fase="grafo",
+    ),
 
     Passo(
         id="l3_calendario_ricorrenze",
@@ -1053,12 +2464,313 @@ CATENA: tuple[Passo, ...] = (
         strato="L3",
         consuma=("ricorrenze.json",),
         produce=("calendari Google Compleanni e Onomastici",),
+        legge=("ricorrenze", "ricorrenze_verificate"),
+        scrive=("calendari_google", "ricorrenze_verificate"),
+        fase="grafo",
     ),
+
+
+
+
+    Passo(
+        id="audio_indice_fine",
+        nome="Audio · indice della zona (giro intero, in fondo)",
+        strato="L3",
+        consuma=("the captures of all the audio tools", "episodes of the run", "area links"),
+        produce=("audio/indice", "ricerca nei trascritti"),
+        legge=(
+            "l0",
+            "quadro_plaud",
+            "letture_plaud",
+            "lotti_plaud",
+            "risposte_audio",
+            "legami_audio",
+            "memo_di_sistema",
+            "episodi",
+            "kb",
+        ),
+        scrive=("indice_audio", "legami_audio", "memo_di_sistema"),
+        fase="grafo",
+    ),
+)
+
+# Stages that need the module of the steps on subscriptions, which this release does not ship yet: declared out of
+# the run, so a run here does not report them as missing.
+_FUORI_DAL_KIT = frozenset(
+    {
+        "plaud_letture",
+        "l3_temi_riunioni",
+    }
+)
+CATENA = tuple(
+    replace(p, fuori_dal_regime="needs the subscription module, left out of this release")
+    if p.id in _FUORI_DAL_KIT and not p.fuori_dal_regime
+    else p
+    for p in CATENA
 )
 
 CATENA_PER_ID: dict[str, Passo] = {p.id: p for p in CATENA}
 
 CATENA_TOTALE = len(CATENA)
+
+
+
+
+FUORI_CATENA: dict[str, str] = {
+    "l2_entity_resolve": (
+        "identity resolution with rules and Splink: launched by hand, the chain uses the map it leaves"
+    ),
+    "l2_entity_boost": "entity boost from the local NER: out of the chain with the NER (since 05/09/2026)",
+}
+
+
+
+
+LEGGONO_TUTTO: dict[str, str] = {
+    "l2_duckdb": "makes a view for every parquet under DATA_ROOT (find_all_parquets of xs-l2-duckdb-setup.py)",
+    "l3_index": "indexes download, reading, contacts and cards of almost every source (xs-l3-index.py)",
+    "freshness": "looks at the date of every file of every layer for the report (xs-util-freshness.py)",
+    "pipeline_status": "counts rows and dates of every layer for the status (xs-util-pipeline-status.py)",
+}
+
+
+def stadio_di_lettura(fonte: str) -> str | None:
+    ""
+
+
+    if fonte in L1_SCRIPTS_BASE:
+        return "l1_phase1"
+    if fonte in L1_SCRIPTS_DEPENDENT:
+        return "l1_phase2"
+    for p in CATENA:
+        if fonte in p.fonti_l0 and p.lettura_di_fonte:
+            return p.id
+    return None
+
+
+def _prima_e_dopo() -> dict[str, int]:
+    return {p.id: i for i, p in enumerate(CATENA)}
+
+
+def grafo() -> dict[str, set[str]]:
+    ""
+
+
+
+
+
+    posto = _prima_e_dopo()
+    archi: dict[str, set[str]] = {p.id: set() for p in CATENA}
+    for p in CATENA:
+        for q in CATENA[posto[p.id] + 1 :]:
+            if p.scrive is None or q.legge is None or set(p.scrive) & set(q.legge):
+                archi[p.id].add(q.id)
+    return archi
+
+
+def dipendenti(stadio: str) -> list[str]:
+    ""
+
+
+
+
+    posto = _prima_e_dopo()
+    if stadio not in posto:
+        raise KeyError(f"unknown stage: {stadio}")
+    if CATENA_PER_ID[stadio].critico:
+        return [p.id for p in CATENA[posto[stadio] + 1 :]]
+    archi = grafo()
+    visti: set[str] = set()
+    da_fare = [stadio]
+    while da_fare:
+        for q in archi[da_fare.pop()]:
+            if q not in visti:
+                visti.add(q)
+                da_fare.append(q)
+    return sorted(visti, key=posto.__getitem__)
+
+
+def conteggi() -> dict:
+    ""
+
+
+
+
+    from collections import Counter
+
+    per_fase = Counter(p.fase for p in CATENA)
+    per_modo = {m: len(perimetro(m)) for m in ("tutto", "ingest", "propaga", "ricostruisci")}
+    letture_l1 = sorted(
+        {
+            *L1_SCRIPTS_PRE,
+            *L1_SCRIPTS_BASE,
+            *L1_SCRIPTS_SPEAKERS,
+            *L1_SCRIPTS_DEPENDENT,
+            *L1_SCRIPTS_WA_DEEP,
+        }
+    )
+    fuori = {
+        "stadi": len(CATENA),
+        "per_strato": dict(Counter(p.strato for p in CATENA)),
+        "per_fase": {f: per_fase[f] for f in dict.fromkeys(p.fase for p in CATENA)},
+        "fasi": len(per_fase),
+        "per_modo": per_modo,
+        "coi_modelli": [p.id for p in CATENA if p.coi_modelli],
+        "letture_l1": letture_l1,
+        "senza_dichiarazioni": [p.id for p in CATENA if p.legge is None or p.scrive is None],
+        "fonti_scarico": None,
+        "fonti_a_mano": None,
+        "passi_scarico": None,
+        "corsie": None,
+    }
+    try:
+        l0r = _giro_dello_scarico()
+        fuori["fonti_scarico"] = len({p.sorgente for p in l0r.PIANO})
+        fuori["passi_scarico"] = len(l0r.PIANO)
+        fuori["fonti_a_mano"] = sorted(l0r.MANUALI)
+        fuori["corsie"] = (
+            dict(Counter(getattr(p, "corsia", "") or "" for p in l0r.PIANO))
+            if any(hasattr(p, "corsia") for p in l0r.PIANO)
+            else None
+        )
+
+    except Exception as e:  # noqa: BLE001
+        fuori["errore_scarico"] = f"{type(e).__name__}: {e}"
+    return fuori
+
+
+def _giro_dello_scarico():
+    ""
+    gia = sys.modules.get("xs_l0_refresh")
+    if gia is not None:
+        return gia
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "xs_l0_refresh", Path(__file__).resolve().parent / "xs-l0-refresh.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["xs_l0_refresh"] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        sys.modules.pop("xs_l0_refresh", None)
+        raise
+    return mod
+
+
+def controlla(catena: list | None = None, artefatti: dict | None = None) -> list[str]:
+    ""
+
+
+
+
+
+
+
+    import guardia_scritture as GS
+
+    CATENA_ = CATENA if catena is None else catena
+    ARTEFATTI_ = ARTEFATTI if artefatti is None else artefatti
+    problemi: list[str] = []
+    for a in ARTEFATTI_.values():
+        if not a.modo:
+            problemi.append(
+                f"artifact {a.id} without a mode: write how it can be rewritten ({', '.join(GS.MODI)})"
+            )
+        elif a.modo not in GS.MODI:
+            problemi.append(f"artifact {a.id}: unknown mode {a.modo!r}")
+        if a.deposito:
+            dep = ARTEFATTI_.get(a.deposito)
+            if dep is None or dep.modo != "storia":
+                problemi.append(
+                    f"artifact {a.id}: the store {a.deposito} must be a history artifact"
+                )
+
+        for percorso, colonne in a.chiave:
+            if percorso not in (a.percorso, *a.altri) or not percorso.endswith(".parquet"):
+                problemi.append(
+                    f"artifact {a.id}: the key is on {percorso}, which is not one of its parquets"
+                )
+            elif a.modo not in GS.CHE_NON_SCENDONO:
+                problemi.append(
+                    f"artifact {a.id}: a key is needed only by those that do not go down ({', '.join(GS.CHE_NON_SCENDONO)})"
+                )
+            elif not colonne or not all(isinstance(c, str) and c for c in colonne):
+                problemi.append(f"artifact {a.id}: the key of {percorso} has no columns")
+    scritti = {a for p in CATENA_ for a in (p.scrive or ())}
+    for p in CATENA_:
+        for a in (*(p.legge or ()), *(p.scrive or ())):
+            if a not in ARTEFATTI_:
+                problemi.append(f"{p.id}: unknown artifact {a}")
+        for a in p.scrive or ():
+            art = ARTEFATTI_.get(a)
+            if art and art.modo == "a_mano":
+                problemi.append(
+                    f"{p.id} writes {a}, which is written by hand: the chain only reads it"
+                )
+        for a in p.legge or ():
+            art = ARTEFATTI_.get(a)
+            if art and a not in scritti and not art.l0_di and not art.fuori_catena:
+                problemi.append(f"{p.id} reads {a}, which nobody writes")
+        if p.script is not None and not p.script.exists():
+            problemi.append(f"{p.id}: script assente {p.script}")
+        if (p.tetto_minimo_s is None) != (not p.tetto_perche):
+            problemi.append(f"{p.id}: cap and reason go together")
+    try:
+        cartella = str(Path(__file__).resolve().parents[1] / "secondbrain")
+        if cartella not in sys.path:
+            sys.path.insert(0, cartella)
+        from sb_parole import FASI
+
+        fasi = {f["id"] for f in FASI}
+        problemi += [f"{p.id}: unknown phase {p.fase!r}" for p in CATENA_ if p.fase not in fasi]
+    except ImportError as e:
+        problemi.append(f"sb_parole cannot be loaded: {e}")
+    return problemi
+
+
+def sabota_catalogo() -> list[str]:
+    ""
+
+
+
+
+    from dataclasses import replace
+
+    base = len(controlla())
+    mancati = []
+    primo = next(iter(ARTEFATTI))
+    scrittore = next(p for p in CATENA if p.scrive)
+    guasti = {
+        "artefatto_senza_modo": ({**ARTEFATTI, primo: replace(ARTEFATTI[primo], modo="")}, CATENA),
+        "modo_sconosciuto": ({**ARTEFATTI, primo: replace(ARTEFATTI[primo], modo="forse")}, CATENA),
+        "stadio_che_scrive_a_mano": (
+            ARTEFATTI,
+            [
+                replace(p, scrive=(*p.scrive, "correzioni_rq")) if p is scrittore else p
+                for p in CATENA
+            ],
+        ),
+        "deposito_che_non_e_storia": (
+            {**ARTEFATTI, primo: replace(ARTEFATTI[primo], deposito="contatti_uniti")},
+            CATENA,
+        ),
+
+        "chiave_su_un_file_non_suo": (
+            {
+                **ARTEFATTI,
+                "fatti_relazioni": replace(
+                    ARTEFATTI["fatti_relazioni"], chiave=(("l3/nlp/altro.parquet", ("fact_id",)),)
+                ),
+            },
+            CATENA,
+        ),
+    }
+    for nome, (artefatti, catena) in guasti.items():
+        if len(controlla(catena, artefatti)) <= base:
+            mancati.append(nome)
+    return mancati
 
 
 def perimetro(modo: str) -> list[Passo]:
@@ -1083,7 +2795,7 @@ def righe_perimetro(modo: str) -> list[str]:
     if fuori:
         voci = []
         for p in fuori:
-            marca = " (PAID)" if p.tipo == "pagato" else ""
+            marca = f" {MARCA_MODELLI}" if p.coi_modelli else ""
             voci.append(f"{p.id}{marca}")
         righe.append("Outside this command: " + " · ".join(voci))
 
@@ -1179,7 +2891,8 @@ def _save_l1_fingerprints(girati: set[str]) -> None:
 
         for source in L1_FINGERPRINT_SOURCES:
             L1Checkpoint(source, owner=L1_FINGERPRINT_OWNER).save()
-    except Exception as e:  # noqa: BLE001 — must never make a run fail
+
+    except Exception as e:  # noqa: BLE001
         log.warning("Orchestrator L1 fingerprints not saved: %s", e)
 
 
@@ -1228,6 +2941,14 @@ def _log_metrics(
     name: str, script_path: Path, status: str, elapsed: float, exit_code: int | None
 ) -> None:
     ""
+
+
+
+
+
+
+    contesto = _CONTESTO_MISURE.get(name, {})
+    stadio_id = contesto.get("stadio_id")
     try:
         from monitoring.pipeline_metrics import log_pipeline_run
 
@@ -1246,10 +2967,132 @@ def _log_metrics(
             status=status,
             duration_s=elapsed,
             exit_code=exit_code,
-            caller="orchestrator",
+
+            caller=_CHIAMANTE,
+            stadio_id=stadio_id,
+            lavoro=contesto.get("lavoro"),
+            seg_ratio_inizio=contesto.get("seg_ratio_inizio"),
+            seg_ratio_fine=_seg_ratio_adesso() if stadio_id else None,
+
+
+            run_id=_run_id_delle_misure(),
+            modo=_MODO_DEL_RUN,
         )
     except Exception:
         pass
+
+
+
+
+_MODO_DEL_RUN: str | None = None
+
+_RUN_ID_DEL_PROCESSO = f"{datetime.now():%Y%m%d-%H%M%S}-catena-{os.getpid()}"
+
+
+def _run_id_delle_misure() -> str:
+    ""
+    return os.environ.get("SBK_RUN_ID") or _RUN_ID_DEL_PROCESSO
+
+
+
+
+
+_CONTESTO_MISURE: dict[str, dict] = {}
+
+
+def _seg_ratio_adesso() -> float | None:
+    ""
+
+    try:
+        from pipeline_decorator import _seg_ratio
+    except Exception:  # noqa: BLE001
+        return None
+    return _seg_ratio()
+
+
+
+
+VARIABILE_CONTO_LAVORO = "SBK_CONTO_LAVORO"
+VARIABILE_STADIO_ID = "SBK_STADIO_ID"
+
+
+def _file_conto_lavoro(stadio_id: str) -> Path:
+    ""
+
+
+    nome = re.sub(r"[^A-Za-z0-9_.-]+", "_", stadio_id) + ".json"
+    run_dir, run_id = os.environ.get("SBK_RUN_DIR"), os.environ.get("SBK_RUN_ID")
+    if run_dir and run_id:
+        return Path(run_dir) / f"{run_id}.lavoro" / nome
+    return DATA_ROOT / "system" / "conto-lavoro" / nome
+
+
+def _stadio_id_di(name: str) -> str | None:
+    ""
+
+    for p in CATENA:
+        if p.nome == name:
+            return p.id
+    letture = (
+        L1_SCRIPTS_PRE,
+        L1_SCRIPTS_BASE,
+        L1_SCRIPTS_DEPENDENT,
+        L1_SCRIPTS_WA_DEEP,
+        L1_SCRIPTS_SPEAKERS,
+    )
+    if any(name in gruppo for gruppo in letture):
+        return f"l1:{name}"
+    return None
+
+
+def _ambiente_dello_stadio(stadio_id: str | None) -> dict | None:
+    ""
+
+    if not stadio_id:
+        return None
+    env = dict(os.environ)
+    env[VARIABILE_CONTO_LAVORO] = str(_file_conto_lavoro(stadio_id))
+    env[VARIABILE_STADIO_ID] = stadio_id
+
+
+    env.pop(VARIABILE_FILE_ATTESI, None)
+    if stadio_id in FILE_ATTESI:
+        env[VARIABILE_FILE_ATTESI] = os.pathsep.join(str(f) for f in FILE_ATTESI[stadio_id])
+    return env
+
+
+def _riga_del_lavoro(conto: dict | None) -> str:
+    ""
+    if not conto:
+        return ""
+    unita = conto.get("unita", "")
+    if conto.get("niente_di_nuovo"):
+        davanti = conto.get("davanti")
+        return (
+            f"[lavoro] nothing new ({davanti} {unita} checked)"
+            if davanti
+            else "[lavoro] nothing new"
+        )
+    parti = [f"{conto['fatti']} {unita} rifatti"]
+    if conto.get("davanti") is not None:
+        parti[0] += f" su {conto['davanti']}"
+    if conto.get("invariati") is not None:
+        parti.append(f"{conto['invariati']} uguali")
+    if conto.get("da_riprendere"):
+        parti.append(f"{conto['da_riprendere']} at the next run")
+    return "[lavoro] " + ", ".join(parti)
+
+
+def _conto_del_tentativo(stadio_id: str | None, t0: float) -> dict | None:
+    ""
+    if not stadio_id:
+        return None
+    try:
+        from conto_lavoro import leggi
+
+        return leggi(_file_conto_lavoro(stadio_id), non_prima_di=t0)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 
@@ -1262,6 +3105,8 @@ _SEGNALI_DA_FUORI = (-signal.SIGTERM, -signal.SIGINT, -signal.SIGKILL, -signal.S
 
 def _stop_chiesto_dall_app() -> bool:
     ""
+
+
     run_dir, run_id = os.environ.get("SBK_RUN_DIR"), os.environ.get("SBK_RUN_ID")
     return bool(run_dir and run_id and (Path(run_dir) / f"{run_id}.ferma").exists())
 
@@ -1395,7 +3240,8 @@ def _marcatori_stderr() -> tuple[str, ...]:
         from conio import MARCATORE
 
         return (*base, MARCATORE)
-    except Exception:  # noqa: BLE001 — the filter must work even without it
+
+    except Exception:  # noqa: BLE001
         return base
 
 
@@ -1782,17 +3628,25 @@ def _durata_tipica(name: str) -> float | None:
     return _DURATE_TIPICHE.get(name)
 
 
+def _scritto_o_invariato(f: Path, t0: float, invariati: list[str]) -> bool:
+    ""
+
+    if not f.exists() or f.stat().st_size == 0:
+        return False
+    return f.stat().st_mtime >= t0 - 1 or any(str(f) in r for r in invariati)
+
+
 def _controlla_lo_stadio(name: str, t0: float, elapsed: float, result) -> None:
     ""
     uscita = f"{result.stdout or ''}\n{result.stderr or ''}"
-    niente_da_fare = bool(_RE_NIENTE_DA_FARE.search(uscita))
+    righe = uscita.splitlines()
+    invariati = [r for r in righe if RIGA_INVARIATO in r]
+    niente_da_fare = bool(
+        _RE_NIENTE_DA_FARE.search("\n".join(r for r in righe if RIGA_INVARIATO not in r))
+    )
     pid = next((p.id for p in CATENA if p.nome == name), None)
     if pid in FILE_ATTESI and not niente_da_fare:
-        mancano = [
-            f.name
-            for f in FILE_ATTESI[pid]
-            if not f.exists() or f.stat().st_size == 0 or f.stat().st_mtime < t0 - 1
-        ]
+        mancano = [f.name for f in FILE_ATTESI[pid] if not _scritto_o_invariato(f, t0, invariati)]
         if mancano:
             _CONTROLLI_DEL_RUN["senza_file"].append(f"{name} ({', '.join(mancano)})")
             log.error(
@@ -1825,10 +3679,15 @@ def _wait_and_budget(step_name: str):
             check_interval,
             pressure,
             shared_state,
-            wait_for_headroom,
         )
+        from sbk_resources import wait_for_headroom as _attesa_di_sbk_resources
     except ImportError:
         return None
+
+    def wait_for_headroom(**argomenti):
+
+
+        return _aspetta_spazio(_attesa_di_sbk_resources, **argomenti)
 
     st = shared_state()
     log.info("  [resources] %s", st)
@@ -1892,6 +3751,138 @@ def _guardiano_solo_pericolo() -> bool:
         return False
 
 
+
+
+
+
+
+
+
+
+
+_CHIUSURA = {"attive": 0, "contate": 0, "stop": False, "rimanda": 0}
+
+_SEGNALI_COME_CTRL_C = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+
+
+
+
+_FETTA_STOP_S = 0.5
+
+
+def _come_un_ctrl_c(_sig, _frame) -> None:
+    ""
+
+
+
+
+    _CHIUSURA["stop"] = True
+    if _CHIUSURA["attive"]:
+        _CHIUSURA["contate"] += 1
+        return
+    if _CHIUSURA["rimanda"]:
+        return
+    raise KeyboardInterrupt
+
+
+def _stop_chiesto() -> bool:
+    ""
+    return _CHIUSURA["stop"] and not os.environ.get("SBK_RUN_ID")
+
+
+def _aspetta_o_fermati(secondi: float) -> None:
+    ""
+
+
+
+
+
+    if os.environ.get("SBK_RUN_ID"):
+        time.sleep(secondi)
+        return
+    fine = time.monotonic() + secondi
+    resta = secondi
+    while resta > 0:
+        if _stop_chiesto():
+            raise KeyboardInterrupt
+        fetta = min(resta, _FETTA_STOP_S)
+        time.sleep(fetta)
+
+
+        resta = min(resta - fetta, fine - time.monotonic())
+
+
+def _aspetta_spazio(wait_for_headroom, *, timeout_s: float, poll_s: float, **soglia) -> bool:
+    ""
+
+
+
+    import threading
+
+    if threading.current_thread() is threading.main_thread() or os.environ.get("SBK_RUN_ID"):
+        return wait_for_headroom(timeout_s=timeout_s, poll_s=poll_s, **soglia)
+    fine = time.monotonic() + timeout_s
+    while True:
+
+
+        if wait_for_headroom(poll_s=0, timeout_s=0, **soglia):
+            return True
+        if time.monotonic() >= fine:
+            return False
+        _aspetta_o_fermati(poll_s)
+
+
+def _comunica_o_fermati(proc, timeout: float):
+    ""
+
+
+
+
+    fine = time.monotonic() + timeout
+    while True:
+        try:
+            return proc.communicate(timeout=min(fine - time.monotonic(), _FETTA_STOP_S))
+        except subprocess.TimeoutExpired:
+            if time.monotonic() >= fine:
+                raise
+            if _stop_chiesto():
+                raise KeyboardInterrupt from None
+
+
+def _prendi_segnali_da_fuori() -> tuple[str, ...]:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+    import threading
+
+
+    if os.environ.get("SBK_RUN_ID") or threading.current_thread() is not threading.main_thread():
+        return ()
+    presi = []
+    for sig in _SEGNALI_COME_CTRL_C:
+        attuale = signal.getsignal(sig)
+        if sig == signal.SIGINT and attuale is not signal.default_int_handler:
+            continue
+        if sig == signal.SIGHUP and attuale == signal.SIG_IGN:
+            continue
+        signal.signal(sig, _come_un_ctrl_c)
+        presi.append(sig.name)
+    return tuple(presi)
+
+
 def _run_guarded(cmd: list[str], *, timeout: int, budget, name: str):
     ""
 
@@ -1909,8 +3900,11 @@ def _run_guarded(cmd: list[str], *, timeout: int, budget, name: str):
 
 
 
+
+
+    env = _CONTESTO_MISURE.get(name, {}).get("env")
     if budget is None:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
 
     import threading
 
@@ -1918,13 +3912,13 @@ def _run_guarded(cmd: list[str], *, timeout: int, budget, name: str):
 
 
 
-
-
-    proc = subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
-    )
-    state = {"peak": 0, "killed": None}
+    state = {"peak": 0, "killed": None, "chiudo": False}
     stop = threading.Event()
+    nel_principale = threading.current_thread() is threading.main_thread()
+
+
+    dall_app = bool(os.environ.get("SBK_RUN_ID"))
+    conta = nel_principale and not dall_app
 
     def _al_gruppo(sig) -> bool:
         ""
@@ -1945,12 +3939,25 @@ def _run_guarded(cmd: list[str], *, timeout: int, budget, name: str):
 
     def _fino_a(sigs: tuple) -> None:
         ""
+
+
+
+
+
+
         for sig, wait_s in sigs:
             if not _al_gruppo(sig):
                 return
             deadline = time.time() + wait_s
-            while time.time() < deadline and _gruppo_vivo():
-                time.sleep(0.5)
+            while True:
+                try:
+                    if time.time() >= deadline or not _gruppo_vivo():
+                        break
+                    time.sleep(0.5)
+                except KeyboardInterrupt:
+                    if dall_app:
+                        raise
+                    _CHIUSURA["contate"] += 1
 
     def _terminate(reason: str):
         ""
@@ -1965,13 +3972,18 @@ def _run_guarded(cmd: list[str], *, timeout: int, budget, name: str):
 
 
         if os.environ.get("SBK_RUN_ID"):
+
+            stop.set()
             return
+
+
+        state["chiudo"] = True
         _fino_a(
             (
                 (signal.SIGCONT, 0),
                 (signal.SIGINT, 10),
                 (signal.SIGTERM, 10),
-                (signal.SIGKILL, 0),
+                (signal.SIGKILL, 5),
             )
         )
 
@@ -1992,12 +4004,40 @@ def _run_guarded(cmd: list[str], *, timeout: int, budget, name: str):
 
 
         avvisato = 0
+
+        al_chiudo = None
         while not stop.wait(_GUARDIA_OGNI_S):
             if proc.poll() is not None:
                 return
             fp = tree_footprint(proc.pid)
             state["peak"] = max(state["peak"], fp)
             seg = pressure().seg_ratio
+
+            if state["chiudo"]:
+
+
+
+
+
+
+
+
+                if al_chiudo is None:
+                    al_chiudo = fp
+                elif fp > al_chiudo and (seg >= SEG_CRITICAL or (fp > hard and not solo_pericolo)):
+                    log.error(
+                        "  [resources] '%s' is still growing while closing (%.1f GB, %.1f at the start) with the Mac in danger or "
+                        "over the limit — SIGKILL now",
+                        name,
+                        fp / 1024**3,
+                        al_chiudo / 1024**3,
+                    )
+                    _al_gruppo(signal.SIGKILL)
+                    return
+                if frozen_at is not None:
+                    _al_gruppo(signal.SIGCONT)
+                    frozen_at, frozen_why = None, None
+                continue
 
             if frozen_at is None:
 
@@ -2064,10 +4104,55 @@ def _run_guarded(cmd: list[str], *, timeout: int, budget, name: str):
                     _terminate("pressione")
                     return
 
-    t = threading.Thread(target=_guard, daemon=True)
-    t.start()
+
+
+
+
+
+
+
+
+
+    if _stop_chiesto():
+        raise KeyboardInterrupt
+    if conta:
+        _CHIUSURA["rimanda"] += 1
     try:
-        out, err = proc.communicate(timeout=timeout)
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+            env=env,
+        )
+    except BaseException as guasto:
+        if conta:
+            _CHIUSURA["rimanda"] -= 1
+
+
+        if _stop_chiesto() and not isinstance(guasto, KeyboardInterrupt):
+            raise KeyboardInterrupt from guasto
+        raise
+    try:
+        if conta:
+            _CHIUSURA["rimanda"] -= 1
+
+
+
+
+
+        if _stop_chiesto():
+            raise KeyboardInterrupt
+        t = threading.Thread(target=_guard, daemon=True)
+        t.start()
+
+
+
+        if dall_app:
+            out, err = proc.communicate(timeout=timeout)
+        else:
+            out, err = _comunica_o_fermati(proc, timeout)
     except subprocess.TimeoutExpired:
 
 
@@ -2079,17 +4164,57 @@ def _run_guarded(cmd: list[str], *, timeout: int, budget, name: str):
 
 
 
-        stop.set()
-        log.error("  [resources] '%s' over the timeout — TERMINATING the process", name)
-        _terminate("timeout")
+
+
+
+
+        if conta:
+            _CHIUSURA["attive"] += 1
+        contate = _CHIUSURA["contate"]
         try:
-            proc.communicate(timeout=30)
-        except subprocess.TimeoutExpired:
-            log.error("  [resources] '%s' does not close even after KILL", name)
+            if dall_app:
+                stop.set()
+            else:
+                state["chiudo"] = True
+            log.error("  [resources] '%s' over the timeout — TERMINATING the process", name)
+            _terminate("timeout")
+            try:
+                proc.communicate(timeout=30)
+            except subprocess.TimeoutExpired:
+                log.error("  [resources] '%s' does not close even after KILL", name)
+        finally:
+            if conta:
+                _CHIUSURA["attive"] -= 1
+            stop.set()
+        if _CHIUSURA["contate"] > contate:
+            log.warning(
+                "  [resources] '%s': %d interruptions during the closing for the timeout, counted: the run stops",
+                name,
+                _CHIUSURA["contate"] - contate,
+            )
+            raise KeyboardInterrupt from None
         raise
     except BaseException:
-        stop.set()
-        _inoltra_interruzione()
+
+
+
+
+
+        if conta:
+            _CHIUSURA["attive"] += 1
+        contate = _CHIUSURA["contate"]
+        try:
+            _inoltra_interruzione()
+        finally:
+            if conta:
+                _CHIUSURA["attive"] -= 1
+            stop.set()
+        if _CHIUSURA["contate"] > contate:
+            log.warning(
+                "  [resources] '%s': %d signals during the closing, counted: the ladder has reached the end",
+                name,
+                _CHIUSURA["contate"] - contate,
+            )
         raise
     finally:
         stop.set()
@@ -2113,16 +4238,6 @@ def _run_guarded(cmd: list[str], *, timeout: int, budget, name: str):
 
 
 
-_FERMATA_TENTATIVI = {
-    "memoria_pressione": 4,
-    "memoria_budget": 3,
-    "lock": 5,
-    "timeout": 2,
-    "fallito": 2,
-    "errore": 2,
-    # exit 78 (EX_CONFIG): something is missing that a retry cannot bring (e.g. no embedding model offline)
-    "configurazione": 1,
-}
 # What the log prints for each class (the codes above stay internal).
 CLASSI_EN = {
     "memoria_pressione": "memory pressure",
@@ -2135,6 +4250,42 @@ CLASSI_EN = {
 }
 # A stage exits with this code when it cannot run on this machine as it is set up (sysexits EX_CONFIG).
 EXIT_CONFIGURAZIONE = 78
+
+_FERMATA_TENTATIVI = {
+    "memoria_pressione": 4,
+    "memoria_budget": 3,
+    "lock": 5,
+    "timeout": 2,
+    "fallito": 2,
+    "errore": 2,
+    # exit 78 (EX_CONFIG): something is missing that a retry cannot bring (e.g. no embedding model offline)
+    "configurazione": 1,
+
+
+    "abbonamento": 1,
+
+    "abbonamento_non_parte": 1,
+
+    "abbonamento_tempo": 1,
+
+    "abbonamento_guasti": 1,
+
+
+    "porta_chiusa": 1,
+
+
+    "aspetta_indice": 1,
+}
+
+
+_ULTIMA_CLASSE: dict[str, str] = {}
+
+_FERMI_PER_CREDITI: set[str] = set()
+
+_RIMANDI: dict[str, list[str]] = {}
+
+
+_PERSONE: dict[str, list[str]] = {}
 _FERMATA_ATTESA_S = {
     "memoria_pressione": 30,
     "memoria_budget": 30,
@@ -2142,7 +4293,43 @@ _FERMATA_ATTESA_S = {
     "timeout": 60,
     "fallito": 30,
     "errore": 30,
+
+
+
+    "abbonamento": 0,
+    "abbonamento_non_parte": 0,
+    "abbonamento_tempo": 0,
+    "abbonamento_guasti": 0,
+    "porta_chiusa": 0,
+    "aspetta_indice": 0,
+    # SBK's class for a missing or wrong configuration: one attempt, no wait
+    "configurazione": 0,
 }
+
+
+_ULTIMI_TENTATIVI: dict[str, tuple[int, int]] = {}
+
+
+_ULTIMA_PORTA: dict[str, dict] = {}
+
+
+_RE_PORTA = re.compile(
+    re.escape(MARCA_PORTA_CHIUSA)
+    + r": (?P<file>\S+) (?:perderebbe|would lose) (?P<perse>\d+) (?:righe su|rows out of) (?P<tot>\d+)"
+)
+
+
+def _porta_dall_uscita(testo: str, exit_code) -> dict:
+    ""
+    m = _RE_PORTA.search(testo or "")
+    if not m:
+        return {"file": "", "perse": None, "tot": None, "exit": exit_code}
+    return {
+        "file": m["file"],
+        "perse": int(m["perse"]),
+        "tot": int(m["tot"]),
+        "exit": exit_code,
+    }
 
 
 def run_script(
@@ -2165,11 +4352,26 @@ def run_script(
         log.error(f"Script not found: {script_path}")
         return False
 
+    _ULTIMI_TENTATIVI.pop(name, None)
+    _ULTIMA_PORTA.pop(name, None)
+    _RIMANDI.pop(name, None)
+
+    _PERSONE.pop(name, None)
+    _FERMI_PER_CREDITI.discard(name)
     classe = ""
     dal_iso = datetime.now(UTC).isoformat()
     for tentativo in range(1, max(_FERMATA_TENTATIVI.values()) + 1):
+
+
+        if _stop_chiesto():
+            raise KeyboardInterrupt
         ok, classe = _run_script_una_volta(
             name, script_path, extra_args, expected_output, timeout_s=timeout_s
+        )
+        _ULTIMA_CLASSE[name] = "" if ok else classe
+        _ULTIMI_TENTATIVI[name] = (
+            tentativo,
+            tentativo if ok else _FERMATA_TENTATIVI.get(classe, 2),
         )
         if ok:
             if tentativo > 1:
@@ -2206,8 +4408,50 @@ def run_script(
             consentiti,
             attesa,
         )
-        time.sleep(attesa)
+        _aspetta_o_fermati(attesa)
     return False
+
+
+def _senza_abbonamento(result) -> bool:
+    ""
+
+
+    testo = f"{getattr(result, 'stdout', '') or ''}\n{getattr(result, 'stderr', '') or ''}".lower()
+    return _ha_marca(testo, MARCA_NESSUN_ABBONAMENTO)
+
+
+def _fermo_per_tempo(result) -> bool:
+    ""
+
+
+    testo = f"{getattr(result, 'stdout', '') or ''}\n{getattr(result, 'stderr', '') or ''}".lower()
+    return _ha_marca(testo, MARCA_TEMPO_ABBONAMENTO)
+
+
+def _fermo_per_guasti(result) -> bool:
+    ""
+
+    testo = f"{getattr(result, 'stdout', '') or ''}\n{getattr(result, 'stderr', '') or ''}".lower()
+    return _ha_marca(testo, MARCA_GUASTI_ABBONAMENTO)
+
+
+def _aspetta_l_indice_audio(result) -> bool:
+    ""
+
+    testo = f"{getattr(result, 'stdout', '') or ''}\n{getattr(result, 'stderr', '') or ''}".lower()
+    return _ha_marca(testo, MARCA_ASPETTA_INDICE_AUDIO)
+
+
+def _esecutore_non_parte(result) -> bool:
+    ""
+    testo = f"{getattr(result, 'stdout', '') or ''}\n{getattr(result, 'stderr', '') or ''}".lower()
+    return _ha_marca(testo, MARCA_ESECUTORE_NON_PARTE)
+
+
+def _fermo_per_crediti(result) -> bool:
+    ""
+    testo = f"{getattr(result, 'stdout', '') or ''}\n{getattr(result, 'stderr', '') or ''}".lower()
+    return _ha_marca(testo, MARCA_CREDITI_USO)
 
 
 def _cede_per_memoria(result) -> bool:
@@ -2247,32 +4491,32 @@ def _run_script_una_volta(
 
 
 
-    dal_chiamante = timeout_s is not None
-    if dal_chiamante:
-        log.info("  Timeout for this step: %.1f h (L1 read cap)", timeout_s / 3600)
+    if timeout_s is not None and any(p.nome == name and p.coi_modelli for p in CATENA):
+
+        log.info(
+            "  Timeout di questo step: %.1f h (il tempo dato allo stadio piu' il margine per chiudere)",
+            timeout_s / 3600,
+        )
+    elif timeout_s is not None:
+
+        try:
+            t_l1 = tetto_l1(name)
+            base_l1 = f": {t_l1.base}" if t_l1.secondi == timeout_s else ""
+
+        except Exception:  # noqa: BLE001
+            base_l1 = ""
+        log.info(
+            "  Timeout di questo step: %.1f h (tetto della lettura L1%s)", timeout_s / 3600, base_l1
+        )
     else:
-        timeout_s = _timeout_step(name)
-    if not dal_chiamante and timeout_s != STEP_TIMEOUT_DEFAULT_S:
-
-
-
-
-
-        misurato = STEP_DURATA_MISURATA_S.get(name)
-        if name in STEP_TIMEOUT_OVERRIDE_S or misurato is None:
-            log.info(
-                "  Timeout for this step: %.1f h (cap declared in STEP_TIMEOUT_OVERRIDE_S)",
-                timeout_s / 3600,
-            )
+        passo = next((p for p in CATENA if p.nome == name), None)
+        if passo is None:
+            timeout_s = STEP_TIMEOUT_DEFAULT_S
+            log.info("  Timeout di questo step: %.1f h (il numero di oggi)", timeout_s / 3600)
         else:
-            misura, dove = misurato
-            log.info(
-                "  Timeout for this step: %.1f h (%dx the measured duration of %d s — %s)",
-                timeout_s / 3600,
-                STEP_TIMEOUT_MARGINE,
-                misura,
-                dove,
-            )
+            tetto = tetto_di(passo)
+            timeout_s = tetto.secondi
+            log.info("  Timeout di questo step: %.1f h (%s)", timeout_s / 3600, tetto.base)
 
 
 
@@ -2282,15 +4526,81 @@ def _run_script_una_volta(
     t0 = time.time()
     status = "completed"
     exit_code = None
+
+
+    stadio_id = _stadio_id_di(name)
+    _CONTESTO_MISURE[name] = {
+        "stadio_id": stadio_id,
+        "seg_ratio_inizio": _seg_ratio_adesso() if stadio_id else None,
+
+        "env": _ambiente_dello_stadio(stadio_id),
+    }
     try:
         result = _run_guarded(cmd, timeout=timeout_s, budget=_budget, name=name)
         elapsed = time.time() - t0
         exit_code = result.returncode
+        _CONTESTO_MISURE[name]["lavoro"] = _conto_del_tentativo(stadio_id, t0)
 
 
         if result.stdout:
             for line in result.stdout.strip().split("\n")[-20:]:
                 log.info(f"  {line}")
+        if result.returncode == EXIT_LOCK_ATTIVO and _senza_abbonamento(result):
+
+
+
+            log.warning(
+                "  FERMO PER L'ABBONAMENTO (exit 75) dopo %.1f s: nessun abbonamento da prestare, quello letto "
+                "resta e il giro dopo riprende",
+                elapsed,
+            )
+            _mostra_stderr(name, result.stderr, fallito=False)
+            _log_metrics(name, script_path, "senza_abbonamento", elapsed, exit_code)
+            return False, "abbonamento"
+        if result.returncode == EXIT_LOCK_ATTIVO and _fermo_per_tempo(result):
+
+
+            log.warning(
+                "  RIPRENDE AL GIRO DOPO (exit 75) dopo %.1f s: %s",
+                elapsed,
+                DETTAGLIO_TEMPO_ABBONAMENTO,
+            )
+            _mostra_stderr(name, result.stderr, fallito=False)
+            _log_metrics(name, script_path, "riprende", elapsed, exit_code)
+            return False, "abbonamento_tempo"
+        if result.returncode == EXIT_LOCK_ATTIVO and _aspetta_l_indice_audio(result):
+
+
+
+            log.warning(
+                "  RIPRENDE AL GIRO DOPO (exit 75) dopo %.1f s: %s",
+                elapsed,
+                DETTAGLIO_ASPETTA_INDICE_AUDIO,
+            )
+            _mostra_stderr(name, result.stderr, fallito=False)
+            _log_metrics(name, script_path, "riprende", elapsed, exit_code)
+            return False, "aspetta_indice"
+        if result.returncode == 1 and _fermo_per_guasti(result):
+
+
+            log.warning(
+                "  RIPRENDE AL GIRO DOPO (exit 1) dopo %.1f s: %s",
+                elapsed,
+                DETTAGLIO_GUASTI_ABBONAMENTO,
+            )
+            _mostra_stderr(name, result.stderr, fallito=False)
+            _log_metrics(name, script_path, "riprende", elapsed, exit_code)
+            return False, "abbonamento_guasti"
+        if result.returncode == 2 and _esecutore_non_parte(result):
+            log.error(
+                "  THE SUBSCRIPTION EXECUTOR DOES NOT START (exit 2) after %.1f s: the reason is in the log below",
+                elapsed,
+            )
+            _mostra_stderr(name, result.stderr, fallito=True)
+            _log_metrics(name, script_path, "esecutore_non_parte", elapsed, exit_code)
+            if _fermo_per_crediti(result):
+                _FERMI_PER_CREDITI.add(name)
+            return False, "abbonamento_non_parte"
         if result.returncode == EXIT_LOCK_ATTIVO and _cede_per_memoria(result):
 
 
@@ -2340,6 +4650,23 @@ def _run_script_una_volta(
                     "memory_kill",
                 )
                 return False, f"memoria_{ucciso}"
+            if MARCA_PORTA_CHIUSA in f"{result.stdout or ''}\n{result.stderr or ''}":
+
+
+
+
+
+                _ULTIMA_PORTA[name] = _porta_dall_uscita(
+                    f"{result.stdout or ''}\n{result.stderr or ''}", exit_code
+                )
+                log.error(
+                    "  GATE CLOSED (exit %s) after %.1f s: the file did not go down, it stayed as it was",
+                    exit_code,
+                    elapsed,
+                )
+                _mostra_stderr(name, result.stderr, fallito=True)
+                _log_metrics(name, script_path, "porta_chiusa", elapsed, exit_code)
+                return False, "porta_chiusa"
             log.error(f"  FAILED (exit {result.returncode}) in {elapsed:.1f}s")
             _mostra_stderr(name, result.stderr, fallito=True)
             status = "failed"
@@ -2359,15 +4686,14 @@ def _run_script_una_volta(
                     extra={
                         "status": "resolved",
                         "resolved_at": datetime.now(UTC).isoformat(),
+
+
                         "resolution_note": "stopped on request from the app",
                     }
                     if chiesto
                     else None,
                 )
                 return False, "fallito"
-
-
-
             if result.returncode == EXIT_CONFIGURAZIONE:
                 # Deterministic: the same run fails the same way, so it is not retried.
                 _dlq_add_failure(
@@ -2380,7 +4706,8 @@ def _run_script_una_volta(
                 return False, "configurazione"
             try:
                 from conio import MARCATORE as conio
-            except Exception:  # noqa: BLE001 — without the module the usual type remains
+
+            except Exception:  # noqa: BLE001
                 conio = ""
             _dlq_add_failure(
                 name,
@@ -2392,10 +4719,17 @@ def _run_script_una_volta(
             return False, "fallito"
 
         log.info(f"  OK in {elapsed:.1f}s")
+        if riga := _riga_del_lavoro(_CONTESTO_MISURE[name].get("lavoro")):
+            log.info("  %s", riga)
         try:
             _controlla_lo_stadio(name, t0, elapsed, result)
-        except Exception as e:  # noqa: BLE001 — a check that breaks does not make a closed stage dead
+
+        except Exception as e:  # noqa: BLE001
             log.warning("  end-of-stage checks not done: %s", e)
+
+        _RIMANDI[name] = righe_rimandate(f"{result.stdout or ''}\n{result.stderr or ''}")
+
+        _PERSONE[name] = righe_persona(f"{result.stdout or ''}\n{result.stderr or ''}")
 
 
 
@@ -2443,7 +4777,8 @@ def _registra_nel_budget(name: str, budget):
         posto = Lease(f"pipeline:{name}", need_frac=frac, klass="pipeline")
         posto.registra(frac)
         return posto
-    except Exception as e:  # noqa: BLE001 — the shared budget is a bonus: the step starts anyway
+
+    except Exception as e:  # noqa: BLE001
         log.warning("  [resources] slot in shared budget not registered: %s", e)
         return None
 
@@ -2486,7 +4821,7 @@ def _allarme_silenzio_kb() -> None:
             "  ⛔ The knowledge store has not received data for %.0f days (threshold %d). "
             "Ingestion idle. What to do: "
             "uv run python tools/cross-source/xs-pipeline-run.py --ingest "
-            "(free, rereads the sources already on disk) or --all (includes the two "
+            "(free, rereads the sources already on disk) or --all (includes the "
             "paid stages, asks for consent).",
             giorni,
             KB_SILENZIO_GIORNI,
@@ -2589,6 +4924,118 @@ NOTE_FONTI_VECCHIE = {
     "step chiusi in meno di un decimo del solito": "steps too fast",
     "step chiusi con righe di errore": "steps closed with errors in the registry",
 }
+
+
+
+
+
+NOTA_RIMANDATI = "parts postponed to the next run"
+NOTE_FONTI[NOTA_RIMANDATI] = "parti rimandate"
+PREFISSI_RIMANDATO = ("rimandato al giro dopo:", "postponed to the next run:")
+_RE_LOTTO_ASPETTA = re.compile(r"\bil lotto \S+ aspetta \d+ letture\b")
+
+
+def righe_rimandate(testo: str) -> list[str]:
+    ""
+
+    fuori: list[str] = []
+    for riga in (testo or "").splitlines():
+        riga = riga.strip()
+        prefisso = next((p for p in PREFISSI_RIMANDATO if riga.lower().startswith(p)), None)
+        if prefisso:
+            fuori.append(riga[len(prefisso) :].strip())
+        elif m := _RE_LOTTO_ASPETTA.search(riga):
+            fuori.append(m.group(0))
+    return list(dict.fromkeys(x for x in fuori if x))
+
+
+
+
+
+
+
+NOTA_PERSONA = "cose che aspettano una persona"
+NOTE_FONTI[NOTA_PERSONA] = "cose che aspettano una persona"
+
+
+
+NOTA_DEPOSITO = "conii fermati al deposito in questo giro"
+NOTE_FONTI[NOTA_DEPOSITO] = "conii al deposito"
+PREFISSI_PERSONA = ("aspetta una persona:", "waiting for a person:")
+
+
+def righe_persona(testo: str) -> list[str]:
+    ""
+
+    fuori: list[str] = []
+    for riga in (testo or "").splitlines():
+        riga = riga.strip()
+        prefisso = next((p for p in PREFISSI_PERSONA if riga.lower().startswith(p)), None)
+        if prefisso:
+            fuori.append(riga[len(prefisso) :].strip())
+    return list(dict.fromkeys(x for x in fuori if x))
+
+
+def righe_unite(per_stadio: dict[str, list[str]]) -> dict[str, list[str]]:
+    ""
+
+
+
+
+    unite: dict[str, list[str]] = {}
+    for pid, righe in per_stadio.items():
+        for r in righe:
+            stadi = unite.setdefault(r, [])
+            if pid not in stadi:
+                stadi.append(pid)
+    return unite
+
+
+def nota_unita(nota: str, per_stadio: dict[str, list[str]]) -> str:
+    ""
+
+    return f"{nota}: {', '.join(per_stadio)} — " + "; ".join(
+        f"{', '.join(stadi)}: {frase}" for frase, stadi in righe_unite(per_stadio).items()
+    )
+
+
+@dataclass(frozen=True)
+class FuoriDalRun:
+    ""
+
+
+    chiave: str
+    cosa: str
+    perche: str
+
+
+
+
+
+FUORI_DAL_RUN: tuple[FuoriDalRun, ...] = (
+    FuoriDalRun(
+        "taglio_lunghe",
+        "cutting recordings of three hours and more (tools/plaud/pl_lunghe.py)",
+        "stays manual, because it uploads new pieces to Plaud and a write like that is decided by hand",
+    ),
+    FuoriDalRun(
+        "meet_senza_testo",
+        "Meet videos without text",
+        "the run does not download or transcribe them, only those that already have a text come in",
+    ),
+    FuoriDalRun(
+        "pulizia_catena",
+        "cleaning the chain of wrong or useless texts (tools/audio/au-catena-pulizia.py)",
+        "stays manual, because it sets aside rows already written in the search, in the facts and in the KB",
+    ),
+    FuoriDalRun(
+        "voci_solo_plaud",
+        "separate voices and readings of who speaks for the tools other than Plaud",
+        "Tactiq, Attio, Gemini, Meet, memos and mail keep the names of their own platform",
+    ),
+)
+
+
 AVVISO_PRIMA = "before starting"
 # Prefix written by older versions, still recognised when old run logs are read.
 AVVISI_PRIMA_VECCHI = ("prima di partire",)
@@ -2630,13 +5077,28 @@ def _fonti_non_indicizzate() -> dict[str, str]:
     return {str(k): str(v) for k, v in fonti.items()} if isinstance(fonti, dict) else {}
 
 
+
+
+_RE_VOCE_UNITA = re.compile(r"(?:^|; )[a-z0-9_]+(?:, [a-z0-9_]+)*: ")
+
+
 def _coda_note(note: list[str]) -> str:
     ""
-    pezzi = []
+
+
+
     etichette = {**NOTE_FONTI_VECCHIE, **NOTE_FONTI}
+    pezzi = []
     for nota in note:
         inizio = next((k for k in etichette if nota.startswith(k)), None)
-        if inizio:
+        if inizio == NOTA_DEPOSITO:
+
+            m = re.match(r"\s*:?\s*(\d+)", nota[len(inizio) :])
+            pezzi.append(f" · {NOTE_FONTI[inizio]}: {m.group(1) if m else '?'}")
+        elif inizio in (NOTA_PERSONA, NOTA_RIMANDATI) and " — " in nota:
+            voci = nota.split(" — ", 1)[1]
+            pezzi.append(f" · {NOTE_FONTI[inizio]}: {len(_RE_VOCE_UNITA.findall(voci))}")
+        elif inizio:
             elenco = nota[len(inizio) :].lstrip(": ").split(" (", 1)[0].split(" — ", 1)[0]
             n = len([x for x in elenco.split(",") if x.strip()])
             pezzi.append(f" · {etichette[inizio]}: {n}")
@@ -2668,11 +5130,28 @@ def _avvisi_estrazione() -> list[str]:
         return [f"extraction safeguards NOT read ({type(e).__name__})"]
     st = (d.get("stats") or {}) if isinstance(d, dict) else {}
     fuori = []
+
     conio = st.get("conio") or {}
     if conio.get("rosso"):
         fuori.append("CONIO GATE RED: " + str(conio.get("perche") or ""))
+    try:
+        dep_righe, dep_fatti = (
+            int(st.get("depositate_righe") or 0),
+            int(st.get("depositati_fatti") or 0),
+        )
+    except (TypeError, ValueError):
+        dep_righe = dep_fatti = 0
+    if dep_righe:
+        fuori.append(
+            f"{NOTA_DEPOSITO}: {dep_righe} rows with {dep_fatti} facts, in knowledge/deposito/fatti.jsonl. They are not in the "
+            "brain and no stage rereads them on its own: uv run python tools/deposito.py --riepilogo "
+            "~/.sbk-data/knowledge/deposito/fatti.jsonl"
+        )
     for riga in fuori:
-        log.error("  ⛔ %s", riga)
+        if riga.startswith(NOTA_DEPOSITO):
+            log.warning("  ○ %s", riga)
+        else:
+            log.error("  ⛔ %s", riga)
     return fuori
 
 
@@ -2710,7 +5189,7 @@ def _avviso_l1_non_aggiornato(mode: str) -> None:
     log.info(
         "  To reread the sources from the L0 files already on disk: "
         "uv run python tools/cross-source/xs-pipeline-run.py --ingest "
-        "(or --all, which also includes the two paid stages)."
+        "(or --all, which also includes the paid stages)."
     )
 
 
@@ -2723,11 +5202,11 @@ def _avviso_l1_non_aggiornato(mode: str) -> None:
 
 
 
-L0_CARTELLA_DIVERSA = {
-    "email": "emails",
-    "calendar": "calendars",
-    "voicememos": "voice-memos",
-}
+
+
+import sorgenti as _registro_l0  # noqa: E402
+
+L0_CARTELLA_DIVERSA = _registro_l0.CARTELLA_L0_DIVERSA
 
 
 L0_MAX_FILE_SCANSIONATI = 4000
@@ -2772,6 +5251,11 @@ NON_E_DATO = (
     "*-to-scrape.json",
     "*.bak",
     "*.backup*",
+
+
+    "*.sqlite-shm",
+    "*.sqlite-wal",
+    "*.sqlite-journal",
 )
 
 
@@ -2829,11 +5313,68 @@ def eta_l0() -> dict[str, float | None]:
 
 
 
-    sorgenti = sorted({*L1_SCRIPTS_PRE, *L1_SCRIPTS_BASE, *L1_SCRIPTS_DEPENDENT})
+
+
+
+
+
+    sorgenti = sorted({*L1_SCRIPTS_PRE, *L1_SCRIPTS_BASE, *L1_SCRIPTS_DEPENDENT, *_reg.attive()})
     if ENABLED_SOURCES:
         # enabled_sources set: the age of the sources it lists only (empty = every source).
         sorgenti = sorted(_solo_abilitate(dict.fromkeys(sorgenti), set()))
-    return {s: _eta_di(s, _reg) for s in sorgenti}
+    misure = {s: _eta_di(s, _reg) for s in sorgenti}
+    if "attio" in misure:
+        misure["attio"] = _eta_attio(misure["attio"])
+    return misure
+
+
+def _spazi_attio() -> list[str]:
+    ""
+
+
+
+    try:
+        if str(_TOOLS_DIR / "attio") not in sys.path:
+            sys.path.insert(0, str(_TOOLS_DIR / "attio"))
+        import at_spazi
+
+        cartelle = [s.cartella for s in at_spazi.spazi()]
+    except Exception as e:  # noqa: BLE001 - the age is still given, with the main folder only
+        log.debug("Attio spaces not read (%s): only attio/ is measured", e)
+        cartelle = []
+    return ["attio", *[c for c in cartelle if c != "attio"]]
+
+
+def eta_spazi_attio() -> dict[str, float | None]:
+    ""
+
+
+
+
+    import sorgenti as _reg
+
+    modelli = _reg.dato_di("attio")
+    fuori: dict[str, float | None] = {}
+    for cartella in _spazi_attio():
+        radice = DATA_ROOT / cartella
+        tempi = [f.stat().st_mtime for f in _reg.file_del_dato(radice, modelli) if _e_dato(f)]
+        fuori[cartella] = max(tempi) if tempi else None
+    return fuori
+
+
+def _eta_attio(principale: float | None) -> float | None:
+    ""
+
+
+
+
+    try:
+        spazi = eta_spazi_attio()
+    except Exception as e:  # noqa: BLE001 - the measure stays at the main folder
+        log.debug("age of the Attio spaces not measured (%s)", e)
+        return principale
+    con_dato = [m for m in spazi.values() if m is not None]
+    return min(con_dato) if con_dato else principale
 
 
 def _eta_di(sorgente: str, reg) -> float | None:
@@ -2861,13 +5402,38 @@ def _eta_di(sorgente: str, reg) -> float | None:
         return _mtime_piu_recente(radice)
     if not radice.exists():
         return None
-    tempi = [
-        f.stat().st_mtime for m in modelli for f in radice.glob(m) if f.is_file() and _e_dato(f)
-    ]
+
+
+    import sorgenti as _reg_file
+
+    tempi = [f.stat().st_mtime for f in _reg_file.file_del_dato(radice, modelli) if _e_dato(f)]
 
 
 
     return max(tempi) if tempi else None
+
+
+def _stampa_spazi_attio(ora: float) -> list[str]:
+    ""
+
+    try:
+        spazi = eta_spazi_attio()
+    except Exception as e:  # noqa: BLE001 - the Attio row above stays
+        log.debug("age of the Attio spaces not measured (%s)", e)
+        return []
+    if len(spazi) < 2:
+        return []
+    senza = []
+    for cartella, m in spazi.items():
+        if m is None:
+            senza.append(f"attio ({cartella})")
+            log.warning(
+                "    · %-20s no data file (space never downloaded or without a key)", cartella
+            )
+            continue
+        quando = datetime.fromtimestamp(m, UTC).astimezone().strftime("%Y-%m-%d %H:%M")
+        log.info("    · %-20s %s  (%.1f days ago)", cartella, quando, (ora - m) / 86400)
+    return senza
 
 
 def _stampa_eta_l0() -> list[str]:
@@ -2914,6 +5480,8 @@ def _stampa_eta_l0() -> list[str]:
             log.warning("%s  ⚠️  %s", riga, frase.split(": ", 1)[1])
         else:
             log.info(riga)
+        if sorgente == "attio":
+            assenti.extend(_stampa_spazi_attio(ora))
 
 
 
@@ -3060,6 +5628,19 @@ def salute_parquet_relazioni(percorso: Path | None = None) -> dict:
     return esito
 
 
+def _chiave_api_presente() -> bool:
+    """True when ANTHROPIC_API_KEY is in the environment or in the .env of the repo."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return True
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv(_TOOLS_DIR.parent / ".env", override=False)
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
 def _store_da_proteggere() -> bool:
     """True if <data root>/knowledge holds at least one file (same test as backup_kb)."""
     kb = DATA_ROOT / "knowledge"
@@ -3088,6 +5669,25 @@ def _tar_dello_store() -> tuple[float | None, str]:
     if tar is None:
         return None, "no store tar found"
     return tar.stat().st_mtime, str(tar)
+
+
+def _ultima_scrittura_del_cervello() -> float | None:
+    ""
+
+
+    radice = DATA_ROOT / "knowledge"
+    if not radice.is_dir():
+        return None
+    ultima = radice.stat().st_mtime
+    for cartella, dirs, files in os.walk(radice):
+        for nome in (*dirs, *files):
+            try:
+                t = os.lstat(os.path.join(cartella, nome)).st_mtime
+            except OSError:
+                continue
+            if t > ultima:
+                ultima = t
+    return ultima
 
 
 def _fai_la_copia_del_cervello() -> bool:
@@ -3129,51 +5729,78 @@ def _fai_la_copia_del_cervello() -> bool:
 
 
 
-def _chiave_api_presente() -> bool:
+def _abbonamento_disponibile(stadio: str | None = None) -> bool:
     ""
 
 
 
 
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return True
+
+
     try:
-        from dotenv import load_dotenv
+        import xs_abbonamento
 
-        load_dotenv(_TOOLS_DIR.parent / ".env", override=False)
-    except Exception:  # noqa: BLE001
+        return bool(xs_abbonamento.disponibile(xs_abbonamento.MODELLO, stadio=stadio))
+
+    except Exception as e:  # noqa: BLE001
+        log.warning("  subscription: the executor cannot be read (%s)", type(e).__name__)
         return False
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
 
 
 
-INGRESSI_FERMI: dict[str, tuple[tuple[Path, str], ...]] = {
-    "l1_phase2": ((DATA_ROOT / "plaud" / "raw" / "_calendar_crossref.json", "no one regenerates it"),),
-    "l2_merge": ((DATA_ROOT / "plaud" / "raw" / "_calendar_crossref.json", "no one regenerates it"),),
-    "l1_phase3_wa_deep": (
-        (
-            DATA_ROOT / "whatsapp" / "attachments-index.json",
-            "only the manual WhatsApp import regenerates it",
-        ),
-    ),
-    "l2_person_deep_context": ((DATA_ROOT / "rq" / "top-150-people.json", "no one regenerates it"),),
-}
+
+
+
+
+
+
+def _ricava_ingressi_fermi() -> dict[str, tuple[tuple[Path, str], ...]]:
+    fuori: dict[str, tuple[tuple[Path, str], ...]] = {}
+    for p in CATENA:
+        voci: list[tuple[Path, str]] = []
+        for aid in p.legge or ():
+            a = ARTEFATTI.get(aid)
+            if a is None or not a.fuori_catena or a.modo == "a_mano":
+                continue
+            if a.tipo not in ("file", "cartella"):
+                continue
+            voci.extend(
+                (DATA_ROOT / rel, a.fuori_catena)
+                for rel in (a.percorso, *a.altri)
+                if "*" not in rel
+            )
+        if voci:
+            fuori[p.id] = tuple(voci)
+    return fuori
+
+
+INGRESSI_FERMI: dict[str, tuple[tuple[Path, str], ...]] = _ricava_ingressi_fermi()
 GIORNI_INGRESSO_FERMO = 30
 
 
 def _ingressi_fermi(dentro: list) -> list[str]:
     ""
+
+
+
+
     fermi: dict[Path, tuple[str, set[str]]] = {}
+    mancanti: dict[Path, tuple[str, set[str]]] = {}
     for p in dentro:
         for f, chi in INGRESSI_FERMI.get(p.id, ()):
-            if f.exists() and (time.time() - f.stat().st_mtime) / 86400 > GIORNI_INGRESSO_FERMO:
+            if not f.exists():
+                mancanti.setdefault(f, (chi, set()))[1].add(p.nome)
+            elif (time.time() - f.stat().st_mtime) / 86400 > GIORNI_INGRESSO_FERMO:
                 fermi.setdefault(f, (chi, set()))[1].add(p.nome)
     return [
         f"input idle since {datetime.fromtimestamp(f.stat().st_mtime):%d/%m/%Y}, {chi}: "
         f"{f.name}, read by {', '.join(sorted(stadi))}"
         for f, (chi, stadi) in sorted(fermi.items())
+    ] + [
+        f"missing input, {chi}: {f.name}, read by {', '.join(sorted(stadi))}"
+        for f, (chi, stadi) in sorted(mancanti.items())
     ]
 
 
@@ -3194,6 +5821,17 @@ def precondizioni(modo: str) -> tuple[dict[str, str], list[str]]:
     richieste = {c for p in dentro for c in p.precondizioni}
     blocchi: dict[str, str] = {}
     avvisi: list[str] = _ingressi_fermi(dentro)
+
+
+
+
+
+
+    stadi_coi_modelli = [
+        p.id for p in dentro if "abbonamento" in p.precondizioni and not p.fuori_dal_regime
+    ]
+    if stadi_coi_modelli and not any(_abbonamento_disponibile(s) for s in stadi_coi_modelli):
+        blocchi["abbonamento"] = _SENZA_ABBONAMENTO
 
     if "chiave_api" in richieste and not _chiave_api_presente():
         blocchi["chiave_api"] = (
@@ -3254,6 +5892,18 @@ def precondizioni(modo: str) -> tuple[dict[str, str], list[str]]:
                     f"the most recent store tar is {giorni:.0f} days old ({dove}), over {GIORNI_RETE}: "
                     f"before changing the brain a new copy is needed. What to do: {CURA_COPIA}"
                 )
+            elif (ultima := _ultima_scrittura_del_cervello()) is not None and ultima > quando:
+
+
+
+
+
+                blocchi["tar_dello_store"] = (
+                    f"the most recent copy of the brain ({dove}, {datetime.fromtimestamp(quando):%d/%m %H:%M}) is "
+                    f"older than the last write of the brain ({datetime.fromtimestamp(ultima):%d/%m %H:%M}): "
+                    f"without a copy from now the writes of this run cannot be told apart from those before. "
+                    f"What to do: {CURA_COPIA}"
+                )
 
     if "pressione_memoria" in richieste:
         try:
@@ -3295,12 +5945,125 @@ def coda_dei_falliti_leggibile() -> bool:
 
 
 
+
+
+
 VARIABILE_CONSENSO = "SBK_ALLOW_SPEND"
 # Older Italian name of the same variable, still read.
 VARIABILE_CONSENSO_VECCHIA = "SBK_CONSENTI_SPESA"
 
 
+
 VARIABILE_SPESA_STADI = "SBK_SPESA_STADI"
+
+
+
+ARGOMENTI_ABBONAMENTO: dict[str, list[str]] = {
+    "l3_extract": [OPZIONE_ABBONAMENTO, "--all-sources", "--incremental"],
+    "l3_extract_rel": [OPZIONE_ABBONAMENTO, "--incremental"],
+    "l3_deep_extract": [OPZIONE_ABBONAMENTO, "--incremental"],
+
+
+
+
+    "l3_temi_riunioni": [OPZIONE_ABBONAMENTO, "--incremental", "--fino-in-fondo"],
+}
+
+
+
+
+
+
+
+
+
+
+
+def _conosce(pid: str, opzione: str) -> bool:
+    ""
+
+
+
+
+
+
+
+    script = SCRIPTS.get(pid)
+    try:
+        testo = script.read_text(encoding="utf-8") if script else ""
+    except OSError:
+        return False
+    if f'"{opzione}"' in testo:
+        return True
+    return (
+        "aggiungi_opzioni(" in testo
+        and "xs_pavimento" in testo
+        and opzione in _opzioni_del_pavimento()
+    )
+
+
+def _opzioni_del_pavimento() -> frozenset[str]:
+    ""
+    global _OPZIONI_DEL_PAVIMENTO
+    if _OPZIONI_DEL_PAVIMENTO is None:
+        try:
+            import xs_pavimento
+
+            prova = argparse.ArgumentParser(add_help=False)
+            xs_pavimento.aggiungi_opzioni(prova)
+            _OPZIONI_DEL_PAVIMENTO = frozenset(s for a in prova._actions for s in a.option_strings)
+
+        except Exception as e:  # noqa: BLE001
+            log.error("  ⛔ the date floor module (xs_pavimento) cannot be loaded: %s", e)
+            return frozenset()
+    return _OPZIONI_DEL_PAVIMENTO
+
+
+_OPZIONI_DEL_PAVIMENTO: frozenset[str] | None = None
+
+
+def _impostazioni():
+    if str(_TOOLS_DIR) not in sys.path:
+        sys.path.insert(0, str(_TOOLS_DIR))
+    import impostazioni_pipeline
+
+    return impostazioni_pipeline
+
+
+def argomenti_pavimento(pid: str, oggi: datetime | None = None) -> list[str]:
+    ""
+    try:
+        return _impostazioni().argomenti_pavimento(pid, oggi)
+
+    except Exception as e:  # noqa: BLE001
+        log.warning("  floor of %s not read (%s): the stage reads all texts", pid, e)
+        return []
+
+
+def argomenti_dello_stadio(pid: str, oggi: datetime | None = None) -> list[str]:
+    ""
+    return [*ARGOMENTI_ABBONAMENTO[pid], *argomenti_pavimento(pid, oggi)]
+
+
+def frase_pavimento(pid: str, oggi: datetime | None = None) -> str:
+    ""
+    try:
+        imp = _impostazioni()
+        date = imp.pavimento(pid, oggi)
+    except Exception:  # noqa: BLE001
+        return "date floor not read: it reads all the texts"
+
+    def detta(d: str | None) -> str:
+        return "all texts" if d is None else f"dal {d[8:10]}/{d[5:7]}/{d[:4]}"
+
+    conta: dict[str | None, int] = {}
+    for d in date.values():
+        conta[d] = conta.get(d, 0) + 1
+    comune = max(conta, key=lambda d: conta[d]) if conta else None
+    altre = [
+        f"{imp._NOMI_FONTI.get(f, (f,))[0]} {detta(d)}" for f, d in date.items() if d != comune
+    ]
+    return ", ".join([detta(comune), *altre])
 
 
 def _spesa_scelta(pid: str) -> bool:
@@ -3311,39 +6074,36 @@ def _spesa_scelta(pid: str) -> bool:
     return pid in {s.strip() for s in scelti.split(",") if s.strip()}
 
 
-def stima_spesa(passi: list[str], *, timeout_s: int = 600) -> list[str]:
+def _consenso_dichiarato(consenti_flag: bool) -> bool:
     ""
+    variabile = next(
+        (v for v in (VARIABILE_CONSENSO, VARIABILE_CONSENSO_VECCHIA) if os.environ.get(v, "").strip()),
+        VARIABILE_CONSENSO,
+    )
+    valore = os.environ.get(variabile, "").strip().lower()
+    return consenti_flag or valore in ("1", "si", "sì", "yes", "true")
 
 
+# The paid stages (tipo "pagato", the model API key of whoever installs) and their arguments.
+ARGOMENTI_PAGATI: dict[str, list[str]] = {
+    "l3_extract": ["--batch-api", "--all-sources", "--incremental"],
+    "l3_extract_rel": ["--batch-api", "--incremental"],
+    "l3_deep_extract": ["--batch-api", "--incremental"],
+}
 
 
-
-
-
-
-
-
-
-
-
-    conteggi = {
-        "l3_extract": (
-            "l3_extract",
-            ["--dry-run", "--all-sources", "--incremental", "--batch-api"],
-        ),
-        "l3_extract_rel": ("l3_extract_rel", ["--dry-run", "--incremental", "--batch-api"]),
-        "l3_deep_extract": ("l3_deep_extract", ["--dry-run", "--incremental", "--batch-api"]),
-    }
+def stima_spesa(passi: list[str], *, timeout_s: int = 600) -> list[str]:
+    """For each paid stage, the count of pending documents from its own --dry-run (no paid call)."""
     righe = []
     for pid in passi:
-        chiave, argomenti = conteggi.get(pid, (None, None))
-        script = SCRIPTS.get(chiave) if chiave else None
+        argomenti = ARGOMENTI_PAGATI.get(pid)
+        script = SCRIPTS.get(pid) if argomenti else None
         if script is None or not script.exists():
             righe.append(f"  {pid}: estimate not available (script missing)")
             continue
         try:
             r = subprocess.run(
-                [sys.executable, str(script), *argomenti],
+                [sys.executable, str(script), "--dry-run", *argomenti],
                 capture_output=True,
                 text=True,
                 timeout=timeout_s,
@@ -3363,15 +6123,7 @@ def stima_spesa(passi: list[str], *, timeout_s: int = 600) -> list[str]:
 
 
 def consenso_spesa(passi: list[str], *, consenti_flag: bool, salta_stima: bool = False) -> bool:
-    ""
-
-
-
-
-
-
-
-
+    """Spending consent for the paid stages: --allow-spend or SBK_ALLOW_SPEND, or the question on a tty."""
     variabile = next(
         (v for v in (VARIABILE_CONSENSO, VARIABILE_CONSENSO_VECCHIA) if os.environ.get(v, "").strip()),
         VARIABILE_CONSENSO,
@@ -3410,6 +6162,42 @@ def consenso_spesa(passi: list[str], *, consenti_flag: bool, salta_stima: bool =
     except (EOFError, KeyboardInterrupt):
         return False
     return risposta in ("s", "si", "sì", "y", "yes")
+
+
+def conta_documenti(passi: list[str], *, timeout_s: int = 600) -> list[str]:
+    ""
+
+
+
+
+
+    righe = []
+    for pid in passi:
+
+        argomenti = argomenti_dello_stadio(pid) if pid in ARGOMENTI_ABBONAMENTO else None
+        script = SCRIPTS.get(pid) if argomenti else None
+        if script is None or not script.exists():
+            righe.append(f"  {pid}: count not available (script missing)")
+            continue
+        try:
+            r = subprocess.run(
+                [sys.executable, str(script), "--dry-run", *argomenti],
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+            )
+            testo = (r.stdout or "").strip().splitlines()
+            utili = [x for x in testo if re.search(r"\d", x)][-6:]
+            if utili:
+                righe.append(f"  {pid}:")
+                righe.extend(f"     {x.strip()[:160]}" for x in utili)
+            else:
+                righe.append(f"  {pid}: the count produced no numbers (exit {r.returncode})")
+        except subprocess.TimeoutExpired:
+            righe.append(f"  {pid}: count NOT available (it went over {timeout_s}s)")
+        except Exception as e:  # noqa: BLE001
+            righe.append(f"  {pid}: count NOT available ({type(e).__name__})")
+    return righe
 
 
 
@@ -3479,6 +6267,8 @@ def esito(
 
 
     salti = [s if isinstance(s, Salto) else Salto(str(s), "motivo_non_dichiarato") for s in saltati]
+
+
     # a stage that did not close and let the chain go on is declared: it is in "sources not closed"
     dichiarati = set(eseguiti) | {s.id for s in salti} | set(morti) | set(fonti)
     fantasmi = [x for x in piano if x not in dichiarati]
@@ -3491,7 +6281,7 @@ def esito(
         conta: dict[str, int] = {}
         for s in innocui:
             conta[s.motivo] = conta.get(s.motivo, 0) + 1
-        parole = {**MOTIVI_EN, "ripreso": "resumed from the stopped run"}
+        parole = {**MOTIVI_EN, "ripreso": "resumed from the stopped run", "fuori_dal_regime": "out of the run"}
         return " (" + ", ".join(f"{n} {parole.get(m, m)}" for m, n in conta.items()) + ")"
 
     if not coda_leggibile:
@@ -3552,14 +6342,19 @@ def _aspetta_pausa(prima_di: str) -> None:
 
 
 
+
+
+
 def stadi_prima_della_spesa() -> list[Passo]:
     ""
 
-    primo = next(i for i, p in enumerate(CATENA) if p.tipo == "pagato")
+    primo = next(i for i, p in enumerate(CATENA) if p.coi_modelli and not p.fuori_dal_regime)
     return [
         p
         for p in CATENA[:primo]
-        if p.tipo != "fuori_ciclo" and (p.tipo != "a_richiesta" or p.id in STADI_A_RICHIESTA_ACCESI)
+        if p.tipo != "fuori_ciclo"
+        and not p.fuori_dal_regime
+        and (p.tipo != "a_richiesta" or p.id in STADI_A_RICHIESTA_ACCESI)
     ]
 
 
@@ -3589,6 +6384,27 @@ def _scrivi_stato(percorso: Path, stato: dict) -> None:
         safe_write_json(percorso, stato)
     except OSError as e:
         log.error("  ⛔ %s not written (%s): the next run will find it old", percorso.name, e)
+
+
+
+
+
+
+SCHEMA_CANCELLO = 2
+
+
+def stato_del_cancello(
+    modo: str, problemi: list[str], escluse: dict[str, str] | None = None
+) -> dict:
+    ""
+    return {
+        "schema": SCHEMA_CANCELLO,
+        "quando": datetime.now(UTC).isoformat(),
+        "modo": modo,
+        "aperto": not problemi,
+        "problemi": list(problemi),
+        "escluse": dict(escluse or {}),
+    }
 
 
 def problemi_cancello_salvato(stato: dict | None) -> list[str]:
@@ -3663,6 +6479,502 @@ def cancello_spesa(
     return problemi
 
 
+
+
+
+
+
+
+
+
+ESITO_RILETTURA_FILE = DATA_ROOT / "system" / __import__("esito_rilettura").NOME_FILE_SISTEMA
+
+VARIABILE_ESITO_FILE = "SBK_ESITO_FILE"
+
+
+
+OPZIONE_TEMPO_MASSIMO = "--tempo-massimo"
+
+
+
+MARGINE_CHIUSURA_S = 2 * 3600
+DETTAGLIO_SCADENZA = "run time over: what was read stays, the next run resumes"
+
+
+def leggi_scadenza(testo: str | None) -> float | None:
+    ""
+    if not testo:
+        return None
+    try:
+        return float(testo)
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(testo).timestamp()
+    except ValueError:
+        return None
+
+
+
+
+def chiusi_del_tentativo_prima(
+    percorso: str | None, modo: str
+) -> tuple[frozenset[str] | None, bool]:
+    ""
+
+
+
+
+
+
+    if not percorso:
+        return None, False
+    import esito_rilettura as ER
+
+    esito = ER.leggi(Path(percorso))
+    if esito is None:
+        return None, False
+    chiusi = esito.chiusi
+    fasi_l1 = {p.id for p in perimetro(modo) if p.strato == "L1"}
+    if not fasi_l1 <= chiusi:
+        log.warning(
+            "  ⚠️  --chiusi-da: the reading of the previous attempt had not closed all of it, everything is re-read and redone"
+        )
+        return None, False
+    if ferme := letture_ferme_del_tentativo_prima(percorso):
+        log.warning(
+            "  ⚠️  --chiusi-da: the reading of %s had not closed, it stays for the next run: only what is missing is redone",
+            ", ".join(ferme),
+        )
+    return chiusi, True
+
+
+def letture_ferme_del_tentativo_prima(percorso: str | None) -> list[str]:
+    ""
+
+    if not percorso:
+        return []
+    import esito_rilettura as ER
+
+    esito = ER.leggi(Path(percorso))
+    if esito is None:
+        return []
+    return [
+        f for f in esito.fonti_non_chiuse if not f.startswith("indice ") and f not in CATENA_PER_ID
+    ]
+
+
+def _soglia_ferma_tutto() -> bool:
+    ""
+    try:
+        import impostazioni_pipeline as _imp
+
+        return bool(_imp.leggi().get("linea", {}).get("ferma_tutto", False))
+
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _accetta_tempo_massimo(script: Path) -> bool:
+    ""
+    try:
+        return OPZIONE_TEMPO_MASSIMO in script.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
+def durate_misurate() -> dict[str, float]:
+    ""
+
+
+
+    import statistics
+
+    return {k: float(statistics.median(v)) for k, v in _durate_lavorate().items() if v}
+
+
+def durate_per_la_riserva() -> dict[str, float]:
+    ""
+
+
+
+    import tetti
+
+    return {k: float(max(v[-tetti.ULTIME :])) for k, v in _durate_lavorate().items() if v}
+
+
+
+
+RISERVA_SENZA_MISURA_S = STEP_TIMEOUT_DEFAULT_S
+
+
+
+
+INTERRUTTORE_DELLO_STADIO: dict[str, tuple[str, str]] = {}
+
+
+def spento_nelle_impostazioni(pid: str) -> bool:
+    ""
+
+    dove = INTERRUTTORE_DELLO_STADIO.get(pid)
+    if not dove:
+        return False
+    try:
+        return _impostazioni().leggi().get(dove[0], {}).get(dove[1]) is not True
+
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def riserva_per(pid: str, durate: dict[str, float]) -> float:
+    ""
+
+
+    if spento_nelle_impostazioni(pid):
+        return 0.0
+    proprio = tetto_per_run_s(pid)
+    if proprio:
+        return float(proprio)
+    return float(durate.get(pid, RISERVA_SENZA_MISURA_S))
+
+
+def tempo_per_lo_stadio(
+    pid: str,
+    piano: list[str],
+    scadenza: float,
+    adesso: float,
+    durate: dict[str, float] | None = None,
+) -> float:
+    ""
+
+
+    durate = durate_per_la_riserva() if durate is None else durate
+    posto = {p.id: i for i, p in enumerate(CATENA)}
+    dopo = [q for q in piano if posto.get(q, -1) > posto.get(pid, len(CATENA))]
+    senza = [
+        q
+        for q in dopo
+        if q not in durate and not tetto_per_run_s(q) and not spento_nelle_impostazioni(q)
+    ]
+    if senza:
+        log.info(
+            "  ⏱ without a measured duration, %d s each: %s",
+            RISERVA_SENZA_MISURA_S,
+            ", ".join(senza),
+        )
+    return scadenza - adesso - sum(riserva_per(q, durate) for q in dopo)
+
+
+
+
+
+
+
+
+TEMPO_PER_RUN: dict[str, str] = {"l3_temi_riunioni": "tempo_dei_temi_s"}
+
+
+def tetto_per_run_s(pid: str) -> int | None:
+    ""
+
+    nome = TEMPO_PER_RUN.get(pid)
+    if not nome:
+        return None
+    try:
+        return getattr(_impostazioni(), nome)()
+
+    except Exception as e:  # noqa: BLE001
+        log.warning("  time per run of %s not read (%s): the run time applies", pid, e)
+        return None
+
+
+def esito_degli_stadi(
+    modo: str,
+    *,
+    eseguiti: list[str],
+    morti: list[str],
+    salti: list[Salto],
+    fonti_ferme: list[str],
+    per_colpa_di: dict[str, str],
+    durate: dict[str, float],
+) -> list:
+    ""
+
+
+
+
+    import esito_rilettura as ER
+
+    per_id = {}
+    for s in salti:
+        per_id.setdefault(s.id, s)
+    a_monte_di = {"l2_merge fallito": "l2_merge"}
+    voci = []
+    for p in perimetro(modo):
+        fatti, consentiti = _ULTIMI_TENTATIVI.get(p.nome, (0, 0))
+        base = {
+            "tentativi": fatti,
+            "tentativi_max": consentiti,
+            "durata_s": round(durate.get(p.id, 0.0), 1),
+            "critico": p.critico,
+        }
+        if p.id in morti:
+            voci.append(ER.EsitoStadio(p.id, "morto", **base))
+        elif p.id in eseguiti:
+            voci.append(ER.EsitoStadio(p.id, "chiuso", **base))
+        elif p.id in fonti_ferme:
+            voci.append(ER.EsitoStadio(p.id, "saltato", motivo="fonte_non_chiusa", **base))
+        elif (s := per_id.get(p.id)) is not None:
+            if s.motivo in ER.MOTIVI_DEL_FERMO:
+                colpa = per_colpa_di.get(p.id) or a_monte_di.get(s.dettaglio, "")
+                if not colpa and s.dettaglio.startswith("rq-00 morto"):
+                    colpa = "rq_00_weights"
+                voci.append(
+                    ER.EsitoStadio(p.id, "fermo", s.motivo, s.dettaglio, per_colpa_di=colpa, **base)
+                )
+            else:
+                voci.append(ER.EsitoStadio(p.id, "saltato", s.motivo, s.dettaglio, **base))
+        else:
+            voci.append(
+                ER.EsitoStadio(
+                    p.id, "saltato", "motivo_non_dichiarato", "not passed anywhere", **base
+                )
+            )
+    return voci
+
+
+def _ora_del_percorso(relativo: str) -> tuple[str | None, str]:
+    ""
+    if "*" in relativo:
+        trovati = list(DATA_ROOT.glob(relativo))[:500]
+    else:
+        trovati = [DATA_ROOT / relativo]
+    tempi = []
+    for f in trovati:
+        try:
+            tempi.append(f.stat().st_mtime)
+        except OSError:
+            continue
+    if not tempi:
+        return None, relativo
+    return datetime.fromtimestamp(max(tempi)).astimezone().isoformat(timespec="seconds"), relativo
+
+
+def livelli_della_rilettura(stadi: list, *, dal: float | None = None) -> list[dict]:
+    ""
+
+
+
+
+
+
+    import conto_lavoro
+    import esito_rilettura as ER
+
+    per_id = {s.id: s for s in stadi}
+    ordine: list[str] = []
+    for p in CATENA:
+        if p.fase and p.fase != "scarico" and p.fase not in ordine:
+            ordine.append(p.fase)
+    out = []
+    for fase in ordine:
+        della = [per_id[p.id] for p in CATENA if p.fase == fase and p.id in per_id]
+        voce: dict = {
+            "fase": fase,
+            "stadi": [s.id for s in della],
+            "stato": "fuori",
+            "file": None,
+            "ora_file": None,
+            "conteggio": None,
+        }
+        if della:
+            stati = {s.stato for s in della}
+            if stati & {"morto", "fermo"}:
+                voce["stato"] = "fermo"
+            elif any(s.stato == "saltato" and s.motivo in ER.MOTIVI_CHE_RIPARTONO for s in della):
+                voce["stato"] = "continua"
+            elif "chiuso" not in stati:
+                voce["stato"] = "niente_di_nuovo"
+            else:
+                voce["stato"] = "fatto"
+            chiusi = [s.id for s in della if s.stato == "chiuso"]
+            if chiusi:
+                scrive = CATENA_PER_ID[chiusi[-1]].scrive or ()
+                art = next((ARTEFATTI[a] for a in scrive if a in ARTEFATTI), None)
+                if art is not None and art.tipo in ("file", "cartella"):
+                    voce["ora_file"], voce["file"] = _ora_del_percorso(art.percorso)
+            somma = None
+            for s in della:
+                conto = conto_lavoro.leggi(_file_conto_lavoro(s.id), non_prima_di=dal)
+                if conto and isinstance(conto.get("fatti"), int):
+                    somma = (somma or 0) + conto["fatti"]
+            voce["conteggio"] = somma
+        out.append(voce)
+    return out
+
+
+def scrivi_esito_rilettura(
+    result: dict,
+    *,
+    modo: str,
+    codice: int,
+    inizio: str,
+    log_del_run: str = "",
+    destinazioni: list[Path] | None = None,
+) -> list[Path]:
+    ""
+
+
+    import esito_rilettura as ER
+
+    stadi = result.get("esito_stadi") or []
+    esito = ER.EsitoRilettura(
+        schema=ER.SCHEMA,
+        modo=modo,
+        exit_code=codice,
+        intestazione=str(result.get("intestazione") or ""),
+        inizio=inizio,
+        fine=datetime.now().astimezone().isoformat(timespec="seconds"),
+        stadi=tuple(stadi),
+        fonti_non_chiuse=tuple(result.get("fonti_non_chiuse") or ()),
+        coda_leggibile=bool(result.get("coda_leggibile", True)),
+        soglia_ferma_tutto=bool(result.get("soglia_ferma_tutto")),
+        pid=os.getpid(),
+        scadenza=result.get("scadenza"),
+        livelli=tuple(result.get("livelli") or ()),
+        aspetta_una_persona=tuple(result.get("aspetta_una_persona") or ()),
+    )
+    if destinazioni is None:
+        destinazioni = []
+        if log_del_run:
+            destinazioni.append(ER.percorso_accanto(Path(log_del_run)))
+        if dove := os.environ.get(VARIABILE_ESITO_FILE):
+            destinazioni.append(Path(dove))
+        destinazioni.append(ESITO_RILETTURA_FILE)
+    scritti = []
+    for dest in dict.fromkeys(destinazioni):
+        try:
+            ER.scrivi(dest, esito)
+            scritti.append(dest)
+        except OSError as e:
+            log.error("  ⛔ outcome file %s not written (%s): the «Esito:» line counts", dest, e)
+    return scritti
+
+
+
+
+
+
+
+
+MOTIVO_PERDITA_RIMESSA = "perdita_rimessa"
+
+
+AVVISO_DA_RIMETTERE = "perdite da rimettere a mano"
+
+NOTA_NON_DICHIARATE = "undeclared writes"
+NOTE_FONTI[NOTA_NON_DICHIARATE] = "undeclared writes"
+
+
+AVVISO_GUARDIA_SPENTA = "guardia spenta"
+
+
+AVVISO_PERDITA_RIPETUTA = "loss that repeats"
+
+FILE_PERDITE_DI_FILA = Path("system") / "perdite-di-fila.json"
+
+
+
+
+AVVISO_MESSE_DA_PARTE = "versioni messe da parte"
+
+
+
+
+RETE_DI_EVENTS = ("rq/events.db", "rq/.backfill-watermarks.json")
+
+
+def perdite_di_fila(pid: str, file: list[str]) -> dict[str, int]:
+    ""
+
+
+
+
+    p = DATA_ROOT / FILE_PERDITE_DI_FILA
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            d = {}
+    except FileNotFoundError:
+        d = {}
+    except (OSError, ValueError) as e:
+        log.warning("  ⚠️  count of the losses in a row not read (%s): it starts again from zero", e)
+        d = {}
+    prima = d.get(pid) if isinstance(d.get(pid), dict) else {}
+    ora = datetime.now().astimezone().isoformat(timespec="seconds")
+    nuovo: dict[str, dict] = {}
+    for f in dict.fromkeys(file):
+        v = prima.get(f) if isinstance(prima.get(f), dict) else {}
+        giri = v.get("giri") if isinstance(v.get("giri"), int) else 0
+        nuovo[f] = {"giri": giri + 1, "dal": v.get("dal") or ora, "ultimo": ora}
+    if nuovo == prima or (not nuovo and pid not in d):
+        return {f: v["giri"] for f, v in nuovo.items()}
+    if nuovo:
+        d[pid] = nuovo
+    else:
+        d.pop(pid, None)
+    try:
+        safe_write_json(p, d, indent=2)
+    except OSError as e:
+        log.warning("  ⚠️  count of the losses in a row not written (%s)", e)
+    return {f: v["giri"] for f, v in nuovo.items()}
+
+
+
+
+
+COPIE_DOPPIE_IN = "copie doppie in "
+
+
+def frase_perdita_ripetuta(nome: str, file: str, giri: int) -> str:
+    ""
+    if file.startswith(COPIE_DOPPIE_IN):
+        return f"{nome} toglie {file} a ogni giro: serve una correzione ({giri} giri di fila)"
+    return f"{nome} perde {file} a ogni giro: serve una correzione ({giri} giri di fila)"
+
+
+def voci_della_guardia() -> list:
+    ""
+
+    import guardia_scritture as GS
+
+    return [
+        GS.Voce(
+            a.id,
+            (a.percorso, *a.altri),
+            a.modo,
+            a.deposito,
+            di_altri=bool(a.l0_di or a.fuori_catena),
+            chiavi=a.chiave,
+            voci_dentro=a.voci_dentro,
+            delle_persone=bool(a.delle_persone),
+            nome_e_identita=a.nome_e_identita,
+        )
+        for a in ARTEFATTI.values()
+        if a.tipo != "esterno" and a.percorso != "*"
+    ]
+
+
+def cartella_della_guardia() -> Path:
+    ""
+
+
+    esito = os.environ.get("SBK_ESITO_FILE")
+    if esito:
+        return Path(esito).parent.parent / "guardia"
+    return DATA_ROOT / "system" / "guardia-stadi" / datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
 def run_pipeline(
     mode: str = "auto",
     dry_run: bool = False,
@@ -3679,8 +6991,19 @@ def run_pipeline(
     scarico_non_chiuso: list[str] | None = None,
     fasi_fuori_elenco: list[str] | None = None,
     niente_scaricato: bool = False,
+    chiusi_da: frozenset[str] | None = None,
+    scadenza: float | None = None,
 ) -> dict:
     ""
+
+
+
+
+
+
+
+
+
 
 
 
@@ -3708,6 +7031,9 @@ def run_pipeline(
     t_inizio_iso = t_inizio_iso or datetime.now(UTC).isoformat()
 
     modo = normalizza_modo(mode)
+
+    global _MODO_DEL_RUN  # noqa: PLW0603
+    _MODO_DEL_RUN = modo
     if modo is None:
         log.error("Unknown mode: %r (expected: %s)", mode, ", ".join(MODI))
         return {
@@ -3805,12 +7131,18 @@ def run_pipeline(
 
 
 
-        if gira and blocco and passo.tipo == "pagato":
+        if gira and blocco and passo.coi_modelli:
             gira, motivo, dettaglio = False, "precondizione", blocco
+            if blocco.startswith("abbonamento:"):
+
+
+                motivo = "senza_abbonamento"
         decisione[passo.id] = gira
         if not gira:
             motivo_salto[passo.id] = (motivo, dettaglio)
 
+
+    audio_nuovo: dict[str, str] | None = None
 
     ids_perimetro = [p.id for p in perimetro(modo)]
     ripresi = (
@@ -3819,10 +7151,19 @@ def run_pipeline(
         else set()
     )
     for passo in perimetro(modo):
+        if passo.fuori_dal_regime:
+
+
+            _decidi(passo, False, "fuori_dal_regime", passo.fuori_dal_regime)
+            continue
         if passo.id in ripresi:
             _decidi(
                 passo, False, "ripreso", f"closed in the stopped run, resuming from {riprendi_da}"
             )
+            continue
+        if chiusi_da and passo.id in chiusi_da:
+
+            _decidi(passo, False, "ripreso", "closed in the previous attempt")
             continue
         if solo_stadio:
 
@@ -3866,14 +7207,6 @@ def run_pipeline(
                     "this L1 phase was not run in this run",
                 )
         elif passo.tipo == "pagato":
-
-
-
-
-
-
-
-
             if consenso_paid and not _spesa_scelta(passo.id):
                 _decidi(passo, False, "non_scelto", "paid step not chosen for this run")
             else:
@@ -3883,6 +7216,16 @@ def run_pipeline(
                     "non_autorizzato",
                     "spending not authorized: --allow-spend, or answer «yes» to the question",
                 )
+        elif passo.coi_modelli:
+
+
+
+
+
+            if not _spesa_scelta(passo.id):
+                _decidi(passo, False, "non_scelto", "model stage not chosen for this run")
+            else:
+                _decidi(passo, True)
         elif (
             passo.id == "l1_inventario"
             and ENABLED_SOURCES
@@ -3911,15 +7254,27 @@ def run_pipeline(
             _decidi(passo, run_graph, "invariato", "no input changed")
         elif passo.strato == "RQ":
             _decidi(passo, run_kb or modo != "propaga", "invariato", "no merge in this run")
+        elif passo.id in STADI_AUDIO and modo == "propaga":
+
+            if audio_nuovo is None:
+                audio_nuovo = novita_audio()
+            _decidi(
+                passo, passo.id in audio_nuovo, "invariato", "nothing new for the Audio area"
+            )
         else:
             _decidi(passo, True)
 
     if tutto_invariato and not solo_stadio:
 
+
         for passo in perimetro(modo):
+            if passo.id in STADI_AUDIO and decisione.get(passo.id):
+                continue
             decisione[passo.id] = False
             motivo_salto.setdefault(passo.id, ("invariato", "no data changed"))
         log.info("\nAll data unchanged — nothing to propagate")
+        if any(decisione.get(s) for s in STADI_AUDIO):
+            log.info("  (the Audio area has something new: its stages run anyway)")
 
     piano = [pid for pid, gira in decisione.items() if gira]
     salti = [Salto(pid, *motivo_salto[pid]) for pid, gira in decisione.items() if not gira]
@@ -3944,13 +7299,17 @@ def run_pipeline(
 
     log.info("\n=== Pipeline Plan (%s) ===", FLAG_MODO.get(modo, modo))
     for passo in perimetro(modo):
-        marca = " [PAID]" if passo.tipo == "pagato" else ""
+        marca = " [PAID]" if passo.tipo == "pagato" else (f" {MARCA_MODELLI}" if passo.coi_modelli else "")
         if passo.tipo == "pagato" and dry_run and not consenso_paid:
             marca += " — spending consent will be ASKED before starting"
         if decisione.get(passo.id) and (blocco := _bloccato(passo)):
             log.info("  ⛔ %s%s — STOPS THE LINE (precondition): %s", passo.nome, marca, blocco)
         elif decisione.get(passo.id):
             log.info("  ✓ %s%s", passo.nome, marca)
+
+            if passo.coi_modelli and passo.id in ARGOMENTI_ABBONAMENTO:
+
+                log.info("      texts read: %s", frase_pavimento(passo.id))
         else:
             m, d = motivo_salto.get(passo.id, ("motivo_non_dichiarato", ""))
             log.info(
@@ -3964,10 +7323,14 @@ def run_pipeline(
             "  The paid steps start only if everything before them has closed, download and read of "
             "every source included, nothing skipped (project decision)."
         )
+    if any(p.tipo == TIPO_MODELLI and not p.fuori_dal_regime for p in perimetro(modo)):
+        log.info(_COME_GIRANO, OPZIONE_ABBONAMENTO)
+        if "abbonamento" not in blocchi_pre:
+            log.info(
+                "  There is now a subscription to lend (checked again before every model stage)."
+            )
 
     if dry_run:
-
-
 
 
         log.info("\n=== DRY RUN — no script run ===")
@@ -3988,13 +7351,49 @@ def run_pipeline(
 
     ids_prima_della_spesa = {p.id for p in stadi_prima_della_spesa()}
 
+
+
+    fermi: dict[str, str] = {}
+    per_colpa_di: dict[str, str] = {}
+    ferma_tutto = _soglia_ferma_tutto()
+    durate: dict[str, float] = {}
+
+    guardia = None
+
+    guardia_spenta: list[str] = []
+    try:
+        import guardia_scritture as _GS
+
+        guardia = _GS.Guardia(DATA_ROOT, voci_della_guardia(), cartella_della_guardia())
+        _usa_cartella_guardia(guardia.cartella_copie)
+
+    except Exception as e:  # noqa: BLE001
+        log.warning("  ⚠️  write guard not started: %s", e)
+        guardia_spenta.append(f"not started ({type(e).__name__}: {e})")
+    scritture_non_dichiarate: list[str] = []
+
+    rimandati: dict[str, list[str]] = {}
+
+    aspettano: dict[str, list[str]] = {}
+
     def _chiudi() -> dict:
         ""
         _save_checkpoint(stages_run)
 
+        if rimandati:
+            avvisi.append(nota_unita(NOTA_RIMANDATI, rimandati))
+        if aspettano:
+            avvisi.append(nota_unita(NOTA_PERSONA, aspettano))
+
 
         if senza := _CONTROLLI_DEL_RUN["senza_file"]:
             avvisi.append("steps closed without writing their file: " + ", ".join(senza))
+        if scritture_non_dichiarate:
+            avvisi.append(
+                f"{NOTA_NON_DICHIARATE}: " + ", ".join(dict.fromkeys(scritture_non_dichiarate))
+            )
+        if guardia_spenta:
+            avvisi.append(f"{AVVISO_GUARDIA_SPENTA}: " + ", ".join(dict.fromkeys(guardia_spenta)))
         for chiave, nota in (("veloci", NOTA_VELOCI), ("con_errori", NOTA_ERRORI)):
             if trovati := _CONTROLLI_DEL_RUN[chiave]:
                 nomi = ", ".join(t.split("|", 1)[0] for t in trovati)
@@ -4008,14 +7407,9 @@ def run_pipeline(
 
             _scrivi_stato(
                 CANCELLO_SPESA_FILE,
-                {
-                    "quando": datetime.now(UTC).isoformat(),
-                    "modo": modo,
-                    "aperto": False,
-                    "problemi": [
-                        f"{CATENA_PER_ID[solo_stadio].nome} rerun alone did not close"
-                    ],
-                },
+                stato_del_cancello(
+                    modo, [f"{CATENA_PER_ID[solo_stadio].nome} rerun alone did not close"]
+                ),
             )
         return {
             **_riepilogo(
@@ -4031,6 +7425,25 @@ def run_pipeline(
             ),
             "stages_skipped": [str(s) for s in salti],
             "l1_aggiornato": l1_gia_girato,
+
+            "esito_stadi": esito_degli_stadi(
+                modo,
+                eseguiti=stages_run,
+                morti=errors,
+                salti=salti,
+                fonti_ferme=fonti_ferme,
+                per_colpa_di=per_colpa_di,
+                durate=durate,
+            ),
+            "soglia_ferma_tutto": ferma_tutto,
+            "scadenza": datetime.fromtimestamp(scadenza).astimezone().isoformat(timespec="seconds")
+            if scadenza is not None
+            else None,
+
+
+            "aspetta_una_persona": [
+                {"stadio": stadi[0], "testo": t} for t, stadi in righe_unite(aspettano).items()
+            ],
         }
 
     if not piano:
@@ -4042,12 +7455,9 @@ def run_pipeline(
     if tocca_il_prima:
         _scrivi_stato(
             CANCELLO_SPESA_FILE,
-            {
-                "quando": datetime.now(UTC).isoformat(),
-                "modo": modo,
-                "aperto": False,
-                "problemi": ["the run started at this time did not reach the paid steps"],
-            },
+            stato_del_cancello(
+                modo, ["the run started at this time did not reach the paid steps"]
+            ),
         )
 
 
@@ -4056,12 +7466,129 @@ def run_pipeline(
 
     fermata: dict[str, str] = {}
 
+    crediti_usati: dict[str, str] = {}
+
+    def _ferma_a_valle(pid: str, chi: str) -> None:
+        ""
+
+        posto = [p.id for p in CATENA]
+        if ferma_tutto or CATENA_PER_ID[pid].critico:
+            valle = posto[posto.index(pid) + 1 :]
+        else:
+            valle = dipendenti(pid)
+        for q in valle:
+            if q not in fermi:
+                fermi[q] = chi
+                per_colpa_di[q] = pid
+
+    def _guardia_prima(passo):
+        ""
+        if guardia is None:
+            return None
+        try:
+            return guardia.prima(passo.id, passo.scrive or ())
+
+        except Exception as e:  # noqa: BLE001
+            log.warning("  ⚠️  write guard not taken before %s: %s", passo.nome, e)
+            guardia_spenta.append(f"{passo.nome} ({type(e).__name__}: {e})")
+            return None
+
+    def _guardia_segni(passo, foto, con_rete=()) -> list[str]:
+        ""
+
+        if guardia is None or foto is None:
+            return []
+        try:
+            import guardia_scritture as _GS
+
+            tenute = _GS.Esito()
+            segni = guardia.rimetti_segni(foto, passo.scrive or (), tenute, con_rete=con_rete)
+            if tenute.depositi:
+
+                log.info(
+                    "  🗄 set aside in the guard's store (%s): %s",
+                    guardia.cartella_copie,
+                    ", ".join(tenute.depositi),
+                )
+            return segni
+        except Exception as e:  # noqa: BLE001
+            log.warning("  ⚠️  marks of %s not put back: %s", passo.nome, e)
+            guardia_spenta.append(f"{passo.nome} ({type(e).__name__}: {e})")
+            return []
+
+    def _guardia_dopo(passo, foto, con_rete=()) -> tuple[str, list[str], list[str]]:
+        ""
+
+
+
+
+        if guardia is None or foto is None:
+            return "", [], []
+        try:
+            g = guardia.dopo(foto, passo.scrive or (), passo.nome, con_rete=con_rete)
+        except Exception as e:  # noqa: BLE001
+            log.warning("  ⚠️  write guard not checked after %s: %s", passo.nome, e)
+            guardia_spenta.append(f"{passo.nome} ({type(e).__name__}: {e})")
+            return "", [], []
+        log.info(
+            "  🛡 write guard of %s: %.2f s before, %.2f s after",
+            passo.nome,
+            foto.secondi,
+            g.secondi,
+        )
+        for r in g.non_dichiarate:
+            log.warning("  ⚠️  undeclared write: %s", r)
+        scritture_non_dichiarate.extend(g.non_dichiarate)
+        for r in g.da_rimettere_a_mano:
+            log.error("  ⛔ %s", r)
+            avvisi.append(f"{AVVISO_DA_RIMETTERE}: {r}")
+        for r in g.messe_da_parte:
+
+            log.warning("  ⚠️  %s: %s", AVVISO_MESSE_DA_PARTE, r)
+            avvisi.append(f"{AVVISO_MESSE_DA_PARTE}: {r}")
+        for r in g.alla_sua_rete:
+            log.info("  🛡 %s", r)
+        for r in g.doppioni_tolti:
+
+            log.info("  🛡 %s", r)
+        if g.depositi:
+            log.info(
+                "  🗄 set aside in the guard's store (%s): %s",
+                guardia.cartella_copie,
+                ", ".join(g.depositi),
+            )
+        if g.segni_rimessi:
+            log.warning(
+                "  ↩ the stage's markers were put back too, so the next run redoes it: %s",
+                ", ".join(g.segni_rimessi),
+            )
+
+
+        return (
+            "; ".join(g.rimesse),
+            list(g.file_rimessi),
+            [*g.cartelle_perse, *(f"{COPIE_DOPPIE_IN}{c}" for c in g.cartelle_con_doppioni)],
+        )
+
+    def _file_dichiarato(passo, nome_file: str) -> str:
+        ""
+        for aid in passo.scrive or ():
+            a = ARTEFATTI.get(aid)
+            if a is None:
+                continue
+            for rel in (a.percorso, *a.altri):
+                if Path(rel).name == nome_file:
+                    return rel
+        return nome_file
+
     def _esegui(
         pid: str,
         args: list[str] | None = None,
         *,
         critico: bool = False,
         ferma_la_linea: bool = True,
+        controllo_dopo=None,
+        rete: tuple[str, ...] = (),
     ) -> bool:
         ""
 
@@ -4073,7 +7600,8 @@ def run_pipeline(
 
 
         passo = CATENA_PER_ID[pid]
-        if fermata:
+        if pid in fermi:
+            fermata["chi"] = fermi[pid]
             salti.append(Salto(pid, "fermata_di_linea", fermata["chi"]))
             log.warning("  ⛔ %s does NOT start: line stopped (%s)", passo.nome, fermata["chi"])
             return False
@@ -4081,7 +7609,7 @@ def run_pipeline(
 
 
             salti.append(Salto(pid, "precondizione", blocco))
-            fermata["chi"] = f"{passo.nome}: precondition false"
+            _ferma_a_valle(pid, f"{passo.nome}: precondition false")
             log.error(
                 "⛔ LINE STOP: %s does not start, precondition false — %s", passo.nome, blocco
             )
@@ -4092,9 +7620,189 @@ def run_pipeline(
             log.warning("  ⚠️  %s SKIPPED: script missing (%s)", passo.nome, script)
             return False
         _aspetta_pausa(passo.nome)
-        ok = run_script(passo.nome, script, args)
+        if passo.coi_modelli and crediti_usati:
+
+
+            salti.append(Salto(pid, "precondizione", DETTAGLIO_DOPO_I_CREDITI))
+            log.warning(
+                "  ⚠️  %s does NOT start: %s (%s)",
+                passo.nome,
+                DETTAGLIO_DOPO_I_CREDITI,
+                crediti_usati["chi"],
+            )
+            return False
+        if passo.tipo == TIPO_MODELLI and not _abbonamento_disponibile(pid):
+
+
+
+            salti.append(Salto(pid, "senza_abbonamento", DETTAGLIO_SENZA_ABBONAMENTO))
+            log.warning("  ⚠️  %s does NOT start: %s", passo.nome, DETTAGLIO_SENZA_ABBONAMENTO)
+            return False
+        tetto_stadio: int | None = None
+
+        proprio = tetto_per_run_s(pid) if passo.coi_modelli else None
+        if passo.coi_modelli and (scadenza is not None or proprio):
+
+
+            resta = (
+                tempo_per_lo_stadio(pid, piano, scadenza, time.time())
+                if scadenza is not None
+                else None
+            )
+            if resta is not None and resta <= 0:
+                salti.append(Salto(pid, "riprende", DETTAGLIO_SCADENZA))
+                log.warning("  ⚠️  %s does NOT start: %s", passo.nome, DETTAGLIO_SCADENZA)
+                return False
+
+            dato = int(min(x for x in (resta, proprio) if x is not None))
+            if proprio and dato == int(proprio):
+                log.info("  ⏱ %s: its time per run, %d s (settings)", passo.nome, dato)
+            if _accetta_tempo_massimo(script):
+                args = [*(args or []), OPZIONE_TEMPO_MASSIMO, str(dato)]
+
+
+
+                tetto_catena = tetto_di(passo).secondi
+                tetto_stadio = max(tetto_catena, dato + MARGINE_CHIUSURA_S)
+                log.info(
+                    "  ⏱ %s: time given to the stage %d s, chain cap %d s (before %d s)",
+                    passo.nome,
+                    dato,
+                    tetto_stadio,
+                    tetto_catena,
+                )
+            log.info("  ⏱ %s: %d s at most, then resumes at the next round", passo.nome, dato)
+        foto = _guardia_prima(passo)
+        t0 = time.time()
+        ok = (
+            run_script(passo.nome, script, args, timeout_s=tetto_stadio)
+            if tetto_stadio is not None
+            else run_script(passo.nome, script, args)
+        )
+        durate[pid] = time.time() - t0
+
+        rimessa, file_rimessi, cartelle_perse = _guardia_dopo(
+            passo, foto, rete if controllo_dopo else ()
+        )
+        classe = _ULTIMA_CLASSE.get(passo.nome, "")
+        uscita = 0
+        if not ok and classe == "porta_chiusa":
+
+
+
+            porta = _ULTIMA_PORTA.get(passo.nome) or {}
+            rel = _file_dichiarato(passo, porta.get("file") or "")
+            uscita = porta.get("exit", 1)
+            perse = (
+                f"{porta['perse']} rows of {porta['tot']}"
+                if porta.get("perse") is not None
+                else "righe"
+            )
+            frase = (
+                f"{passo.nome} wanted to leave {rel or 'its file'} with {perse} fewer: GATE CLOSED, "
+                "the file stayed as it was"
+            )
+            segni = _guardia_segni(passo, foto, rete if controllo_dopo else ())
+            if segni:
+                log.warning(
+                    "  ↩ the stage's markers were put back too, so the next run redoes it: %s",
+                    ", ".join(segni),
+                )
+            rimessa = "; ".join(x for x in (frase, rimessa) if x)
+            file_rimessi = [rel or passo.id, *file_rimessi]
+            ok = True
+        if controllo_dopo is not None:
+
+
+
+            esito_proprio = controllo_dopo()
+            if esito_proprio and esito_proprio[0] == "rimessa":
+                rimessa = "; ".join(x for x in (rimessa, esito_proprio[1]) if x)
+                file_rimessi.append(esito_proprio[2])
+            elif esito_proprio and esito_proprio[0] == "persa" and ok:
+                errors.append(pid)
+                _ferma_a_valle(pid, f"{passo.nome}: {esito_proprio[1]}")
+                log.error(
+                    "⛔ LINE STOP: %s closed but %s: the stages that read its output do not start",
+                    passo.nome,
+                    esito_proprio[1],
+                )
+                return False
+        if ok and rimessa:
+
+
+            dettaglio = f"{rimessa}. Redone at the next run"
+
+
+            giri = perdite_di_fila(pid, [*file_rimessi, *cartelle_perse])
+            ripetute = [frase_perdita_ripetuta(passo.nome, f, n) for f, n in giri.items() if n >= 2]
+            if ripetute:
+                testa = "; ".join(ripetute)
+                avvisi.append(f"{AVVISO_PERDITA_RIPETUTA}: {testa}")
+                dettaglio = f"{testa}. {dettaglio}"
+            salti.append(Salto(pid, MOTIVO_PERDITA_RIMESSA, dettaglio))
+
+
+            log.error(
+                "  RIPRENDE AL GIRO DOPO (exit %s) dopo %.1f s: %s", uscita, durate[pid], dettaglio
+            )
+            return True
         if ok:
             stages_run.append(pid)
+            if rimandi := _RIMANDI.get(passo.nome):
+
+                rimandati[pid] = list(rimandi)
+                for r in rimandi:
+                    log.warning("  ⏭ %s, postponed to the next run: %s", passo.nome, r)
+            if persone := _PERSONE.get(passo.nome):
+
+                aspettano[pid] = list(persone)
+                for r in persone:
+                    log.warning("  ✋ %s, waiting for a person: %s", passo.nome, r)
+
+
+
+
+            giri = perdite_di_fila(pid, cartelle_perse)
+            ripetute = [frase_perdita_ripetuta(passo.nome, f, n) for f, n in giri.items() if n >= 2]
+            if ripetute:
+                testa = "; ".join(ripetute)
+                avvisi.append(f"{AVVISO_PERDITA_RIPETUTA}: {testa}")
+                log.warning("  ⚠️  %s: %s", AVVISO_PERDITA_RIPETUTA, testa)
+        elif passo.coi_modelli and classe in (
+            "abbonamento",
+            "abbonamento_non_parte",
+            "abbonamento_tempo",
+            "abbonamento_guasti",
+            "aspetta_indice",
+        ):
+
+
+
+
+            motivo, dettaglio = {
+                "abbonamento": ("senza_abbonamento", DETTAGLIO_SENZA_ABBONAMENTO),
+                "abbonamento_tempo": ("riprende", DETTAGLIO_TEMPO_ABBONAMENTO),
+                "abbonamento_guasti": ("riprende", DETTAGLIO_GUASTI_ABBONAMENTO),
+                "aspetta_indice": ("riprende", DETTAGLIO_ASPETTA_INDICE_AUDIO),
+            }.get(classe, ("precondizione", DETTAGLIO_ESECUTORE_NON_PARTE))
+            salti.append(Salto(pid, motivo, dettaglio))
+            log.warning("  ⚠️  %s fermo: %s. La catena va avanti.", passo.nome, dettaglio)
+            if classe == "abbonamento_non_parte" and passo.nome in _FERMI_PER_CREDITI:
+                crediti_usati["chi"] = passo.nome
+                log.error(
+                    "  ⛔ %s used the usage credits: no other model stage starts in this run",
+                    passo.nome,
+                )
+        elif not ferma_la_linea and passo.coi_modelli:
+
+
+
+            fonti_ferme.append(pid)
+            log.error(
+                "⛔ %s did not close after the attempts: it stops, the chain goes on and the next run resumes it.",
+                passo.nome,
+            )
         elif not ferma_la_linea:
             fonti_ferme.append(pid)
             log.error(
@@ -4104,16 +7812,18 @@ def run_pipeline(
             )
         else:
             errors.append(pid)
-            fermata["chi"] = f"{passo.nome} did not close"
+            _ferma_a_valle(pid, f"{passo.nome} did not close")
             log.error(
-                "⛔ LINE STOP: %s did not close after the attempts — the downstream "
-                "stages do not start (resume from the journal).",
+                "⛔ LINE STOP: %s did not close after the attempts — the stages "
+                "that read its output do not start, the others go on (it resumes from the journal).",
                 passo.nome,
             )
         return ok
 
     def _salta_a_valle(motivo: str, dettaglio: str) -> None:
         ""
+
+
         # fonti_ferme: stages that ran, did not close and let the chain go on (already reported)
         fatti = set(stages_run) | set(errors) | set(fonti_ferme) | {s.id for s in salti}
         for pid in piano:
@@ -4128,6 +7838,26 @@ def run_pipeline(
         titolo_inventario = "\n=== Inventory (domains, repos) ==="
         log.info(titolo_inventario)
         _esegui("l1_inventario", ferma_la_linea=False)
+
+
+
+
+
+
+    if decisione.get("audio_prepara"):
+        log.info("\n=== Audio area: Plaud run until ready ===")
+        _esegui("audio_prepara", ["--dalla-catena", "--fino", "pronto"], ferma_la_linea=False)
+    if decisione.get("audio_indice"):
+        log.info("\n=== Audio area: index (choices for the model stages) ===")
+        _esegui(
+            "audio_indice",
+            ["--dalla-catena", "--senza-cerca", "--senza-memo"],
+            ferma_la_linea=False,
+        )
+
+
+    if decisione.get("l2_incroci_calendario"):
+        _esegui("l2_incroci_calendario", ferma_la_linea=False)
 
 
     if decisione.get("l2_merge"):
@@ -4154,6 +7884,12 @@ def run_pipeline(
         _save_checkpoint(stages_run, solo={"entity_map"})
         log.info("  Intermediate checkpoint saved (entity-map mtime recorded)")
 
+
+
+    if decisione.get("l2_people_universe"):
+        argomenti_universo = ["--force"] if modo == "ricostruisci" else []
+        _esegui("l2_people_universe", argomenti_universo, ferma_la_linea=False)
+
     if decisione.get("l2_duckdb"):
         _esegui("l2_duckdb")
     if decisione.get("l2_sqi") and _esegui("l2_sqi"):
@@ -4173,7 +7909,7 @@ def run_pipeline(
 
 
 
-    pagati_nel_piano = [p.id for p in CATENA if p.tipo == "pagato" and decisione.get(p.id)]
+    pagati_nel_piano = [p.id for p in CATENA if p.coi_modelli and decisione.get(p.id)]
     if pagati_nel_piano or tocca_il_prima:
         if solo_stadio:
             problemi = problemi_cancello_salvato(leggi_cancello())
@@ -4186,17 +7922,9 @@ def run_pipeline(
                 fonti_non_chiuse=fonti_ferme,
                 lettura_filtrata=lettura_filtrata,
                 scarico_non_chiuso=scarico_non_chiuso,
-                esito_l1=leggi_esito_l1() if riprendi_da else None,
+                esito_l1=leggi_esito_l1() if riprendi_da or chiusi_da else None,
             )
-            _scrivi_stato(
-                CANCELLO_SPESA_FILE,
-                {
-                    "quando": datetime.now(UTC).isoformat(),
-                    "modo": modo,
-                    "aperto": not problemi,
-                    "problemi": problemi,
-                },
-            )
+            _scrivi_stato(CANCELLO_SPESA_FILE, stato_del_cancello(modo, problemi))
         if pagati_nel_piano and problemi:
             dettaglio = "before did not close everything: " + "; ".join(problemi)
             log.error("\n=== ⛔ Paid steps STOPPED, the gate is closed ===")
@@ -4211,20 +7939,39 @@ def run_pipeline(
     paid_eseguiti = []
     if any(decisione.get(p.id) for p in CATENA if p.tipo == "pagato"):
         log.info("\n=== PAID stages (consent given) ===")
-
-        if decisione.get("l3_extract"):
-            if _esegui("l3_extract", ["--batch-api", "--all-sources", "--incremental"]):
-                paid_eseguiti.append("l3_extract")
-        if decisione.get("l3_extract_rel"):
-            if _esegui("l3_extract_rel", ["--batch-api", "--incremental"]):
-                paid_eseguiti.append("l3_extract_rel")
-        if decisione.get("l3_deep_extract"):
-
-
-
-            if _esegui("l3_deep_extract", ["--batch-api", "--incremental"]):
-                paid_eseguiti.append("l3_deep_extract")
+        for pid in ("l3_extract", "l3_extract_rel", "l3_deep_extract"):
+            if decisione.get(pid) and _esegui(pid, ARGOMENTI_PAGATI[pid]):
+                paid_eseguiti.append(pid)
         log.info("  Paid stages succeeded: %s", ", ".join(paid_eseguiti) or "(none)")
+
+    coi_modelli_eseguiti = []
+    if any(decisione.get(p.id) for p in CATENA if p.tipo == TIPO_MODELLI):
+        log.info("\n=== Stadi coi modelli, sugli abbonamenti (%s) ===", OPZIONE_ABBONAMENTO)
+
+
+
+
+
+
+
+        if decisione.get("plaud_letture") and _esegui(
+            "plaud_letture", [OPZIONE_ABBONAMENTO], ferma_la_linea=False
+        ):
+            coi_modelli_eseguiti.append("plaud_letture")
+
+        for pid in ("l3_temi_riunioni",):
+
+            if decisione.get(pid) and _esegui(pid, argomenti_dello_stadio(pid)):
+                coi_modelli_eseguiti.append(pid)
+        log.info("  Stadi coi modelli chiusi: %s", ", ".join(coi_modelli_eseguiti) or "(nessuno)")
+
+
+
+
+
+    if decisione.get("audio_chiudi"):
+        log.info("\n=== Audio area: closing the Plaud run ===")
+        _esegui("audio_chiudi", ["--dalla-catena", "--da", "chiudi"], ferma_la_linea=False)
 
 
     if decisione.get("l2_knowledge_extract"):
@@ -4255,6 +8002,13 @@ def run_pipeline(
         _esegui("l2_episodes", ["--apply"])
     if decisione.get("l2_calendar_episodes"):
         _esegui("l2_calendar_episodes", ["--apply"])
+    if decisione.get("l2_plaud_incontri"):
+        _esegui("l2_plaud_incontri", ["--apply"])
+    if decisione.get("l2_riunioni_incontri"):
+        _esegui("l2_riunioni_incontri", ["--apply"])
+
+    if decisione.get("l2_temi_legami"):
+        _esegui("l2_temi_legami", ["--apply"])
     if decisione.get("l2_email_participants"):
         _esegui("l2_email_participants", ["--apply"])
     if decisione.get("l2_knows"):
@@ -4304,13 +8058,21 @@ def run_pipeline(
 
             extra = ["--incremental"]
             _copia_bak_events()
-        ok = _esegui(pid, extra)
+
+
+
+
+
+        ok = _esegui(
+            pid,
+            extra,
+            controllo_dopo=_controllo_events if pid == "rqv4_backfill" else None,
+            rete=RETE_DI_EVENTS if pid == "rqv4_backfill" else (),
+        )
         if pid == "rq_00_weights" and not ok:
             rq_00_morto = True
         if pid == "rq_00_weights" and ok and not (DATA_ROOT / "rq" / "interaction-weights.parquet").exists():
             rq_00_vuoto = True  # a first install: nothing to weigh yet (RQ-00 wrote no weights)
-        if pid == "rqv4_backfill" and not ok:
-            _ripristina_events_se_piu_piccolo()
 
 
 
@@ -4353,6 +8115,11 @@ def run_pipeline(
         _esegui("l3_calendario_ricorrenze", ["--apply"])
 
 
+    if decisione.get("audio_indice_fine"):
+        log.info("\n=== Zona Audio: indice, giro intero ===")
+        _esegui("audio_indice_fine", ["--dalla-catena"], ferma_la_linea=False)
+
+
 
 
     _salta_a_valle("motivo_non_dichiarato", "planned and never run")
@@ -4360,38 +8127,1173 @@ def run_pipeline(
     return _chiudi()
 
 
+
+
+_CONTI_EVENTS_PRIMA: dict[str, int] | None = None
+
+
+def _conta_righe_events(db) -> dict[str, int]:
+    ""
+    import sqlite3
+
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        tabelle = [
+            r[0]
+            for r in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        ]
+        return {t: con.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tabelle}
+    finally:
+        con.close()
+
+
+
+_CODICI_OCCUPATO = (5, 6)
+
+
+def _copia_sqlite(da, a) -> None:
+    ""
+
+
+
+
+
+
+    import sqlite3
+
+    tetto = ATTESA_SCRITTURA_EVENTS_S
+    src = sqlite3.connect(f"file:{da}?mode=ro", uri=True)
+    try:
+        dst = sqlite3.connect(a, timeout=tetto)
+        try:
+            inizio = time.monotonic()
+
+            def fino_al_tetto(stato: int, _resto: int, _pagine: int) -> None:
+                if stato in _CODICI_OCCUPATO and time.monotonic() - inizio >= tetto:
+                    raise sqlite3.OperationalError(f"database is locked (oltre {tetto} s)")
+
+            src.backup(dst, progress=fino_al_tetto)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+
+
+
+_ACCANTO_SQLITE = ("-wal", "-shm")
+
+
+def _tieni_da_parte_events(
+    events_db: Path, stadio: str, versione: str, nome: str, rel: str = "rq/events.db"
+) -> tuple[str, str]:
+    ""
+
+
+
+
+
+
+
+    perche: list[str] = []
+    try:
+        import guardia_scritture as _GS
+
+        tenuta = _GS.deposita(
+            _CARTELLA_GUARDIA or cartella_della_guardia(),
+            events_db,
+            stadio,
+            versione,
+            rel,
+            accanto=_ACCANTO_SQLITE,
+        )
+        if tenuta is not None:
+            return "deposito", str(tenuta)
+        perche.append("store: the db does not exist")
+
+    except Exception as exc:  # noqa: BLE001
+        perche.append(f"deposito: {exc}")
+    dest, perche_nome = _rinomina_accanto(events_db, nome)
+    if dest:
+        return "accanto", dest
+    perche.append(perche_nome)
+    return "", "; ".join(perche)
+
+
+def _rinomina_accanto(events_db: Path, nome: str) -> tuple[str, str]:
+    ""
+
+
+    dest = events_db.with_name(f"{events_db.name}.{nome}-{time.strftime('%Y%m%d-%H%M%S')}")
+    n = 1
+    while dest.exists():
+        dest = events_db.with_name(f"{events_db.name}.{nome}-{time.strftime('%Y%m%d-%H%M%S')}-{n}")
+        n += 1
+    fatti: list[tuple[Path, Path]] = []
+    try:
+
+        for s in ("", *_ACCANTO_SQLITE):
+            da = Path(f"{events_db}{s}")
+            if s and not da.exists():
+                continue
+            os.rename(da, Path(f"{dest}{s}"))
+            fatti.append((da, Path(f"{dest}{s}")))
+        return str(dest), ""
+    except OSError as exc:
+        for da, a in reversed(fatti):
+            try:
+                os.rename(a, da)
+            except OSError:
+                pass
+        return "", f"nome accanto: {exc}"
+
+
+def _rimetti_al_posto(come: str, dove: str, events_db: Path) -> None:
+    ""
+
+    if come != "accanto":
+        return
+    for s in ("", *_ACCANTO_SQLITE):
+        a = Path(f"{dove}{s}")
+        if a.exists():
+            try:
+                os.replace(a, Path(f"{events_db}{s}"))
+            except OSError as exc:
+                log.error(
+                    "  ⛔ events.db: the version kept aside does not go back to its place (%s): it is %s",
+                    exc,
+                    a,
+                )
+
+
+def _dove_tenuta(come: str, dove: str, chi: str) -> str:
+    ""
+
+    if come == "deposito":
+        return f"the version {chi} is set aside in {dove}"
+    if come == "accanto":
+        return f"the version {chi} is kept next to the db, in {dove}"
+    if come == "copiata":
+        return f"the version {chi} is copied next to the db, in {dove}"
+    return f"the version {chi} could not be kept ({dove})"
+
+
+
+
+
+
+
+
+FRASE_FUSIONE = "the missing rows were put back from the copy, the others stayed"
+
+
+
+
+
+ATTESA_SCRITTURA_EVENTS_S = 60
+FRASE_OCCUPATO = (
+    "because another program kept the registry busy for more than {s} seconds, and the copy on top would have removed what "
+    "it was writing"
+)
+
+
+def _occupato(exc: BaseException) -> bool:
+    ""
+    import sqlite3
+
+    testo = str(exc).lower()
+    return isinstance(exc, sqlite3.OperationalError) and ("locked" in testo or "busy" in testo)
+
+
+def _lucchetto_di_un_altro(events_db: Path) -> str:
+    ""
+
+
+
+
+
+    import sqlite3
+
+    if not events_db.exists():
+        return ""
+    tetto = ATTESA_SCRITTURA_EVENTS_S
+    try:
+        con = sqlite3.connect(_uri(events_db), uri=True, isolation_level=None, timeout=tetto)
+
+    except Exception:  # noqa: BLE001
+        return ""
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("ROLLBACK")
+
+    except Exception as exc:  # noqa: BLE001
+        return (str(exc) or type(exc).__name__) if _occupato(exc) else ""
+    finally:
+        con.close()
+    return ""
+
+
+def _uri(p) -> str:
+    ""
+    from urllib.parse import quote
+
+    return "file:" + quote(str(p))
+
+
+def _q(nome: str) -> str:
+    ""
+    return '"' + nome.replace('"', '""') + '"'
+
+
+def _fondi_da_bak(events_db: Path, bak: Path) -> dict[str, int]:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+    import sqlite3
+
+    con = sqlite3.connect(
+        _uri(events_db), uri=True, timeout=ATTESA_SCRITTURA_EVENTS_S, isolation_level=None
+    )
+    try:
+        con.execute("ATTACH DATABASE ? AS copia", (_uri(bak) + "?mode=ro",))
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            nel_db = {
+                r[0] for r in con.execute("SELECT name FROM main.sqlite_master WHERE type='table'")
+            }
+            conti_bak: dict[str, int] = {}
+            for t, sql in con.execute(
+                "SELECT name, sql FROM copia.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            ).fetchall():
+                q = _q(t)
+                if t not in nel_db:
+                    con.execute(sql)
+                    for (isql,) in con.execute(
+                        "SELECT sql FROM copia.sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+                        (t,),
+                    ).fetchall():
+                        con.execute(isql)
+                col_copia = [r[1] for r in con.execute(f"PRAGMA copia.table_info({q})")]
+                info_db = con.execute(f"PRAGMA main.table_info({q})").fetchall()
+                nomi_db = {r[1] for r in info_db}
+                cols = [c for c in col_copia if c in nomi_db]
+                pk = [r for r in info_db if r[5]]
+                alias = (
+                    pk[0][1]
+                    if len(pk) == 1
+                    and str(pk[0][2]).strip().upper() == "INTEGER"
+                    and pk[0][1] in cols
+                    else None
+                )
+
+                chiavi = [
+                    [c[2] for c in con.execute(f"PRAGMA main.index_info({_q(r[1])})")]
+                    for r in con.execute(f"PRAGMA main.index_list({q})").fetchall()
+                    if r[2]
+                ]
+                tutte = ", ".join(_q(c) for c in cols)
+                if alias or chiavi:
+                    con.execute(
+                        f"INSERT OR IGNORE INTO main.{q} ({tutte}) SELECT {tutte} FROM copia.{q}"
+                    )
+                    resto = [c for c in cols if c != alias] if alias else []
+                    if resto:
+
+
+
+
+
+                        senza_id = ", ".join(_q(c) for c in resto)
+                        diverse = " OR ".join(f"b.{_q(c)} IS NOT m.{_q(c)}" for c in resto)
+                        gia = "".join(
+                            " AND NOT EXISTS (SELECT 1 FROM main."
+                            + q
+                            + " u WHERE "
+                            + " AND ".join(f"u.{_q(c)} = b.{_q(c)}" for c in k)
+                            + ")"
+                            for k in chiavi
+                            if all(c in cols for c in k)
+                        )
+                        cand = f"_l1_candidate_{len(conti_bak)}"
+                        con.execute(
+                            f"CREATE TEMP TABLE {_q(cand)} AS SELECT "
+                            + ", ".join(f"b.{_q(c)} AS {_q(c)}" for c in resto)
+                            + f" FROM copia.{q} b JOIN main.{q} m ON m.{_q(alias)} = b.{_q(alias)} "
+                            f"WHERE ({diverse}){gia}"
+                        )
+                        if con.execute(f"SELECT COUNT(*) FROM temp.{_q(cand)}").fetchone()[0]:
+                            con.execute(
+                                f"INSERT OR IGNORE INTO main.{q} ({senza_id}) SELECT {senza_id} FROM "
+                                f"temp.{_q(cand)} EXCEPT SELECT {senza_id} FROM main.{q}"
+                            )
+                elif cols:
+                    con.execute(
+                        f"INSERT INTO main.{q} ({tutte}) SELECT {tutte} FROM copia.{q} "
+                        f"EXCEPT SELECT {tutte} FROM main.{q}"
+                    )
+                conti_bak[t] = con.execute(f"SELECT COUNT(*) FROM copia.{q}").fetchone()[0]
+            conti = {
+                r[0]: con.execute(f"SELECT COUNT(*) FROM main.{_q(r[0])}").fetchone()[0]
+                for r in con.execute(
+                    "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+            }
+            sotto = {t: (n, conti.get(t, 0)) for t, n in conti_bak.items() if conti.get(t, 0) < n}
+            if sotto:
+                raise RuntimeError(
+                    "after the merge they stay below the copy "
+                    + ", ".join(f"{t} {a} -> {b}" for t, (a, b) in sorted(sotto.items()))
+                )
+            con.execute("COMMIT")
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
+        return conti
+    finally:
+        try:
+            con.execute("DETACH DATABASE copia")
+
+        except Exception:  # noqa: BLE001
+            pass
+        con.close()
+
+
+def _tieni_copia_events(events_db: Path, versione: str, nome: str) -> tuple[str, str]:
+    ""
+
+
+
+
+    perche: list[str] = []
+    try:
+        import guardia_scritture as _GS
+
+        tenuta = _GS.deposita(
+            _CARTELLA_GUARDIA or cartella_della_guardia(),
+            events_db,
+            "rqv4_backfill",
+            versione,
+            "rq/events.db",
+            accanto=_ACCANTO_SQLITE,
+        )
+        if tenuta is not None:
+            return "deposito", str(tenuta)
+        perche.append("store: the db does not exist")
+
+    except Exception as exc:  # noqa: BLE001
+        perche.append(f"deposito: {exc}")
+    dest = events_db.with_name(f"{events_db.name}.{nome}-{time.strftime('%Y%m%d-%H%M%S')}")
+    n = 1
+    while dest.exists():
+        dest = events_db.with_name(f"{events_db.name}.{nome}-{time.strftime('%Y%m%d-%H%M%S')}-{n}")
+        n += 1
+    tmp = events_db.with_name(f"{events_db.name}.{nome}.parziale")
+    try:
+        _copia_sqlite(events_db, tmp)
+        os.replace(tmp, dest)
+        return "copiata", str(dest)
+
+    except Exception as exc:  # noqa: BLE001
+        perche.append(f"copia accanto: {exc}")
+    return "", "; ".join(perche)
+
+
+def _rimetti_prima_del_backfill(
+    events_db: Path,
+    bak: Path,
+    conti_bak: dict[str, int],
+    conti_db: dict[str, int] | None,
+    descr: str,
+) -> dict[str, int] | None:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    global _CONTI_EVENTS_PRIMA, _COPIA_PIU_VECCHIA
+    c_era = events_db.exists()
+    come, dove, perche_fusione = "", "", ""
+    occupato = False
+    if c_era and conti_db is not None:
+        come, dove = _tieni_copia_events(events_db, "prima", "prima-del-backfill")
+        try:
+            conti = _fondi_da_bak(events_db, bak)
+
+        except Exception as exc:  # noqa: BLE001
+            perche_fusione = str(exc) or type(exc).__name__
+            occupato = _occupato(exc)
+        else:
+            _CONTI_EVENTS_PRIMA = dict(conti)
+
+
+            segno = _rimetti_segno("prima", "prima-del-backfill")
+            tenuta = _dove_tenuta(come, dove, "from before")
+            log.error(
+                "  ⛔ events.db: righe scese prima del backfill rispetto alla sua copia (%s): %s; %s%s%s",
+                descr,
+                FRASE_FUSIONE,
+                tenuta,
+                "" if come else ", and its rows are all in the registry",
+                f"; {segno}" if segno else "",
+            )
+            return conti
+    elif c_era:
+        perche_fusione = "the db cannot be read"
+
+
+
+        dove, _perche_nome = _rinomina_accanto(events_db, "prima-del-backfill")
+        if dove:
+            come = "accanto"
+    if not occupato:
+
+        lucchetto = _lucchetto_di_un_altro(events_db)
+        if lucchetto:
+            occupato = True
+            perche_fusione = f"{perche_fusione}; {lucchetto}" if perche_fusione else lucchetto
+    if occupato:
+
+
+        _CONTI_EVENTS_PRIMA = dict(conti_db) if conti_db is not None else None
+
+        _COPIA_PIU_VECCHIA = _CONTI_EVENTS_PRIMA is not None and bak.exists()
+        segno = _rimetti_segno("prima", "prima-del-backfill", togli=True)
+        log.error(
+            "  ⛔ events.db: righe scese prima del backfill rispetto alla sua copia (%s), e non si sono potute "
+            "put back either the missing rows or the full copy, %s (%s). The registry stays with fewer rows than its "
+            "copy, which is not rewritten and stays for the next run; %s; %s",
+            descr,
+            FRASE_OCCUPATO.format(s=ATTESA_SCRITTURA_EVENTS_S),
+            perche_fusione,
+            segno or FRASE_SEGNO_TOLTO_ADESSO,
+            _dove_tenuta(come, dove, "from before"),
+        )
+        return None
+    if c_era and not come:
+        come, dove = _tieni_da_parte_events(
+            events_db, "rqv4_backfill", "prima", "prima-del-backfill"
+        )
+    try:
+        _copia_sqlite(bak, events_db)
+
+    except Exception as exc_copia:  # noqa: BLE001
+        _rimetti_al_posto(come, dove, events_db)
+        _CONTI_EVENTS_PRIMA = (
+            dict(conti_db) if conti_db is not None and events_db.exists() else None
+        )
+
+
+        _COPIA_PIU_VECCHIA = _CONTI_EVENTS_PRIMA is not None and bak.exists()
+
+        segno = _rimetti_segno("prima", "prima-del-backfill", togli=True)
+        log.error(
+            "  ⛔ events.db: righe scese prima del backfill rispetto alla sua copia (%s), e non si sono potute "
+            "put back either the missing rows or the full copy%s (%s%s). The registry stays with fewer rows than its "
+            "copy, which is not rewritten and stays for the next run; %s",
+            descr,
+
+            ", " + FRASE_OCCUPATO.format(s=ATTESA_SCRITTURA_EVENTS_S)
+            if _occupato(exc_copia)
+            else "",
+            f"{perche_fusione}; " if perche_fusione else "",
+            exc_copia,
+            segno or FRASE_SEGNO_TOLTO_ADESSO,
+        )
+        return None
+    _CONTI_EVENTS_PRIMA = dict(conti_bak)
+    segno = _rimetti_segno("prima", "prima-del-backfill")
+    if not c_era:
+        log.error(
+            "  ⛔ events.db: righe scese prima del backfill rispetto alla sua copia (%s): rimessa la copia, il db non "
+            "not there%s",
+            descr,
+            f"; {segno}" if segno else "",
+        )
+        return None
+
+
+
+    if come:
+        dove_righe = (
+            "the rows the registry had beyond the copy, if there were any, are in the smaller version, and "
+            + _dove_tenuta(come, dove, "smaller")
+        )
+    else:
+        dove_righe = (
+            "the smaller version could not be kept, and with it the rows the registry had beyond the "
+            f"copia, se ce n'erano ({dove})"
+        )
+    log.error(
+        "  ⛔ events.db: righe scese prima del backfill rispetto alla sua copia (%s): rimessa la copia intera; %s; "
+        "the rows could not be merged (%s)%s",
+        descr,
+        dove_righe,
+        perche_fusione,
+        f"; {segno}" if segno else "",
+    )
+    return None
+
+
+
+
+
+
+
+_RE_COPIA_ACCANTO = re.compile(
+    r"^(?:events\.db|\.backfill-watermarks\.json)\.(?:backfill|prima-del-backfill|avanti)-\d{8}-\d{6}(?:-\d+)?$"
+)
+SOGLIA_COPIE_ACCANTO = 2
+
+_COPIE_ACCANTO_DETTE: int | None = None
+
+
+def _copie_accanto() -> tuple[int, int]:
+    ""
+    n = peso = 0
+    try:
+        voci = list((DATA_ROOT / "rq").iterdir())
+    except OSError:
+        return 0, 0
+    for p in voci:
+        base = p.name
+        for s in _ACCANTO_SQLITE:
+            if base.endswith(s):
+                base = base[: -len(s)]
+                break
+        if not _RE_COPIA_ACCANTO.match(base):
+            continue
+        try:
+            peso += p.stat().st_size
+        except OSError:
+            continue
+        if base == p.name:
+            n += 1
+    return n, peso
+
+
+def _peso_leggibile(byte: int) -> str:
+    if byte >= 1_000_000_000:
+        return f"{byte / 1e9:.1f} GB".replace(".", ",")
+    return f"{byte / 1e6:.0f} MB"
+
+
+def _avvisa_copie_accanto() -> None:
+    ""
+
+    global _COPIE_ACCANTO_DETTE
+    n, peso = _copie_accanto()
+    if n <= SOGLIA_COPIE_ACCANTO or n == _COPIE_ACCANTO_DETTE:
+        return
+    _COPIE_ACCANTO_DETTE = n
+    log.warning(
+        "  ⚠️  copie del registro degli eventi tenute accanto: %d, %s in tutto. Nessuna si cancella da sola, si "
+        f"removed only with the approval of {_TITOLARE}",
+        n,
+        _peso_leggibile(peso),
+    )
+
+
+
+
+
+
+
+
+
+
+SEGNO_BACKFILL = Path("rq") / ".backfill-watermarks.json"
+COPIA_SEGNO_BACKFILL = Path("rq") / "events.db.bak.segno.json"
+
+
+FRASE_SEGNO_TORNATO = (
+    "the mark of where the step had got to came back with the copy, and at the next run the step redoes from its sources the "
+    "new rows"
+)
+FRASE_SEGNO_TOLTO = (
+    "the mark of where the step had got to is removed, because the copy did not have its own, and at the next run the step rereads "
+    "all the sources"
+)
+FRASE_SEGNO_AVANTI = (
+    "il segno di dove era arrivato lo step è rimasto avanti, e le righe nuove rientrano solo quando cambia la fonte da "
+    "cui vengono"
+)
+FRASE_SEGNO_NON_TENUTO = "the replaced mark could not be set aside"
+
+FRASE_SEGNO_TOLTO_ADESSO = (
+    "the mark of where the step had got to is removed, so in this run the step rereads "
+    "all the sources"
+)
+
+
+FRASE_SEGNO_TOLTO_DOPO_LO_STEP = "the mark of where the step had got to is removed, so at the next run the step rereads all the sources"
+
+
+def _leggi_segno(p: Path) -> dict | None:
+    ""
+
+    if not p.exists():
+        return None
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _scrivi_json(p: Path, dati) -> None:
+    ""
+
+
+
+    tmp = p.with_name(f".{p.name}.parziale")
+    tmp.write_text(json.dumps(dati, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def _scrivi_copia_segno(bak: Path) -> None:
+    ""
+
+
+
+    try:
+        righe = _conta_righe_events(bak)
+        segno = _leggi_segno(DATA_ROOT / SEGNO_BACKFILL)
+        _scrivi_json(DATA_ROOT / COPIA_SEGNO_BACKFILL, {"righe": righe, "segno": segno})
+
+    except Exception as exc:  # noqa: BLE001
+        log.warning(
+            "  ⚠️  the copy of the backfill mark was not written next to events.db.bak (%s): if the net puts back "
+            ".bak, the mark is removed and the backfill redoes all the sources",
+            exc,
+        )
+
+
+def _segno_della_copia() -> dict | None:
+    ""
+    try:
+        d = json.loads((DATA_ROOT / COPIA_SEGNO_BACKFILL).read_text(encoding="utf-8"))
+        righe, segno = d.get("righe"), d.get("segno")
+        if not isinstance(righe, dict) or not (segno is None or isinstance(segno, dict)):
+            return None
+
+        if righe != _conta_righe_events(DATA_ROOT / "rq" / "events.db.bak"):
+            return None
+        return segno or {}
+
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _rimetti_segno(versione: str, nome: str, togli: bool = False) -> str:
+    ""
+
+
+
+
+
+
+
+
+    segno_p = DATA_ROOT / SEGNO_BACKFILL
+    voluto = None if togli else _segno_della_copia()
+    tolto = voluto is None
+    voluto = voluto or {}
+    adesso = _leggi_segno(segno_p)
+    if (adesso or {}) == voluto:
+        return ""
+    tenuto = adesso is None
+    if adesso is not None:
+        come, dove = _tieni_da_parte_events(
+            segno_p, "rqv4_backfill", versione, nome, rel=str(SEGNO_BACKFILL)
+        )
+        tenuto = bool(come)
+        log.info("  🗄 backfill mark, %s", _dove_tenuta(come, dove, "sostituita"))
+    try:
+        _scrivi_json(segno_p, voluto)
+    except OSError as exc:
+        log.error("  ⛔ the backfill mark is not rewritten (%s)", exc)
+        if segno_p.exists():
+
+            fuori = segno_p.with_name(f"{segno_p.name}.avanti-{time.strftime('%Y%m%d-%H%M%S')}")
+            try:
+                os.replace(segno_p, fuori)
+                tenuto = True
+            except OSError as exc2:
+                log.error("  ⛔ the backfill mark stays ahead (%s)", exc2)
+                return FRASE_SEGNO_AVANTI
+        tolto = True
+
+    tolto_adesso = (
+        FRASE_SEGNO_TOLTO_DOPO_LO_STEP if versione == "dopo" else FRASE_SEGNO_TOLTO_ADESSO
+    )
+    frase = (tolto_adesso if togli else FRASE_SEGNO_TOLTO) if tolto else FRASE_SEGNO_TORNATO
+    return frase if tenuto else f"{frase}, {FRASE_SEGNO_NON_TENUTO}"
+
+
 def _copia_bak_events() -> None:
     ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    global _CONTI_EVENTS_PRIMA, _COPIE_ACCANTO_DETTE, _COPIA_PIU_VECCHIA
+    _CONTI_EVENTS_PRIMA = None
+    _COPIE_ACCANTO_DETTE = None
+    _COPIA_PIU_VECCHIA = False
+    try:
+        _copia_bak_events_e_rete()
+    finally:
+        _avvisa_copie_accanto()
+
+
+def _copia_bak_events_e_rete() -> None:
+    ""
+    global _CONTI_EVENTS_PRIMA, _COPIA_PIU_VECCHIA
     events_db = DATA_ROOT / "rq" / "events.db"
-    if not events_db.exists():
+    bak = DATA_ROOT / "rq" / "events.db.bak"
+    conti_bak: dict[str, int] | None = None
+    if bak.exists():
+        try:
+            conti_bak = _conta_righe_events(bak)
+
+        except Exception as exc:  # noqa: BLE001
+            log.warning("  events.db.bak cannot be read (%s): it is not compared and not put back", exc)
+    if not events_db.exists() and not conti_bak:
         return
     try:
-        import shutil
-
-        shutil.copy2(events_db, DATA_ROOT / "rq" / "events.db.bak")
-        log.info("  Copied events.db -> events.db.bak (incremental safety)")
+        conti_db = _conta_righe_events(events_db) if events_db.exists() else {}
     except Exception as exc:  # noqa: BLE001
-        log.warning("  events.db backup copy failed: %s", exc)
+        log.warning("  events.db cannot be read before the backfill (%s)", exc)
+        conti_db = None
+    scese = (
+        {
+            t: (n, (conti_db or {}).get(t, 0))
+            for t, n in conti_bak.items()
+            if (conti_db or {}).get(t, 0) < n
+        }
+        if conti_bak
+        else {}
+    )
+    if scese or (conti_db is None and conti_bak):
+        descr = (
+            ", ".join(f"{t} {a} -> {b}" for t, (a, b) in sorted(scese.items()))
+            or "the db cannot be read"
+        )
 
 
-def _ripristina_events_se_piu_piccolo() -> None:
-    ""
+        fusi = _rimetti_prima_del_backfill(events_db, bak, conti_bak or {}, conti_db, descr)
+        if fusi is None:
+            return
+
+
+        conti_db = fusi
+    if conti_db is None or not events_db.exists():
+        return
+    tmp = bak.with_name(bak.name + ".parziale")
     try:
-        events_db = DATA_ROOT / "rq" / "events.db"
-        bak = DATA_ROOT / "rq" / "events.db.bak"
-        cur = events_db.stat().st_size if events_db.exists() else 0
-        vecchio = bak.stat().st_size if bak.exists() else 0
-        if vecchio > cur:
-            import shutil
+        conti = conti_db
+        _copia_sqlite(events_db, tmp)
+        os.replace(tmp, bak)
 
-            shutil.copy2(bak, events_db)
-            log.info(
-                "  events.db restored from .bak after failed backfill (%d -> %d bytes)",
-                cur,
-                vecchio,
-            )
+        _scrivi_copia_segno(bak)
+        _CONTI_EVENTS_PRIMA = conti
+        log.info(
+            "  events.db -> events.db.bak with the sqlite backup API, rows: %s",
+            ", ".join(f"{k} {v}" for k, v in sorted(conti.items())),
+        )
     except Exception as exc:  # noqa: BLE001
-        log.warning("  restore events.db from .bak failed: %s", exc)
+
+
+
+        if _CONTI_EVENTS_PRIMA is not None and bak.exists():
+            _COPIA_PIU_VECCHIA = True
+            cosa = (
+                "the copy is there but it is older than the registry, and after the backfill only the rows that "
+                "are missing come back from it, the newer ones stay"
+            )
+        elif bak.exists():
+            cosa = (
+                "the copy is there but it is older than the registry, and in this run the rows after the backfill are not "
+                "compared with it"
+            )
+        else:
+            cosa = "without a copy in this run the rows after the backfill are not compared and not put back"
+        log.warning("  ⚠️  events.db.bak was not rewritten (%s), %s", exc, cosa)
+
+
+def _ripristina_events_se_piu_piccolo() -> bool | None:
+    ""
+
+
+
+
+    global _EVENTS_ULTIMO
+    _EVENTS_ULTIMO = {}
+    prima = _CONTI_EVENTS_PRIMA
+    if prima is None:
+        return None
+    events_db = DATA_ROOT / "rq" / "events.db"
+    bak = DATA_ROOT / "rq" / "events.db.bak"
+    leggibile = events_db.exists()
+    try:
+        dopo = _conta_righe_events(events_db) if events_db.exists() else {}
+
+    except Exception as exc:  # noqa: BLE001
+        log.error("  events.db cannot be read after the backfill (%s)", exc)
+        dopo = {}
+        leggibile = False
+    scese = {t: (n, dopo.get(t, 0)) for t, n in prima.items() if dopo.get(t, 0) < n}
+    if not scese:
+        log.info(
+            "  events.db after the backfill, rows: %s",
+            ", ".join(f"{k} {v}" for k, v in sorted(dopo.items())),
+        )
+        return True
+    descr = ", ".join(f"{t} {a} -> {b}" for t, (a, b) in sorted(scese.items()))
+    if leggibile and _COPIA_PIU_VECCHIA:
+
+
+        return _fondi_dopo_il_backfill(events_db, bak, prima, descr)
+
+
+
+
+
+
+
+
+
+    c_era = events_db.exists()
+
+
+    lucchetto = _lucchetto_di_un_altro(events_db) if c_era else ""
+    if lucchetto:
+        return _non_scrive_sopra_dopo_il_backfill(descr, lucchetto, "", "", _COPIA_PIU_VECCHIA)
+    come, dove = (
+        _tieni_da_parte_events(events_db, "rqv4_backfill", "dopo", "backfill")
+        if c_era
+        else ("", "")
+    )
+    try:
+        _copia_sqlite(bak, events_db)
+    except Exception as exc:  # noqa: BLE001
+        _rimetti_al_posto(come, dove, events_db)
+        _EVENTS_ULTIMO = {"scese": descr, "rimessa": False}
+        if _occupato(exc) and c_era:
+
+            return _non_scrive_sopra_dopo_il_backfill(
+                descr, str(exc), come, dove, _COPIA_PIU_VECCHIA
+            )
+        log.error(
+            "  ⛔ events.db: rows went down after the backfill (%s) and the copy is not put back (%s): the good copy is %s",
+            descr,
+            exc,
+            bak,
+        )
+        return False
+
+
+    segno = _rimetti_segno("dopo", "backfill")
+    _EVENTS_ULTIMO = {
+        "scese": descr,
+        "rimessa": True,
+        "tenuta": come if c_era else "tolto",
+        "segno": segno,
+
+        "vecchia": _COPIA_PIU_VECCHIA,
+    }
+    log.error(
+        "  ⛔ events.db: rows went down after the backfill (%s)%s, %s, redone at the next run%s",
+        descr,
+
+
+        f", {FRASE_COPIA_PIU_VECCHIA}; full copy put back, because the registry "
+        + ("could not be read" if c_era else "mancava")
+        if _COPIA_PIU_VECCHIA
+        else ": put back the copy from before",
+        _dove_tenuta(come, dove, "of the backfill")
+        if c_era
+        else "the backfill had removed it and there was no version of it to keep",
+        f"; {segno}" if segno else "",
+    )
+
+    if come == "accanto":
+        _avvisa_copie_accanto()
+    return False
+
+
+
+
+FRASE_COPIA_PIU_VECCHIA = "e la copia è più vecchia del registro"
+
+
+def _non_scrive_sopra_dopo_il_backfill(
+    descr: str, perche: str, come: str, dove: str, vecchia: bool
+) -> bool:
+    ""
+
+
+
+
+
+    global _EVENTS_ULTIMO
+    segno = _rimetti_segno("dopo", "backfill", togli=True)
+    _EVENTS_ULTIMO = {"scese": descr, "rimessa": False, "occupato": True}
+
+    tenuta = come in ("deposito", "copiata")
+    log.error(
+        "  ⛔ events.db: rows went down after the backfill (%s), and it was not possible to put back either the missing rows "
+        "or the full copy, %s (%s). The registry stays with fewer rows than before the step, %s; %s%s",
+        descr,
+        FRASE_OCCUPATO.format(s=ATTESA_SCRITTURA_EVENTS_S),
+        perche,
+        "the copy is older than the registry and stays for the next run"
+        if vecchia
+        else "the copy stays as it was for the next run",
+        segno or FRASE_SEGNO_TOLTO_DOPO_LO_STEP,
+        f"; {_dove_tenuta(come, dove, 'del backfill')}" if tenuta else "",
+    )
+    if come == "copiata":
+        _avvisa_copie_accanto()
+    return False
+
+
+def _fondi_dopo_il_backfill(events_db: Path, bak: Path, prima: dict[str, int], descr: str) -> bool:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    global _EVENTS_ULTIMO
+    come, dove = _tieni_copia_events(events_db, "dopo", "backfill")
+    testa = f"  ⛔ events.db: rows went down after the backfill ({descr}), "
+    try:
+        fusi = _fondi_da_bak(events_db, bak)
+
+    except Exception as exc:  # noqa: BLE001
+        perche = str(exc) or type(exc).__name__
+        if _occupato(exc):
+            segno = _rimetti_segno("dopo", "backfill", togli=True)
+            _EVENTS_ULTIMO = {"scese": descr, "rimessa": False, "occupato": True}
+            log.error(
+                "%sand it was not possible to put back either the missing rows or the full copy, %s (%s). The registry "
+                "stays with fewer rows than before the step, the copy is older than the registry and stays for the next "
+                "run; %s; %s",
+                testa,
+                FRASE_OCCUPATO.format(s=ATTESA_SCRITTURA_EVENTS_S),
+                perche,
+                segno or FRASE_SEGNO_TOLTO_DOPO_LO_STEP,
+                _dove_tenuta(come, dove, "of the backfill"),
+            )
+            if come == "copiata":
+                _avvisa_copie_accanto()
+            return False
+
+
+        lucchetto = _lucchetto_di_un_altro(events_db)
+        if lucchetto:
+            return _non_scrive_sopra_dopo_il_backfill(
+                descr, f"{perche}; {lucchetto}", come, dove, True
+            )
+        if not come:
+            come, dove = _tieni_da_parte_events(events_db, "rqv4_backfill", "dopo", "backfill")
+        try:
+            _copia_sqlite(bak, events_db)
+        except Exception as exc_copia:  # noqa: BLE001
+            _rimetti_al_posto(come, dove, events_db)
+            _EVENTS_ULTIMO = {"scese": descr, "rimessa": False}
+            if _occupato(exc_copia):
+
+                return _non_scrive_sopra_dopo_il_backfill(
+                    descr, f"{perche}; {exc_copia}", come, dove, True
+                )
+            log.error(
+                "  ⛔ events.db: rows went down after the backfill (%s) and the copy is not put back (%s; %s): the good copy is "
+                "%s",
+                descr,
+                perche,
+                exc_copia,
+                bak,
+            )
+            return False
+        segno = _rimetti_segno("dopo", "backfill")
+        _EVENTS_ULTIMO = {
+            "scese": descr,
+            "rimessa": True,
+            "tenuta": come,
+            "segno": segno,
+            "vecchia": True,
+        }
+        dove_righe = (
+            "the newest rows of the copy are in the version of the backfill, and "
+            + _dove_tenuta(come, dove, "of the backfill")
+            if come
+            else "the version of the backfill could not be kept, and with it the newest rows of the copy "
+            f"({dove})"
+        )
+        log.error(
+            "%s%s; full copy put back; %s; the rows could not be merged (%s); redone at the next run%s",
+            testa,
+            FRASE_COPIA_PIU_VECCHIA,
+            dove_righe,
+            perche,
+            f"; {segno}" if segno else "",
+        )
+        if come in ("accanto", "copiata"):
+            _avvisa_copie_accanto()
+        return False
+    sotto = {t: (n, fusi.get(t, 0)) for t, n in prima.items() if fusi.get(t, 0) < n}
+    segno = _rimetti_segno("dopo", "backfill")
+    _EVENTS_ULTIMO = {
+        "scese": descr,
+        "rimessa": True,
+        "tenuta": come or "",
+        "segno": segno,
+        "fusa": True,
+    }
+    log.error(
+        "%s%s; %s%s; %s, si rifa' al giro dopo%s",
+        testa,
+        FRASE_COPIA_PIU_VECCHIA,
+        FRASE_FUSIONE,
+        "; they stay below the count from before the step "
+        + ", ".join(f"{t} {a} -> {b}" for t, (a, b) in sorted(sotto.items()))
+        + ", rows the copy does not have"
+        if sotto
+        else "",
+        _dove_tenuta(come, dove, "of the backfill")
+        if come
+        else "the version of the backfill could not be kept, and its rows are all in the registry",
+        f"; {segno}" if segno else "",
+    )
+    if come == "copiata":
+        _avvisa_copie_accanto()
+    return False
+
+
+
+
+
+
+_COPIA_PIU_VECCHIA = False
+
+
+_EVENTS_ULTIMO: dict = {}
+
+
+_CARTELLA_GUARDIA: Path | None = None
+
+
+def _usa_cartella_guardia(cartella: Path | None) -> None:
+    ""
+    global _CARTELLA_GUARDIA
+    _CARTELLA_GUARDIA = Path(cartella) if cartella else None
+
+
+def _controllo_events() -> tuple | None:
+    ""
+
+
+    if _ripristina_events_se_piu_piccolo() is not False:
+        return None
+    scese = _EVENTS_ULTIMO.get("scese", "")
+    if _EVENTS_ULTIMO.get("occupato"):
+
+
+
+
+        return None
+    if _EVENTS_ULTIMO.get("rimessa"):
+
+        tenuta = {
+            "deposito": "the version of the backfill is set aside",
+            "accanto": "the version of the backfill is kept next to the db",
+            "copiata": "the version of the backfill is copied next to the db",
+            "tolto": "the backfill had removed it",
+        }.get(_EVENTS_ULTIMO.get("tenuta", ""), "the version of the backfill could not be kept")
+
+        segno = _EVENTS_ULTIMO.get("segno") or ""
+        if _EVENTS_ULTIMO.get("fusa"):
+
+            cosa = (
+                "the missing rows were put back from the copy from before the stage, the others stayed, and the copy "
+                "is older than the registry"
+            )
+            if not _EVENTS_ULTIMO.get("tenuta"):
+                tenuta += ", and its rows are all in the registry"
+        elif _EVENTS_ULTIMO.get("vecchia"):
+            cosa = "copy from before the stage put back, which is older than the registry"
+        else:
+            cosa = "put back the copy from before the stage"
+        return (
+            "rimessa",
+            f"rows of events.db went down ({scese}): {cosa}, {tenuta}"
+            + (f", {segno}" if segno else ""),
+            "rq/events.db",
+        )
+    return ("persa", f"rows of events.db went down ({scese}) and the copy is not put back")
 
 
 def _l1_in_fila() -> bool:
@@ -4400,6 +9302,114 @@ def _l1_in_fila() -> bool:
 
 
     return os.environ.get("SBK_L1_SEQUENZIALE", "1") != "0"
+
+
+
+ATTESA_LUCCHETTO_S = 2.0
+
+
+class LetturaNonAdesso(Exception):
+    ""
+
+
+def _corsie():
+    ""
+    sys.path.insert(0, str(_TOOLS_DIR / "secondbrain"))
+    import sb_corsie
+
+    return sb_corsie
+
+
+
+class lucchetto_della_lettura:  # noqa: N801
+    ""
+
+
+
+
+
+    def __init__(self, name: str, fermati=None) -> None:
+        self.name, self.fermati, self.fd = name, fermati, None
+
+    def __enter__(self):
+        import sorgenti
+        import un_run_alla_volta
+
+        C = _corsie()
+        if un_run_alla_volta.tenuto(C.LOCK_RILETTURA):
+            return self
+        percorso = C.lock_fonte(sorgenti.sorgente_di(self.name))
+        detto = False
+        while (fd := C._prendi(percorso, aspetta=False)) is None:
+            if self.fermati is not None and self.fermati():
+                raise LetturaNonAdesso(self.name)
+            if not detto:
+                log.info(
+                    f"  [{self.name}] the source is being downloaded: the reading waits for it to finish"
+                )
+                detto = True
+            time.sleep(ATTESA_LUCCHETTO_S)
+        self.fd = fd
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
+
+_CHIAMANTE = "orchestrator"
+
+
+def catena_viva() -> list[str]:
+    ""
+    import un_run_alla_volta
+
+    chi = un_run_alla_volta.chi_gira(app=False, locks=("pipeline-run",))
+    if un_run_alla_volta.tenuto(_corsie().LOCK_RILETTURA):
+        chi.append("la rilettura")
+    return chi
+
+
+def lettura_corta(fonte: str) -> int:
+    ""
+
+
+
+    global _CHIAMANTE
+    script = L1_SCRIPTS_BASE.get(fonte)
+    if script is None:
+        log.error("--lettura-corta %s: no base reading for this source", fonte)
+        return 2
+    chi = catena_viva()
+    if chi:
+        log.error(
+            "--lettura-corta %s: %s is already running, that one re-reads the source (exit %d)",
+            fonte,
+            ", ".join(chi),
+            EXIT_LOCK_ATTIVO,
+        )
+        return EXIT_LOCK_ATTIVO
+    _CHIAMANTE = "controllo"
+    try:
+        with lucchetto_della_lettura(fonte, fermati=lambda: bool(catena_viva())):
+            ok = run_script(
+                fonte,
+                script,
+                argomenti_l1(fonte),
+
+
+                timeout_s=tetto_l1(fonte).secondi,
+            )
+    except LetturaNonAdesso:
+        log.error(
+            "--lettura-corta %s: a chain started while I was waiting for the source (exit %d)",
+            fonte,
+            EXIT_LOCK_ATTIVO,
+        )
+        return EXIT_LOCK_ATTIVO
+    return 0 if ok else EXIT_FALLITO
 
 
 def run_l1_pipeline(
@@ -4562,22 +9572,50 @@ def run_l1_pipeline(
         def _leggi(name: str, script_path: Path) -> bool:
             if sequenziale:
                 _aspetta_pausa(name)
-            return run_script(
-                name,
-                script_path,
-                argomenti_l1(name),
-                timeout_s=L1_TIMEOUT_OVERRIDE_S.get(name, L1_PHASE_TIMEOUT_S),
-            )
+
+
+
+            try:
+                with lucchetto_della_lettura(name, fermati=_stop_chiesto):
+                    return run_script(
+                        name,
+                        script_path,
+                        argomenti_l1(name),
+
+                        timeout_s=tetto_l1(name).secondi,
+                    )
+            except LetturaNonAdesso:
+                raise KeyboardInterrupt from None
 
         if sequenziale:
             esiti = {name: _leggi(name, script_path) for name, script_path in scripts.items()}
         else:
 
-            from concurrent.futures import ThreadPoolExecutor
+            from concurrent.futures import ThreadPoolExecutor, wait
 
+
+
+
+
+
+            fuori_app = not os.environ.get("SBK_RUN_ID")
             with ThreadPoolExecutor(max_workers=len(scripts)) as pool:
-                futuri = {name: pool.submit(_leggi, name, p) for name, p in scripts.items()}
-                esiti = {name: f.result() for name, f in futuri.items()}
+                futuri = {}
+                try:
+                    for name, p in scripts.items():
+                        futuri[name] = pool.submit(_leggi, name, p)
+                    esiti = {name: f.result() for name, f in futuri.items()}
+                except KeyboardInterrupt:
+                    if fuori_app:
+                        _CHIUSURA["attive"] += 1
+                        _CHIUSURA["stop"] = True
+                    try:
+                        if fuori_app:
+                            wait(futuri.values())
+                    finally:
+                        if fuori_app:
+                            _CHIUSURA["attive"] -= 1
+                    raise
 
         phase_errors = [name for name, ok in esiti.items() if not ok]
         for name in phase_errors:
@@ -4623,6 +9661,7 @@ def run_l1_pipeline(
         phases_run.append("l1_speaker_analysis")
     elif "plaud" in mai["dep"]:
         phases_run.append("l1_speaker_analysis")  # no Plaud folder yet: nothing to analyse
+
 
     if dep_scripts or mai["dep"]:
         phase2_errors = _run_l1_phase(dep_scripts, "Phase 2 (dependent)")
@@ -4687,33 +9726,12 @@ def run_l1_pipeline(
 
 
 
-def _aggiungi_alias(parser: argparse.ArgumentParser) -> None:
-    ""
-
-
-
-
-
-
-    for vecchio, nuovo in ALIAS_DEPRECATI.items():
-        parser.add_argument(
-            vecchio,
-            dest="alias_" + vecchio.lstrip("-").replace("-", "_"),
-            action="store_true",
-            help=f"DEPRECATED since {ALIAS_DEPRECATI_DAL}: use {nuovo} "
-            f"(removal not before {ALIAS_RIMOZIONE_NON_PRIMA_DEL})",
-        )
-
-
 def _modo_da_argomenti(args, parser: argparse.ArgumentParser) -> str:
     ""
     scelti: list[tuple[str, str]] = []
     for modo in MODI:
         if getattr(args, modo, False):
             scelti.append((f"{FLAG_MODO[modo]}", modo))
-    for vecchio, nuovo in ALIAS_DEPRECATI.items():
-        if getattr(args, "alias_" + vecchio.lstrip("-").replace("-", "_"), False):
-            scelti.append((vecchio, MODO_DA_FLAG[nuovo]))
 
     if not scelti:
         parser.error(
@@ -4730,16 +9748,6 @@ def _modo_da_argomenti(args, parser: argparse.ArgumentParser) -> str:
             "One command at a time: you asked for " + ", ".join(n for n, _ in scelti) + ". "
             "The four perimeters are mutually exclusive by construction."
         )
-
-    for nome, nuovo in scelti:
-        if nome in ALIAS_DEPRECATI:
-            log.warning(
-                "⚠️  %s is deprecated since %s: use %s. Removal not before %s.",
-                nome,
-                ALIAS_DEPRECATI_DAL,
-                FLAG_MODO[nuovo],
-                ALIAS_RIMOZIONE_NON_PRIMA_DEL,
-            )
     return scelti[0][1]
 
 
@@ -4754,23 +9762,8 @@ def _guardia_flag_ignorati(args, modo: str, parser: argparse.ArgumentParser) -> 
 
 
 
-    paid_chiesti = [n for n, v in (("--l3-extract", args.l3_extract), ("--deep", args.deep)) if v]
-    if paid_chiesti and modo != "tutto":
-        parser.error(
-            f"{' and '.join(paid_chiesti)}: the paid stages run only inside --all, "
-            "which includes them ALL and in the right place in the chain (before knowledge-extract, "
-            "not after). What to do: use --all (it asks for spending consent), or "
-            "--ingest if you want to declare that you accept a free run."
-        )
-    if paid_chiesti and modo == "tutto":
-        log.warning(
-            "⚠️  %s is redundant: --all already includes all three paid stages "
-            "(l3-extract, extract-relationships, deep). Deprecated since %s, removal not before "
-            "%s.",
-            " and ".join(paid_chiesti),
-            ALIAS_DEPRECATI_DAL,
-            ALIAS_RIMOZIONE_NON_PRIMA_DEL,
-        )
+
+
 
     if args.only and modo not in ("ingest", "tutto"):
         parser.error(
@@ -4803,12 +9796,28 @@ def _guardia_flag_ignorati(args, modo: str, parser: argparse.ArgumentParser) -> 
             parser.error(
                 "--single-stage does not apply to L1: the L1 phases are reread with --ingest (--only <sources>)."
             )
-        if passo_solo.tipo == "pagato" and modo != "tutto":
-            parser.error(
-                "--single-stage: a paid stage is launched only with --all --allow-spend."
-            )
+        if passo_solo.tipo == "pagato" and (modo != "tutto" or not args.consenti_spesa):
+            parser.error("--single-stage: a paid stage is launched only with --all --allow-spend.")
+        if passo_solo.coi_modelli and modo != "tutto":
+            parser.error("--single-stage: a model stage is launched only with --all.")
         if getattr(args, "riprendi_da", None) or args.only:
             parser.error("--single-stage does not combine with --resume-from or --only.")
+    if getattr(args, "chiusi_da", None):
+
+        if modo not in ("ingest", "tutto"):
+            parser.error(f"--chiusi-da works with --ingest or --all, not with --{modo}.")
+        if args.only or getattr(args, "solo_stadio", None) or getattr(args, "riprendi_da", None):
+            parser.error("--chiusi-da cannot be combined with --only, --solo-stadio or --riprendi-da.")
+        import esito_rilettura as _er
+
+        if _er.leggi(Path(args.chiusi_da)) is None:
+            parser.error(
+                f"--chiusi-da {args.chiusi_da}: the outcome file cannot be read. Without it, the attempt rereads everything."
+            )
+    if getattr(args, "scadenza", None) and leggi_scadenza(args.scadenza) is None:
+        parser.error(
+            f"--scadenza {args.scadenza}: it is not a time (ISO 8601, e.g. 2026-12-04T13:20:00+01:00, or epoch seconds)."
+        )
     if args.profile and modo not in ("ingest", "tutto"):
         parser.error(
             f"--profile measures the L1 phase timings, and {FLAG_MODO[modo]} does not launch L1. "
@@ -4819,7 +9828,7 @@ def _guardia_flag_ignorati(args, modo: str, parser: argparse.ArgumentParser) -> 
             f"--whatsapp-extras runs an L1 phase, and {FLAG_MODO[modo]} does not launch L1. "
             "What to do: --ingest --whatsapp-extras (or --all --whatsapp-extras)."
         )
-    if args.consenti_spesa and modo != "tutto":
+    if args.consenti_spesa and not any(p.tipo == "pagato" for p in perimetro(modo)):
         parser.error(
             f"--allow-spend authorizes the paid stages, and {FLAG_MODO[modo]} has none "
             "in its perimeter. What to do: --all --allow-spend (or drop the flag)."
@@ -4827,13 +9836,16 @@ def _guardia_flag_ignorati(args, modo: str, parser: argparse.ArgumentParser) -> 
 
 
 def main():
+
+
+    _prendi_segnali_da_fuori()
     parser = argparse.ArgumentParser(
         description="SBK Smart Pipeline Orchestrator",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 The four commands, from the most complete to the lightest:
 
-  xs-pipeline-run.py --all         the WHOLE chain: L1 -> L2 -> the two PAID
+  xs-pipeline-run.py --all         the WHOLE chain: L1 -> L2 -> the PAID
                                    stages -> knowledge extract -> RQ -> L3.
                                    Asks for spending consent; without a tty it
                                    requires --allow-spend and does not start.
@@ -4866,7 +9878,6 @@ documents at the time of the question. A figure in a help is false a month later
         parser.add_argument(FLAG_MODO[modo], dest=modo, action="store_true", help=_AIUTO_MODI[modo])
         if FLAG_MODO[modo] != f"--{modo}":
             parser.add_argument(f"--{modo}", dest=modo, action="store_true", help=argparse.SUPPRESS)
-    _aggiungi_alias(parser)
     parser.add_argument("--dry-run", action="store_true", help="Show the plan without executing")
     parser.add_argument(
         "--allow-spend",
@@ -4877,16 +9888,6 @@ documents at the time of the question. A figure in a help is false a month later
             f"Equivalent: {VARIABILE_CONSENSO}=1. Needed because the pipeline also runs "
             "from launchd and the monitor, where an input() would block it forever"
         ),
-    )
-    parser.add_argument(
-        "--deep",
-        action="store_true",
-        help="DEPRECATED: included in --all (see I-0: it was accepted and ignored)",
-    )
-    parser.add_argument(
-        "--l3-extract",
-        action="store_true",
-        help="DEPRECATED: included in --all (see I-0: it was accepted and ignored)",
     )
     parser.add_argument("--verbose", "-v", action="store_true", help="Debug logging")
     parser.add_argument(
@@ -4937,6 +9938,27 @@ documents at the time of the question. A figure in a help is false a month later
         ),
     )
     parser.add_argument(
+        "--chiusi-da",
+        default=None,
+        metavar="FILE",
+        help=(
+            "With --ingest or --all: the outcome file of the previous attempt (<modo>.esito.json). The stages that closed there "
+            "are declared skipped (ripreso) and are not redone, only the broken branch is redone. The reading is skipped "
+            "only if it had closed whole, otherwise the attempt re-reads it all. sb-full.py passes it from the second "
+            "tentativo"
+        ),
+    )
+    parser.add_argument(
+        "--scadenza",
+        default=None,
+        metavar="ORA",
+        help=(
+            "The time (ISO 8601 or epoch seconds) by which the re-read must reach the brain. Every model "
+            "stage takes the time left, minus the measured durations of the stages after it; if none is left, it resumes "
+            "at the next run. sb-full.py passes it, start of the attempt plus the cap"
+        ),
+    )
+    parser.add_argument(
         "--sentinels",
         dest="sentinelle",
         type=_sentinella,
@@ -4981,7 +10003,24 @@ documents at the time of the question. A figure in a help is false a month later
     )
     parser.add_argument("--solo", dest="solo", type=str, help=argparse.SUPPRESS)
     parser.add_argument("--solo-args", dest="solo_args", type=str, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--lettura-corta",
+        default=None,
+        metavar="FONTE",
+        help=(
+            "Only the reading of a source up to its table, after a download of an automatic check. "
+            "No chain lock: exits 75 if a chain or the re-read is already running"
+        ),
+    )
     args = parser.parse_args()
+    if args.lettura_corta:
+        insieme = [m for m in MODI if getattr(args, m, False)]
+        if insieme or args.only or args.solo_stadio or args.solo:
+            parser.error("--lettura-corta goes on its own: no modes, --only, --solo-stadio or --solo")
+        logging.basicConfig(
+            level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S"
+        )
+        sys.exit(lettura_corta(args.lettura_corta))
 
 
 
@@ -5001,6 +10040,9 @@ documents at the time of the question. A figure in a help is false a month later
         datefmt="%H:%M:%S",
     )
 
+    if riga_codice := copia_ferma.riga_del_diario():
+        log.info("impostazioni · %s · %s", *riga_codice)
+
 
 
 
@@ -5008,7 +10050,7 @@ documents at the time of the question. A figure in a help is false a month later
     if args.solo:
         if args.solo in ("list", "elenco"):
             for pz in CATENA:
-                seg = " (paid)" if pz.tipo == "pagato" else ""
+                seg = " (paid)" if pz.tipo == "pagato" else (f" {MARCA_MODELLI}" if pz.coi_modelli else "")
                 print(f"  {pz.id:24s} {pz.nome}{seg}")
             return
         passo = next((pz for pz in CATENA if pz.id == args.solo), None)
@@ -5026,7 +10068,22 @@ documents at the time of the question. A figure in a help is false a month later
             )
             sys.exit(2)
         extra = args.solo_args.split() if args.solo_args else []
+        if passo.tipo == TIPO_MODELLI:
 
+
+
+            vietati = [a for a in extra if a in ("--batch-api", "--batch")]
+            if vietati:
+                log.error(
+                    "--solo %s: %s is the API-key route, archived since 1/12/2026. The chain launches "
+                    "the model stages only on the subscriptions (%s).",
+                    args.solo,
+                    " ".join(vietati),
+                    OPZIONE_ABBONAMENTO,
+                )
+                sys.exit(2)
+            if OPZIONE_ABBONAMENTO not in extra:
+                extra = [OPZIONE_ABBONAMENTO, *extra]
         if not acquire_pid_lock("pipeline-run", logger=log):
             log.error(
                 "=== Test not started: another pipeline run holds the lock (exit %d) ===",
@@ -5062,21 +10119,17 @@ documents at the time of the question. A figure in a help is false a month later
             )
             sys.exit(EXIT_FALLITO)
 
-
     if modo == "tutto" and not args.dry_run:
         passi_paid = [p.id for p in CATENA if p.tipo == "pagato"]
         consenso = consenso_spesa(passi_paid, consenti_flag=args.consenti_spesa)
         if not consenso and not sys.stdin.isatty():
-
-
-
             log.error(
                 "⛔ --all includes %d paid stages and this run is not interactive: "
                 "I cannot ask for consent, and a default that spends does not exist.\n"
                 "   Two honest options:\n"
                 "     1) add --allow-spend (or export %s=1) to authorize;\n"
                 "     2) use --ingest to declare that you accept a FREE run, "
-                "with the two paid stages named as excluded.",
+                "with the paid stages named as excluded.",
                 len(passi_paid),
                 VARIABILE_CONSENSO,
             )
@@ -5087,10 +10140,6 @@ documents at the time of the question. A figure in a help is false a month later
                 "and the run will close INCOMPLETE (exit %d). The rest of the chain runs anyway.",
                 EXIT_INCOMPLETO,
             )
-
-
-
-
 
     if not args.dry_run and not os.environ.get("SBK_RUN_ID"):
         import un_run_alla_volta
@@ -5168,6 +10217,9 @@ def _main_inner(args, *, modo: str, consenso: bool) -> int:
 
 
     t_inizio_iso = datetime.now(UTC).isoformat()
+
+    global _MODO_DEL_RUN  # noqa: PLW0603
+    _MODO_DEL_RUN = modo
     avvisi_iniziali: list[str] = []
     stadi_l1: list[str] = []
 
@@ -5184,6 +10236,8 @@ def _main_inner(args, *, modo: str, consenso: bool) -> int:
             ", ".join(scarico_ko),
         )
 
+
+    chiusi_da, l1_chiusa = chiusi_del_tentativo_prima(getattr(args, "chiusi_da", None), modo)
     if modo in ("ingest", "tutto"):
 
 
@@ -5195,6 +10249,14 @@ def _main_inner(args, *, modo: str, consenso: bool) -> int:
                 "\n=== Resume from %s: L1 closed in the stopped run, not reread ===",
                 args.riprendi_da,
             )
+        elif l1_chiusa:
+            log.info(
+                "\n=== New attempt: the L1 closed in the previous attempt, it is not re-read; "
+                "si rifanno %s ===",
+                "the stages that had not closed",
+            )
+
+            fonti_l1_ferme = letture_ferme_del_tentativo_prima(getattr(args, "chiusi_da", None))
         else:
             only_sources = [s.strip() for s in args.only.split(",")] if args.only else None
             l1 = run_l1_pipeline(
@@ -5241,6 +10303,8 @@ def _main_inner(args, *, modo: str, consenso: bool) -> int:
         scarico_non_chiuso=scarico_ko,
         fasi_fuori_elenco=fasi_fuori_elenco,
         niente_scaricato=niente_scaricato,
+        chiusi_da=chiusi_da,
+        scadenza=leggi_scadenza(getattr(args, "scadenza", None)),
     )
 
     if args.dry_run:
@@ -5261,9 +10325,28 @@ def _main_inner(args, *, modo: str, consenso: bool) -> int:
     _allarme_silenzio_kb()
 
     codice = int(result.get("exit_code", EXIT_FALLITO if result.get("errors") else 0))
+
+
+    try:
+        result["livelli"] = livelli_della_rilettura(
+            result.get("esito_stadi") or [],
+            dal=datetime.fromisoformat(t_inizio_iso).timestamp(),
+        )
+
+    except Exception as e:  # noqa: BLE001
+        log.warning("  per-level proof not computed: %s", e)
+    scrivi_esito_rilettura(
+        result, modo=modo, codice=codice, inizio=t_inizio_iso, log_del_run=_LOG_DEL_RUN
+    )
     log.info("Outcome: %s (exit %d)", result.get("intestazione", "?"), codice)
     return codice
 
 
 if __name__ == "__main__":
+
+
+
+    copia_ferma.rilancia(
+        __file__, sys.argv[1:], a_secco=(*copia_ferma.A_SECCO, "elenco", "list", "--lettura-corta")
+    )
     main()

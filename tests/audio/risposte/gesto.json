@@ -1,0 +1,24 @@
+{
+ "_comando": "sb-motore.py audio stacca tactiq:TQ00000000000000001A",
+ "_facoltativi": [
+  "annulla",
+  "indice.rifiutato"
+ ],
+ "ok": true,
+ "registrata": true,
+ "gesto": "stacca",
+ "id": "l-20261129-153000-a3b4",
+ "messaggio": "Staccata.",
+ "annulla": "l-20261129-153000-a3b4",
+ "rileggi": true,
+ "indice": {
+  "partito": true,
+  "dopo_il_giro": false,
+  "in_aggiornamento": true,
+  "frase": "Aggiorno le registrazioni.",
+  "rifiutato": {
+   "quando": "2026-11-30T01:20:00+01:00",
+   "frase": "Alle 01:20 non ho potuto aggiornare, il Mac era sotto sforzo. Riprova tra poco."
+  }
+ }
+}

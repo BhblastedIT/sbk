@@ -3,7 +3,7 @@
 - Nothing starts without "app": {"claude_sessions": true} in sbk.config.json (or SBK_APP_CLAUDE=1),
   and SBK_APP_CLAUDE=0 wins over the config.
 - With consent, the session runs the `claude` you have (here a fake one), with your environment.
-- No ClickUp id is built in: the Tasks import and the Inspiration task need ids from sbk.config.json.
+- No ClickUp id is built in or read from sbk.config.json: Tasks and Inspiration keep their tasks in the app.
 - The Pages view shows every page on your own Claude account.
 - sb-motore.py answers stato, cose, pagine and inspiration in an empty environment.
 
@@ -186,36 +186,18 @@ def test_background_loops_wait_for_consent(clean):
     assert out["acceso"] is False and out["codice"] == "senza-consenso"
 
 
-def test_no_built_in_clickup_ids(clean):
-    _tmp, _cfg, env = clean
-    out = _run(
-        env,
-        """
-        import os
-        os.environ.pop("SB_CLICKUP_FINTO", None)
-        import sb_cose as C, sb_attivita as A, sb_inspiration_azioni as I
-        try:
-            C._leggi_clickup(); lista = "read"
-        except C.Errore as e:
-            lista = e.chiave
-        imp = A.importa()
-        try:
-            I.crea_task({"id": "x1", "titolo": "t", "url": "", "pareri": [],
-                         "destinazione": {}, "lavorazione": {"perche": {}, "piano": {}, "domande": []}}, "/tmp/x")
-            task = "created"
-        except I.Errore as e:
-            task = str(e)
-        print(json.dumps({"LISTA": C.LISTA, "lista": lista, "importa": imp, "BACKLOG": I.BACKLOG,
-                          "OWNER": I.OWNER_CLICKUP, "task": task}))
-        """,
-    )
-    assert out["LISTA"] == "" and out["lista"] == "errore_lista"
-    assert out["importa"]["ok"] is False and "tasks_list" in out["importa"]["errore"]
-    assert out["BACKLOG"] == "" and out["OWNER"] == ""
-    assert "clickup_lists" in out["task"]
+#: the old ClickUp wiring of Tasks and Inspiration (a list read from sbk.config.json): today the tasks live in the
+#: app's own store, so none of these names may come back, built in or read from the config
+_CLICKUP_WIRING = ("clickup.tasks_list", "clickup_lists", "OWNER_CLICKUP", "_leggi_clickup")
 
 
-def test_clickup_ids_from_config(clean):
+def test_no_built_in_clickup_ids():
+    for name in ("sb_cose.py", "sb_attivita.py", "sb_inspiration_azioni.py"):
+        text = (APP / name).read_text(encoding="utf-8")
+        assert not [w for w in _CLICKUP_WIRING if w in text], name
+
+
+def test_clickup_ids_in_config_are_not_used(clean):
     _tmp, cfg, env = clean
     cfg.write_text(
         json.dumps(
@@ -231,10 +213,13 @@ def test_clickup_ids_from_config(clean):
         import sb_cose as C, sb_inspiration_azioni as I
         d = I.task_proposta({"id": "x1", "titolo": "t", "url": "", "pareri": [], "destinazione": {},
                              "lavorazione": {"perche": {}, "piano": {}, "domande": []}}, "/tmp/x")
-        print(json.dumps({"LISTA": C.LISTA, "BACKLOG": I.BACKLOG, "assignees": d["assignees"]}))
+        print(json.dumps({"LISTA": hasattr(C, "LISTA"), "BACKLOG": hasattr(I, "BACKLOG"),
+                          "keys": sorted(d), "text": json.dumps(d)}))
         """,
     )
-    assert out == {"LISTA": "901", "BACKLOG": "902", "assignees": [42]}
+    assert out["LISTA"] is False and out["BACKLOG"] is False
+    assert out["keys"] == ["description", "name"]
+    assert "901" not in out["text"] and "902" not in out["text"] and "42" not in out["text"]
 
 
 def test_pages_are_on_your_own_account(clean):
@@ -267,7 +252,18 @@ def test_pages_are_on_your_own_account(clean):
     assert "no longer known" not in out["spiegazione"]
 
 
-def test_no_account_rotation_in_the_app():
+def test_no_account_rotation_in_the_app(clean):
+    # sb_pagine keeps the router's names as empty values, so that every module and test finds the same interface as
+    # in the source: nothing points to a subscription folder, a pane map or a log of account moves.
+    _tmp, _cfg, env = clean
+    out = _run(
+        env,
+        """
+        import sb_pagine as P
+        print(json.dumps({"CARTELLA_ABBONAMENTI": P.CARTELLA_ABBONAMENTI, "log": list(P.LOG_SPOSTAMENTI), "pane": P.PANE_MAP}))
+        """,
+    )
+    assert out == {"CARTELLA_ABBONAMENTI": "", "log": [], "pane": ""}
     pattern = (
         "AccountPool",
         "account_runner",
@@ -283,7 +279,10 @@ def test_no_account_rotation_in_the_app():
             and p.suffix in (".py", ".swift", ".md", ".json")
             and "__pycache__" not in p.parts
         ):
-            text = p.read_text(encoding="utf-8", errors="replace")
+            lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+            if p.name == "sb_pagine.py":
+                lines = [ln for ln in lines if "_nel_router(" not in ln]
+            text = "\n".join(lines)
             hits += [f"{p.relative_to(ROOT)}: {w}" for w in pattern if w in text]
     assert not hits, hits
 

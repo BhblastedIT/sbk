@@ -60,15 +60,24 @@ def display(raw: str) -> str:
     return f"{hit['name']} (alias: {raw})" if hit else raw
 
 
-def add(alias: str, canonical_name: str, entity_id: str = "", fonte: str = "") -> None:
+def add(
+    alias: str, canonical_name: str, entity_id: str = "", fonte: str = "", **altro: str
+) -> None:
+    ""
     data = _load()
     data["aliases"][_norm(alias)] = {
         "canonical": canonical_name,
         "entity_id": entity_id,
         "fonte": fonte,
         "verificato": datetime.now(tz=UTC).strftime("%Y-%m-%d"),
+        **{k: v for k, v in altro.items() if v},
     }
     _save(data)
+
+
+def voci(tipo: str) -> dict[str, dict]:
+    ""
+    return {k: v for k, v in _load()["aliases"].items() if v.get("tipo") == tipo}
 
 
 def main() -> int:

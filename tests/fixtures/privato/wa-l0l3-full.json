@@ -1,0 +1,22 @@
+{
+  "OWNER_NAMES": [
+    "owner",
+    "titolare esempio sette",
+    "titolare esempio otto",
+    "titolare esempio",
+    "titolare",
+    "titolare breve",
+    "titolare esempio nove",
+    "titolare esempio dieci"
+  ],
+  "STANDALONE_TXT_NOMI": [],
+  "PAROLE_AZIENDE_TERZI": [
+    "zzz aziendafinta"
+  ],
+  "ALTRE_AZIENDE_TERZI": [
+    "azienda alfa"
+  ],
+  "PAROLE_AZIENDE_TERZI_B": [
+    "azienda alfa"
+  ]
+}

@@ -33,7 +33,7 @@ if str(_QUI) not in sys.path:
 _MOTORE = str(_QUI / "secondbrain")
 if _MOTORE not in sys.path:
     sys.path.append(_MOTORE)
-
+from sb_lingua import L
 
 
 PORTACHIAVI_POSTA = "sbk-gmail"
@@ -84,7 +84,10 @@ def credenziali(
         return ATTACCATO.credenziali(casella, permessi, chiave=chiave, radice=radice)
     if not casella:
         raise SystemExit(
-            "no mailbox for the Google credentials: no login without a mailbox"
+            L(
+                "manca la casella per le credenziali di Google: nessun login senza una casella",
+                "no mailbox for the Google credentials: no login without a mailbox",
+            )
         )
     return _login(casella, list(permessi), portachiavi)
 
@@ -163,5 +166,11 @@ def _manca_il_login(portachiavi: str, provate: list[str]) -> str:
     cercati = ", ".join(f"{portachiavi}/{e}" for e in provate)
     comando = COMANDI_DI_LOGIN.get(portachiavi, "")
     if comando:
-        return f"no Google login: none stored as {cercati}. Sign in with: {comando}"
-    return f"no Google login: none stored as {cercati}"
+        return L(
+            f"manca il login di Google: nessuno salvato come {cercati}. Fallo con: {comando}",
+            f"no Google login: none stored as {cercati}. Sign in with: {comando}",
+        )
+    return L(
+        f"manca il login di Google: nessuno salvato come {cercati}",
+        f"no Google login: none stored as {cercati}",
+    )

@@ -52,7 +52,13 @@ from typing import Any
 
 
 
-JOBS_ROOT = Path(os.environ.get("SBK_DATA_ROOT") or os.path.expanduser("~/.sbk-data")) / "jobs"
+
+
+
+JOBS_ROOT = Path(
+    os.environ.get("SBK_JOBS_ROOT")
+    or Path(os.environ.get("SBK_DATA_ROOT") or os.path.expanduser("~/.sbk-data")) / "jobs"
+)
 CATALOG = JOBS_ROOT / "catalog.json"
 PRESENCE = JOBS_ROOT / "presence.jsonl"
 STATUS = JOBS_ROOT / "status.json"
@@ -184,6 +190,114 @@ def motivo_stop(job: str, dal: float) -> str:
 
 
 
+
+
+BATTITO_FERMO_S = 45 * 60
+
+
+def battito_di(job: str) -> Path:
+    ""
+    return JOBS_ROOT / f"battito-{job}"
+
+
+def batti(job: str) -> None:
+    ""
+    try:
+        JOBS_ROOT.mkdir(parents=True, exist_ok=True)
+        f = battito_di(job)
+        f.touch()
+        os.utime(f, None)
+    except OSError:
+        pass
+
+
+def battito_eta_s(job: str, adesso: float | None = None) -> float | None:
+    ""
+    import time
+
+    try:
+        return (adesso if adesso is not None else time.time()) - battito_di(job).stat().st_mtime
+    except OSError:
+        return None
+
+
+
+
+
+
+
+
+
+
+LANCIO_VALE_S = 120
+
+
+def lancio_file(job: str) -> Path:
+    ""
+    return JOBS_ROOT / f"lancio-{job}.txt"
+
+
+def lanciato_dall_app(job: str, adesso: float | None = None, consuma: bool = True) -> bool:
+    ""
+
+    import time as _time
+
+    f = lancio_file(job)
+    try:
+        eta = (adesso if adesso is not None else _time.time()) - f.stat().st_mtime
+    except OSError:
+        return False
+    if eta < -5 or eta > LANCIO_VALE_S:
+        return False
+    if consuma:
+        try:
+            os.replace(f, f.with_name(f.name + ".usato"))
+        except OSError:
+            pass
+    return True
+
+
+
+
+
+
+
+
+
+SPENTO_DATATO = ".plist.disabled-"
+FATTO = ".plist.fatto"
+
+
+def stato_dal_nome(nome_file: str) -> tuple[str, str]:
+    ""
+
+    if nome_file.endswith(".plist"):
+        return nome_file[: -len(".plist")], "on"
+    if ".plist." not in nome_file:
+        return "", ""
+    label = nome_file.split(".plist.", 1)[0]
+    if nome_file.endswith(FATTO):
+        return label, "done"
+    return label, "off"
+
+
+def data_dal_nome(nome_file: str) -> str | None:
+    ""
+    if SPENTO_DATATO not in nome_file:
+        return None
+    coda = nome_file.rsplit(SPENTO_DATATO, 1)[1][:8]
+    if len(coda) != 8 or not coda.isdigit():
+        return None
+    return f"{coda[:4]}-{coda[4:6]}-{coda[6:8]}"
+
+
+
+
+
+
+
+
+
 OUTCOMES = (
     "ok",
     "nothing",
@@ -200,6 +314,36 @@ MANUALE = "manual:"
 
 
 PUNCTUALITY = ("on_time", "late", "missed", "stale", "unknown")
+
+
+_HOST: list[str] = []
+
+
+def nome_mac() -> str:
+    ""
+
+
+
+
+
+
+    if not _HOST:
+        nome = ""
+        try:
+            import subprocess
+
+            r = subprocess.run(
+                ["/usr/sbin/scutil", "--get", "LocalHostName"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if r.returncode == 0:
+                nome = r.stdout.strip()
+        except Exception:  # noqa: BLE001 -- a name is never worth a failed ledger line
+            nome = ""
+        _HOST.append(nome or os.uname().nodename.split(".")[0])
+    return _HOST[0]
 
 
 @dataclass
@@ -219,7 +363,7 @@ class Event:
     outcome: str | None = None
     detail: str = ""
     expected_at: str | None = None
-    host: str = field(default_factory=lambda: os.uname().nodename.split(".")[0])
+    host: str = field(default_factory=nome_mac)
     pid: int = field(default_factory=os.getpid)
 
     def line(self) -> str:

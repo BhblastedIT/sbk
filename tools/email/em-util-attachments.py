@@ -91,6 +91,10 @@ BATCH_DELAY = 1.5
 log = logging.getLogger("gmail-att")
 
 
+
+_RIMEDIO_TOKEN_IN_CHIARO = ""
+
+
 def new_service(account_name: str):
     accounts = json.loads(ACCOUNTS_FILE.read_text())
     acc = accounts.get(account_name, {})

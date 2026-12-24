@@ -1,0 +1,29 @@
+{
+  "CATEGORIE_TERZI": {
+    "categoria_alfa": [
+      "azienda alfa",
+      "parola beta"
+    ]
+  },
+  "PAROLE_TERZI_1": [
+    "azienda alfa"
+  ],
+  "PAROLE_TERZI_2": [
+    "azienda alfa"
+  ],
+  "PAROLE_DEL_TITOLARE": {
+    "decisione": [
+      "si va avanti"
+    ],
+    "imperativi": [
+      "remiamo"
+    ],
+    "azione": [
+      "remiamo"
+    ],
+    "verbi_forti": [
+      "remare",
+      "resistere"
+    ]
+  }
+}

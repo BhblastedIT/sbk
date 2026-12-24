@@ -25,7 +25,7 @@ if str(_TOOLS_DIR) not in sys.path:
 
 load_dotenv(_TOOLS_DIR.parent / ".env", override=True)
 
-from secrets_adapter import get_secret, set_secret  # noqa: E402
+from secrets_adapter import SegretoNonLeggibile, get_secret, set_secret  # noqa: E402
 
 from sbk_config import (  # noqa: E402
     CALENDAR_RAW_DIR,
@@ -53,6 +53,8 @@ GMAIL_ACCOUNTS_FILE = EMAILS_DIR / "accounts.json"
 
 log = logging.getLogger("ca-l0-download")
 
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
 import google_accesso  # noqa: E402
 
 
@@ -71,7 +73,9 @@ def get_calendar_service(account_name: str, email: str = "", senza_login: bool =
     if creds is not None:
         return build("calendar", "v3", credentials=creds, cache_discovery=False)
 
-    # Every mailbox signs in with its own browser login (Keychain sbk-gcal/<label>).
+
+
+
     refresh_token = get_secret("sbk-gcal", account_name)
 
     if not refresh_token:
@@ -705,6 +709,9 @@ def _elenca(targets: dict[str, str], senza_login: bool) -> None:
     for account_name, email in targets.items():
         try:
             svc = get_calendar_service(account_name, email, senza_login=senza_login)
+        except SegretoNonLeggibile as e:
+            log.error(f"{account_name}: {e}")
+            continue
         except Exception as e:  # noqa: BLE001
             log.error(f"Auth failed for {account_name}: {e}")
             continue
@@ -728,6 +735,13 @@ def _giro(args, since: str, targets: dict[str, str], stato: StatoGiro) -> None:
             log.warning(f"{account_name}: no token and --no-login, account skipped")
             falliti.append(account_name)
             stato.casella(account_name, "senza_login", "no calendar token")
+            continue
+        except SegretoNonLeggibile as e:
+
+
+            log.error(f"{account_name}: {e}")
+            falliti.append(account_name)
+            stato.casella(account_name, "accesso", str(e))
             continue
         except Exception as e:  # noqa: BLE001
             log.error(f"Auth failed for {account_name}: {e}")

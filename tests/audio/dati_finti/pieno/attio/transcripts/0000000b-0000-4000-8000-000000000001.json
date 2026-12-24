@@ -1,0 +1,298 @@
+{
+ "meeting_id": "0000000b-0000-4000-8000-000000000001",
+ "recording_id": "0000000a-0000-4000-8000-000000000001",
+ "meeting_title": "Punto sul bilancio",
+ "meeting_date": "2026-11-18T14:00:00.000Z",
+ "segments": [
+  {
+   "speaker": "Utente Prova",
+   "text": "Guardiamo",
+   "start": 20,
+   "end": 20.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "insieme",
+   "start": 20.5,
+   "end": 20.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "il",
+   "start": 21.0,
+   "end": 21.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "bilancio",
+   "start": 21.5,
+   "end": 21.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "trimestrale",
+   "start": 22.0,
+   "end": 22.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "prima",
+   "start": 22.5,
+   "end": 22.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "della",
+   "start": 23.0,
+   "end": 23.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "chiusura.",
+   "start": 23.5,
+   "end": 23.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "Il",
+   "start": 60,
+   "end": 60.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "fatturato",
+   "start": 60.5,
+   "end": 60.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "cresce,",
+   "start": 61.0,
+   "end": 61.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "ma",
+   "start": 61.5,
+   "end": 61.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "le",
+   "start": 62.0,
+   "end": 62.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "previsioni",
+   "start": 62.5,
+   "end": 62.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "restano",
+   "start": 63.0,
+   "end": 63.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "prudenti.",
+   "start": 63.5,
+   "end": 63.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "Gli",
+   "start": 100,
+   "end": 100.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "investimenti",
+   "start": 100.5,
+   "end": 100.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "tecnologici",
+   "start": 101.0,
+   "end": 101.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "vanno",
+   "start": 101.5,
+   "end": 101.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "ammortizzati",
+   "start": 102.0,
+   "end": 102.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "diversamente.",
+   "start": 102.5,
+   "end": 102.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "Propongo",
+   "start": 140,
+   "end": 140.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "un",
+   "start": 140.5,
+   "end": 140.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "ammortamento",
+   "start": 141.0,
+   "end": 141.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "quinquennale",
+   "start": 141.5,
+   "end": 141.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "con",
+   "start": 142.0,
+   "end": 142.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "verifiche",
+   "start": 142.5,
+   "end": 142.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "semestrali.",
+   "start": 143.0,
+   "end": 143.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "Liquidità",
+   "start": 180,
+   "end": 180.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "sufficiente",
+   "start": 180.5,
+   "end": 180.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "per",
+   "start": 181.0,
+   "end": 181.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "coprire",
+   "start": 181.5,
+   "end": 181.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "stipendi",
+   "start": 182.0,
+   "end": 182.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "e",
+   "start": 182.5,
+   "end": 182.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "fornitori.",
+   "start": 183.0,
+   "end": 183.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "Preparo",
+   "start": 220,
+   "end": 220.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "documentazione",
+   "start": 220.5,
+   "end": 220.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "completa",
+   "start": 221.0,
+   "end": 221.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "per",
+   "start": 221.5,
+   "end": 221.9
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "il",
+   "start": 222.0,
+   "end": 222.4
+  },
+  {
+   "speaker": "Persona Tre",
+   "text": "commercialista.",
+   "start": 222.5,
+   "end": 222.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "Allora",
+   "start": 260,
+   "end": 260.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "aspettiamo",
+   "start": 260.5,
+   "end": 260.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "osservazioni",
+   "start": 261.0,
+   "end": 261.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "definitive",
+   "start": 261.5,
+   "end": 261.9
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "entro",
+   "start": 262.0,
+   "end": 262.4
+  },
+  {
+   "speaker": "Utente Prova",
+   "text": "mercoledì.",
+   "start": 262.5,
+   "end": 262.9
+  }
+ ],
+ "raw_transcript": "Guardiamo insieme il bilancio trimestrale prima della chiusura. Il fatturato cresce, ma le previsioni restano prudenti. Gli investimenti tecnologici vanno ammortizzati diversamente. Propongo un ammortamento quinquennale con verifiche semestrali. Liquidità sufficiente per coprire stipendi e fornitori. Preparo documentazione completa per il commercialista. Allora aspettiamo osservazioni definitive entro mercoledì.",
+ "_status": "complete"
+}

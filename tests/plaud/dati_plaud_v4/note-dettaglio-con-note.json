@@ -1,0 +1,143 @@
+{
+ "status": 0,
+ "msg": "success",
+ "data": {
+  "node": {
+   "node_id": "n_00000000000000000000000000000000",
+   "name": "finto",
+   "type": 2
+  },
+  "meta": {
+   "file_id": "of_1a1a1a1a000000000000000000000011",
+   "file_type": "REC",
+   "status": 1,
+   "duration": 600000,
+   "start_time": 1,
+   "scene_source": 881,
+   "version_ms": 1,
+   "extra": {}
+  },
+  "objects": [
+   {
+    "object_id": "oc_audio_1",
+    "object_type": "AUDIO",
+    "language": null,
+    "content_id": "oc_audio_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/audio/of_1a1a1a1a000000000000000000000011.ogg?X-Amz-Expires=3600&firma=finta",
+    "mime_type": "audio/ogg",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": null,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   },
+   {
+    "object_id": "oc_mark_memo_1",
+    "object_type": "MARK_MEMO",
+    "language": null,
+    "content_id": "oc_mark_memo_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/note/mark_memo.json?firma=finta",
+    "mime_type": "text/vnd.plaud.mark_memo+json",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": 1,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   },
+   {
+    "object_id": "oc_summary_1",
+    "object_type": "SUMMARY",
+    "language": null,
+    "content_id": "oc_summary_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/note/summary.md?firma=finta",
+    "mime_type": "text/markdown",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": 1,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   },
+   {
+    "object_id": "oc_outline_1",
+    "object_type": "OUTLINE",
+    "language": null,
+    "content_id": "oc_outline_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/note/outline.json?firma=finta",
+    "mime_type": "application/json",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": 1,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   },
+   {
+    "object_id": "oc_transcript_1",
+    "object_type": "TRANSCRIPT",
+    "language": null,
+    "content_id": "oc_transcript_1",
+    "content_url": "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/finto/note/trans_result.json.gz?firma=finta",
+    "mime_type": "text/vnd.plaud.transcript+json",
+    "safe_scan_status": 1,
+    "object_info": null,
+    "version_ms": 1,
+    "updated_at": 1,
+    "object_size": 0,
+    "task_id": null,
+    "task_type": null,
+    "task_status": 1,
+    "start_time": null,
+    "relation_content_ids": null,
+    "extra": {
+     "last_trans_device_id": "",
+     "last_trans_app_platform": "",
+     "has_replaced_speaker": false
+    },
+    "rating": null
+   }
+  ]
+ }
+}

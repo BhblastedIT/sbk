@@ -25,10 +25,17 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 import pandas as pd
 from rq_missing_data import MissingDataHandler
 
 log = logging.getLogger("rq.scoring_v3")
+
+
+
+_ID_DEL_TITOLARE = dati_propri.carica(
+    "rq_scoring_v3", "ID_DEL_TITOLARE", "p_owner", facoltativa=True
+)
 
 CONFIG_PATH = Path(__file__).resolve().parent / "scoring-config-v3.json"
 
@@ -42,11 +49,11 @@ DUNBAR_CIRCLES = [
 ]
 
 DUNBAR_LABELS = {
-    "inner_circle": "Collaboratore strettissimo",
-    "sympathy_group": "Contatto importante",
-    "active_network": "Contatto regolare",
-    "full_network": "Conoscenza",
-    "extended": "Sotto soglia",
+    "inner_circle": "Very close collaborator",
+    "sympathy_group": "Important contact",
+    "active_network": "Regular contact",
+    "full_network": "Acquaintance",
+    "extended": "Below threshold",
 }
 
 
@@ -466,7 +473,7 @@ def score_all_v3(
 
 
 
-    from sbk_config import OWN_PERSON_ID, OWNER_GRAPH_ID, RQ_DIR, RQ_SIGNALS_FILE
+    from sbk_config import RQ_DIR, RQ_SIGNALS_FILE
 
     if signals_path is None:
         signals_path = RQ_SIGNALS_FILE
@@ -501,7 +508,7 @@ def score_all_v3(
     log.info("Loaded %d relationship types from %s", len(type_map), types_path.name)
 
 
-    non_ego = signals_df[~signals_df["person_id"].isin([OWN_PERSON_ID, OWNER_GRAPH_ID])]
+    non_ego = signals_df[signals_df["person_id"] != _ID_DEL_TITOLARE]
     max_pr = max(0.001, float(non_ego["pagerank"].max()) if "pagerank" in non_ego.columns else 0.05)
     max_bt = max(
         0.001, float(non_ego["betweenness"].max()) if "betweenness" in non_ego.columns else 0.05

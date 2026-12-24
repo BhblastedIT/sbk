@@ -9,13 +9,15 @@ import SwiftUI
 struct PannelloImpostazione<Contenuto: View>: View {
     @ViewBuilder var contenuto: () -> Contenuto
 
+    @Environment(\.nellaCornice) private var nellaCornice
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) { contenuto() }
-                .padding(20)
+                .padding(.horizontal, 20).padding(.bottom, 20).padding(.top, nellaCornice ? 4 : 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minWidth: 640, minHeight: 460)
+        .frame(minWidth: nellaCornice ? nil : 640, minHeight: nellaCornice ? nil : 460)
     }
 }
 
@@ -29,41 +31,41 @@ struct PannelloGenerali: View {
         PannelloImpostazione {
             SchedaLingua()
             SchedaInformazioni()
+
+            SchedaPrimoAvvio()
         }
     }
 }
 
-/// The app language, a pop-up with «English» and «Italian», bound to `@AppStorage("lingua")` (English by default, since
-/// SBK is in English). Every change applies at once, no «Save». Below, the honest line: English is SBK's language;
-/// Italian is a translation that arrives in stages and may still be partial. Here is the picker and the place to save the
-/// choice; the bilingual engine and the translated words are a later step, they are not there yet.
+
+
+
+
 struct SchedaLingua: View {
-    @AppStorage("lingua") private var lingua = "en"
+
+    @AppStorage("lingua") private var lingua = NomeApp.linguaDiPartenza
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TitoloGruppo(titolo: "Language")
-            HStack(spacing: 14) {
-                TesseraIcona(simbolo: "character.bubble", colore: .indigo, lato: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("SBK's language").font(Testo.nome)
-                    Text("It applies to the menus, the bar and the words of the app. It changes at once.")
-                        .font(Testo.secondario).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Spazio.fratelli)
+
+
+        VStack(alignment: .leading, spacing: Spazio.fratelli) {
+            TitoloGruppo(titolo: L.l("Lingua", "Language"))
+
+
+
+
+
+            RigaComune(nome: L.l("Lingua di \(NomeApp.sigla())", "\(NomeApp.sigla())'s language"),
+                       frase: L.l("Vale per i menu, la barra e le parole dell'app. Cambia subito.",
+                                  "It applies to the menus, the bar and the words of the app. It changes at once."),
+                       info: ParoleDati.frase("lingua_nota").map { [$0] } ?? []) {
                 Picker("", selection: $lingua) {
+                    Text(L.l("Italiano", "Italian")).tag("it")
                     Text("English").tag("en")
-                    Text("Italian").tag("it")
                 }
                 .labelsHidden().pickerStyle(.menu).fixedSize()
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            } sotto: { EmptyView() }
             .scheda(interno: 0)
-            //: the truth of now: English is the language of SBK, a translation is staged and may be incomplete
-            Text("English is the language of SBK. A translation arrives in stages, the frame and the Settings first, then the rest. Until a part is translated it stays in English and stays readable.")
-                .font(Testo.secondario).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -78,22 +80,102 @@ struct SchedaInformazioni: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TitoloGruppo(titolo: "About")
-            HStack(spacing: 14) {
-                TesseraIcona(simbolo: "info.circle.fill", colore: .gray, lato: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("SBK").font(Testo.nome)
-                    Text("Version \(versione)")
-                        .font(Testo.secondario).foregroundStyle(.secondary)
+
+
+
+        VStack(alignment: .leading, spacing: Spazio.fratelli) {
+            TitoloGruppo(titolo: L.l("Informazioni", "About"))
+            VStack(alignment: .leading, spacing: Spazio.righeTesto) {
+                HStack(alignment: .center, spacing: Spazio.fratelli) {
+
+                    TestaNome()
+                    Spacer(minLength: Spazio.fratelli)
+                    Button(L.l("Vedi le informazioni", "See the details")) { Comandi.informazioni(store: store) }
+                        .buttonStyle(.bordered)
                 }
-                Spacer(minLength: Spazio.fratelli)
-                Button("See the details") { Comandi.informazioni(store: store) }
-                    .buttonStyle(.bordered)
+                Text(NomeApp.frase("versione", ["versione": versione], parole: store.stato?.parole_app)
+                     ?? L.l("Versione \(versione)", "Version \(versione)"))
+                    .font(Testo.secondario).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, Spazio.interno)
+            .padding(.vertical, Spazio.fratelli)
             .scheda(interno: 0)
         }
+    }
+}
+
+
+
+
+
+
+
+
+struct SchedaRimandiPagine: View {
+    @Environment(Store.self) private var store
+    @Environment(\.openWindow) private var apriFinestra
+
+
+    @MainActor static var delProdotto: [RimandoAPagina] { [
+        RimandoAPagina(sezione: .cose,
+                       nome: { store in "\(Sezione.cose.nome) › \(SchedaRimandiPagine.nomeSettimana(store))" },
+                       cosa: { L.l("I calendari che si vedono.", "The calendars shown.") },
+                       apri: { store in
+                           if let s = SchedaRimandiPagine.settimana(store) { store.coseVista = s.id }
+                           store.vaiA(.cose)
+                       }),
+        RimandoAPagina(sezione: .pagine,
+
+                       cosa: { L.l("Nascondi le prove.", "Hide the tests.") }),
+    ] }
+
+
+    @MainActor static func settimana(_ store: Store) -> SchedaCose? {
+        store.cose?.schede?.first { $0.modo == "calendario" && !$0.nascosta }
+    }
+
+    @MainActor static func nomeSettimana(_ store: Store) -> String {
+        settimana(store)?.nome ?? store.cose?.t("impostazioni_settimana") ?? L.l("Settimana", "Week")
+    }
+
+    private var righe: [RimandoAPagina] {
+        (RegistroSezioni.rimandiDelleEstensioni + Self.delProdotto).filter { RegistroSezioni.conosce($0.sezione.rawValue) }
+    }
+
+    var body: some View {
+        let righe = righe
+        if !righe.isEmpty {
+            VStack(alignment: .leading, spacing: Spazio.fratelli) {
+                TitoloGruppo(titolo: L.l("Si regolano anche nelle loro pagine", "Also set in their pages"))
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(righe.enumerated()), id: \.offset) { i, rimando in
+                        if i > 0 { Separatore() }
+                        riga(rimando)
+                    }
+                }
+                .scheda(interno: 0)
+            }
+        }
+    }
+
+    private func riga(_ rimando: RimandoAPagina) -> some View {
+        Button {
+            if let apri = rimando.apri { apri(store) } else { store.vaiA(rimando.sezione) }
+            guard !store.modoIstantanea else { return }
+
+            apriFinestra(id: "principale")
+        } label: {
+
+
+            RigaComune(nome: rimando.nome?(store) ?? rimando.sezione.nome, frase: rimando.cosa()) {
+                Image(systemName: "chevron.right")
+                    .font(Testo.minimo.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            } sotto: { EmptyView() }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -112,14 +194,48 @@ struct PannelloAvvisi: View {
 
 // MARK: - Permissions
 
-/// The «Permissions» tab: the macOS permissions SBK needs. SBK manages one, notifications, and shows its state with the
-/// button to grant it or open System Settings. Generic on purpose: the open-source kernel names no account and no other
-/// app, and asks for nothing beyond what it uses.
 struct PannelloPermessi: View {
+    @Environment(Store.self) private var store
+
     var body: some View {
         PannelloImpostazione {
-            SchedaPermessiApp()
+
+
+            SezionePermessi { diPrima }
         }
+    }
+
+    private var diPrima: some View {
+        Group {
+
+
+
+
+            if let s = store.strumenti, let p = s.permessi, !(p.misure.isEmpty && senzaProgrammi) {
+                SchedaPermessi(permessi: p)
+            } else if store.strumenti != nil {
+
+
+
+                SchedaPermessiApp()
+            } else if let e = store.erroreStrumenti {
+                Text(e).foregroundStyle(.secondary).scheda()
+            } else {
+                ProgressView().frame(maxWidth: .infinity).scheda()
+            }
+        }
+        .task { await store.caricaStrumenti() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await store.caricaStrumenti() }
+        }
+    }
+
+
+
+
+    private var senzaProgrammi: Bool {
+        (ParoleCornice.frase("edizione", "programmi_permessi")
+            ?? NomeApp.programmiPermessiRipiego.joined(separator: ", ")).isEmpty
     }
 }
 
@@ -129,13 +245,14 @@ struct SchedaPermessiApp: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let app = NomeApp.sigla(store.stato?.parole_app)
         VStack(alignment: .leading, spacing: 10) {
-            TitoloGruppo(titolo: "macOS permissions")
+            TitoloGruppo(titolo: L.l("Permessi di macOS", "macOS permissions"))
             HStack(spacing: 14) {
                 TesseraIcona(simbolo: simbolo, colore: colore, lato: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Notifications").font(Testo.nome)
-                    Text(frase)
+                    Text(L.l("Avvisi", "Notifications")).font(Testo.nome)
+                    Text(frase(app))
                         .font(Testo.secondario).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -144,7 +261,8 @@ struct SchedaPermessiApp: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .scheda(interno: 0)
-            Text("SBK notifies you when a run finishes, when a phase closes or when an automation fails. Without the permission those alerts do not arrive. SBK asks for no other special permission.")
+            Text(L.l("\(app) ti avvisa quando un run finisce, quando una fase si chiude o quando un automatismo non riesce. Senza il permesso quegli avvisi non arrivano. \(app) non chiede nessun altro permesso speciale.",
+                     "\(app) notifies you when a run finishes, when a phase closes or when an automation fails. Without the permission those alerts do not arrive. \(app) asks for no other special permission."))
                 .font(Testo.secondario).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -170,19 +288,20 @@ struct SchedaPermessiApp: View {
         }
     }
 
-    private var frase: String {
+    private func frase(_ app: String) -> String {
         switch store.permessoAvvisi {
-        case .dato: "Granted. Alerts can arrive."
-        case .negato: "Blocked. They are re-enabled in System Settings, Notifications, SBK."
-        case .daChiedere: "Not granted yet. Without it, alerts do not arrive."
-        case .nonDisponibile: "Not measured right now."
+        case .dato: L.l("Dato. Gli avvisi possono arrivare.", "Granted. Alerts can arrive.")
+        case .negato: L.l("Bloccato. Si riaccende in Impostazioni di Sistema, Notifiche, \(app).",
+                          "Blocked. They are re-enabled in System Settings, Notifications, \(app).")
+        case .daChiedere: L.l("Non ancora dato. Senza, gli avvisi non arrivano.", "Not granted yet. Without it, alerts do not arrive.")
+        case .nonDisponibile: L.l("Non misurato in questo momento.", "Not measured right now.")
         }
     }
 
     @ViewBuilder private var azione: some View {
         switch store.permessoAvvisi {
         case .negato:
-            Button("Open Notifications") {
+            Button(L.l("Apri le Notifiche", "Open Notifications")) {
                 let id = Bundle.main.bundleIdentifier ?? ""
                 if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)") {
                     NSWorkspace.shared.open(url)
@@ -190,7 +309,7 @@ struct SchedaPermessiApp: View {
             }
             .buttonStyle(.bordered)
         case .daChiedere:
-            Button("Allow notifications") { Task { await store.permettiAvvisi() } }
+            Button(L.l("Permetti gli avvisi", "Allow notifications")) { Task { await store.permettiAvvisi() } }
                 .buttonStyle(.borderedProminent)
                 .disabled(store.modoIstantanea)
         default:
@@ -209,10 +328,16 @@ struct PannelloAvanzate: View {
 
     var body: some View {
         PannelloImpostazione {
+
+
+            SchedeSoglieNuove()
             SchedaSoglie(soglie: store.soglie)
             SchedaCartellaDati()
         }
-        .task { await store.caricaSoglie() }
+        .task {
+            await store.caricaSoglie()
+            await store.caricaSoglieTutte()
+        }
     }
 }
 
@@ -225,31 +350,74 @@ struct SchedaCartellaDati: View {
     //: state that updates on appear and after «Choose», otherwise it stayed on the old path.
     @State private var percorso = ""
 
+    @State private var senzaMotore = false
+    @State private var info = false
+
+
+    private var bancoSenzaMotore: Bool {
+        store.modoIstantanea && ProcessInfo.processInfo.environment["SB_CARTELLA_SENZA_MOTORE"] == "1"
+    }
+    private var bancoCambiata: Bool {
+        store.modoIstantanea && ProcessInfo.processInfo.environment["SB_CARTELLA_CAMBIATA"] == "1"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TitoloGruppo(titolo: "Data folder")
-            HStack(spacing: 14) {
-                TesseraIcona(simbolo: "folder.fill", colore: .blue, lato: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Where SBK reads from").font(Testo.nome)
-                    Text(percorso)
-                        .font(Testo.secondario).foregroundStyle(.secondary)
-                        .textSelection(.enabled).lineLimit(2).truncationMode(.middle)
-                }
-                Spacer(minLength: Spazio.fratelli)
-                Button("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.radice)])
-                }
-                .buttonStyle(.bordered)
-                Button("Choose…") { cambia() }
+
+        let app = NomeApp.sigla(store.stato?.parole_app)
+
+
+        VStack(alignment: .leading, spacing: Spazio.fratelli) {
+            TitoloGruppo(titolo: L.l("Cartella dati", "Data folder"))
+            VStack(alignment: .leading, spacing: Spazio.righeTesto) {
+                HStack(alignment: .center, spacing: Spazio.fratelli) {
+                    VStack(alignment: .leading, spacing: Spazio.righeTesto) {
+                        Text(L.l("Da dove \(app) legge", "Where \(app) reads from")).font(Testo.nome)
+                        Text(percorso)
+                            .font(Testo.secondario).foregroundStyle(.secondary)
+                            .textSelection(.enabled).lineLimit(2).truncationMode(.middle)
+                    }
+                    Spacer(minLength: Spazio.fratelli)
+                    Button(L.l("Mostra nel Finder", "Show in Finder")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.radice)])
+                    }
                     .buttonStyle(.bordered)
+                    Button(L.l("Cambia…", "Choose…")) { cambia() }
+                        .buttonStyle(.bordered)
+                        .disabled(store.modoIstantanea)
+                    Button { info.toggle() } label: {
+                        Image(systemName: "info.circle").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(L.l("Come funziona", "How it works"))
+                    .accessibilityLabel(L.l("Come funziona", "How it works"))
+                    .popover(isPresented: $info, arrowEdge: .trailing) {
+                        Text(L.l("È la cartella del progetto SBK che l'app legge. Cambiala solo se sai cosa fai. \(app) ricomincia a leggere dalla cartella nuova.",
+                                 "It is the SBK project folder the app reads. Change it only if you know what you are doing. \(app) starts reading from the new folder."))
+                            .font(Testo.secondario)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(Spazio.interno)
+                            .frame(width: MisureRiga.riquadroInfo, alignment: .leading)
+                    }
+                }
+                if percorso != Store.radiceTrovata || bancoCambiata {
+                    Button(store.parolaImpostazioni("cartella_torna") ?? L.l("Torna alla cartella trovata all'avvio", "Back to the folder found at start")) {
+                        torna()
+                    }
+                    .buttonStyle(.link)
+                    .font(Testo.secondario)
                     .disabled(store.modoIstantanea)
+                }
+                if senzaMotore || bancoSenzaMotore {
+                    Label(store.parolaImpostazioni("cartella_senza_motore")
+                          ?? L.l("In questa cartella non c'è il motore di \(app). Non è cambiato niente.",
+                                 "This folder doesn't have \(app)'s engine. Nothing changed."),
+                          systemImage: Simbolo.attenzione)
+                        .font(Testo.secondario).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, Spazio.interno).padding(.vertical, Spazio.fratelli)
             .scheda(interno: 0)
-            Text("It is the repo folder the app reads. Change it only if you know what you are doing. SBK starts reading from the new folder.")
-                .font(Testo.secondario).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { percorso = store.radice }
     }
@@ -262,11 +430,25 @@ struct SchedaCartellaDati: View {
         p.canChooseFiles = false
         p.allowsMultipleSelection = false
         p.directoryURL = URL(fileURLWithPath: store.radice)
-        p.prompt = "Use this folder"
+        p.prompt = L.l("Usa questa cartella", "Use this folder")
         if p.runModal() == .OK, let url = p.url {
+            guard Store.haIlMotore(url.path) else {
+                senzaMotore = true
+                return
+            }
+            senzaMotore = false
             store.radice = url.path
             percorso = url.path
             Task { await store.aggiorna(fresco: true) }
         }
+    }
+
+
+    private func torna() {
+        guard !store.modoIstantanea else { return }
+        UserDefaults.standard.removeObject(forKey: "radice")
+        senzaMotore = false
+        percorso = store.radice
+        Task { await store.aggiorna(fresco: true) }
     }
 }

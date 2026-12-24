@@ -9,6 +9,7 @@ person ids follow the fresh map in this same run. Last, it drops map entries tha
 and keeps the file's date when nothing was removed.
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -59,9 +60,6 @@ def _righe(rubrica: Path) -> int:
 
 
 def main() -> None:
-    argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    ).parse_args()
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
@@ -121,8 +119,10 @@ def main() -> None:
             )
 
     prima_mtime = mappa.stat().st_mtime
-    originali, _tenute, tolte = _pulizia()(mappa, rubrica)
-    if tolte == 0:
+    originali, tenute, tolte = _pulizia()(mappa, rubrica)
+
+
+    if tolte == 0 and tenute == originali:
         os.utime(mappa, (prima_mtime, prima_mtime))
         log.info("Entity map unchanged by the cleanup (0 removals) — mtime preserved")
     log.info("Map cleanup: %d entries, %d removed", originali, tolte)
@@ -133,4 +133,8 @@ from pipeline_decorator import pipeline_step  # noqa: E402
 main = pipeline_step(name="xs-l2-entity-map-cleanup", source="cross-source", stage="l2")(main)
 
 if __name__ == "__main__":
+    # --help here and not inside main(), so main() called from another module or a test reads no arguments
+    argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    ).parse_args()
     main()

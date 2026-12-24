@@ -1,0 +1,15 @@
+{
+ "a1000000000000000000000000000004": {
+  "sorgente": "plaud/raw/2026-11-10_09-00 Giornata in cantiere (1).txt",
+  "voci": {
+   "Speaker 2": {
+    "tipo": "persona",
+    "nome": "Persona Due",
+    "dominante": true,
+    "certezza": "probabile",
+    "chi_lettore": "lettore",
+    "nota_m3": ""
+   }
+  }
+ }
+}

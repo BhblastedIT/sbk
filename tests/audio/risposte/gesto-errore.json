@@ -1,0 +1,14 @@
+{
+ "_comando": "sb-motore.py audio stacca tactiq:NON-ESISTE",
+ "_facoltativi": [
+  "annulla"
+ ],
+ "ok": false,
+ "registrata": false,
+ "gesto": "stacca",
+ "id": "",
+ "messaggio": "Non trovo questa registrazione.",
+ "errore": "cattura_sconosciuta",
+ "annulla": "",
+ "rileggi": false
+}

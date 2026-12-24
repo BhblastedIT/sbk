@@ -1,0 +1,34 @@
+[
+ {
+  "meeting_id": "TQ00000000000000002B",
+  "title": "Punto sul bilancio",
+  "created_date": "2026-11-18",
+  "created_ms": 1795010400000,
+  "duration_s": 1800,
+  "duration_min": 30.0,
+  "platform": "MS_TEAMS",
+  "language": "it-IT",
+  "participant_count": 2,
+  "speaker_count": 2,
+  "total_blocks": 7,
+  "participants": "Persona Tre, Utente Prova",
+  "speakers": "Persona Tre, Utente Prova",
+  "source_file": "2026-11-18_Punto sul bilancio_7dc83c.json"
+ },
+ {
+  "meeting_id": "TQ00000000000000003C",
+  "title": "Revisione mensile",
+  "created_date": "2026-11-12",
+  "created_ms": 1794477600000,
+  "duration_s": 1200,
+  "duration_min": 20.0,
+  "platform": "UPLOADED_AUDIO",
+  "language": "it-IT",
+  "participant_count": 2,
+  "speaker_count": 2,
+  "total_blocks": 2,
+  "participants": "Persona Tre, Utente Prova",
+  "speakers": "Persona Tre, Utente Prova",
+  "source_file": "2026-11-12_Revisione mensile_14b83a.json"
+ }
+]

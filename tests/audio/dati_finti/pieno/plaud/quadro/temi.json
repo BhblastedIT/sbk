@@ -1,0 +1,45 @@
+{
+ "come": "Una frase per registrazione, dove e di cosa.",
+ "totali": {
+  "temi": 2,
+  "fuori_kb": 1,
+  "minuti_fuori_kb": 100,
+  "da_letture_unite": 0,
+  "lette_senza_tema": 0
+ },
+ "lette_senza_tema": [],
+ "fuori_dal_quadro": [],
+ "illeggibili": [],
+ "temi": [
+  {
+   "id": "a1000000000000000000000000000001",
+   "data": "2026-11-20",
+   "titolo": "11-20 Riunione di avanzamento",
+   "minuti": 45.0,
+   "tema": "Online, sul calendario editoriale e sulle campagne autunnali",
+   "persone": [
+    "Utente Prova",
+    "Persona Uno"
+   ],
+   "fuori_kb": false,
+   "unita": false,
+   "sorgente": "plaud/raw/2026-11-20_10-00 Riunione di avanzamento.txt",
+   "stato": "letta"
+  },
+  {
+   "id": "a1000000000000000000000000000004",
+   "data": "2026-11-10",
+   "titolo": "11-10 Giornata in cantiere (1)",
+   "minuti": 100.0,
+   "tema": "In cantiere, sul sopralluogo e sui serramenti",
+   "persone": [
+    "Utente Prova",
+    "Persona Due"
+   ],
+   "fuori_kb": true,
+   "unita": false,
+   "sorgente": "plaud/raw/2026-11-10_09-00 Giornata in cantiere (1).txt",
+   "stato": "letta"
+  }
+ ]
+}

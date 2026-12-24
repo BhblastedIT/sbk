@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import logging
+import os
 import re
 import sys
 import time
@@ -22,15 +23,25 @@ import pandas as pd
 
 
 
+
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 
+import dati_propri  # noqa: E402
+import xs_pavimento as pav
 from trascrizioni import testo_leggibile  # noqa: E402
-from xs_l3_common import SBKData, call_claude, setup_logging
+from xs_l3_common import (
+    SBKData,
+    call_claude,
+    chiave_con_taglio,
+    chiede_il_secco,
+    chiede_solo_aiuto,
+    setup_logging,
+    togli_coperte,
+)
 from xs_l3_email_filter import filter_emails as email_prefilter
-from xs_l3_routing import SmartRouter
 
 from sbk_config import (
     ATTIO_DIR,
@@ -41,9 +52,6 @@ from sbk_config import (
     EMAILS_DIR,
     GDRIVE_DIR,
     NOTION_DIR,
-    OWNER_LABEL,
-    OWNER_NAME,
-    OWNER_SPEAKER_LABELS,
     PLAUD_DIR,
     RELATIONSHIP_FACTS_FILE,
     RELATIONSHIP_RESPONSES_DIR,
@@ -57,19 +65,22 @@ from sbk_config import (
     scrivi_sidecar_schema,
 )
 
-log = logging.getLogger("sbk-rel-extract")
 
-# Who "I" and "my" are: you, from sbk.config.json (owner, own_names).
-_OWNER_ALIASES = sorted(a for a in OWNER_SPEAKER_LABELS if a != OWNER_NAME.lower())
-_OWNER_WHO = (
-    f'"{OWNER_NAME}"' + (" (aliases: " + ", ".join(f'"{a}"' for a in _OWNER_ALIASES) + ")" if _OWNER_ALIASES else "")
-    if OWNER_NAME
-    else "the person whose data this is"
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+
+
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
+
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "xs-l3-extract-relationships", "NOME_DI_BATTESIMO", "the owner", facoltativa=True
 )
-_OWNER_RULE = (
-    f'- The primary user is {_OWNER_WHO}. When "my" or "I" is used by a speaker, '
-    "try to identify if they are the primary user based on participant labels."
+_ALIAS_DEL_TITOLARE = dati_propri.carica(
+    "xs-l3-extract-relationships", "ALIAS_DEL_TITOLARE", '"the owner"', facoltativa=True
 )
+
+log = logging.getLogger("sbk-rel-extract")
 
 
 
@@ -87,7 +98,7 @@ _OWNER_RULE = (
 SCHEMA_RELATIONSHIP_FACTS = "2026-08-23"
 
 
-def _dichiara_schema(df) -> None:
+def _dichiara_schema(df, parquet: Path | None = None) -> None:
     ""
 
 
@@ -96,7 +107,7 @@ def _dichiara_schema(df) -> None:
 
     try:
         scrivi_sidecar_schema(
-            RELATIONSHIP_FACTS_FILE,
+            parquet or RELATIONSHIP_FACTS_FILE,
             SCHEMA_RELATIONSHIP_FACTS,
             righe=int(len(df)),
         )
@@ -206,7 +217,18 @@ def get_fact_limits(doc_length: int) -> tuple[int, int]:
 
 
 
-SYSTEM_PROMPT = """You are a relationship intelligence analyst extracting facts from conversations.
+
+
+_ESEMPI_RELAZIONI = (
+    '   - "Person A works at Company X" -> WORKS_AT\n'
+    '   - "Person B provides consulting to Company X" -> PROVIDES_SERVICE_TO\n'
+    '   - "Person C owns 40% of Company Y" -> OWNS_EQUITY_IN (include percentage in object)\n'
+    '   - "Company Y pays Person D 1K/month" -> PAYS (include amount in object)\n'
+    '   - "Person E lives in City Z" -> LIVES_IN\n'
+)
+
+SYSTEM_PROMPT = (
+    """You are a relationship intelligence analyst extracting facts from conversations.
 
 CRITICAL: Return ONLY a raw JSON object. No markdown, no code blocks, no explanation, no text before or after the JSON. Start your response with { and end with }.
 
@@ -219,12 +241,9 @@ Extract these 6 types of facts:
    Connection predicates: KNOWS, INTRODUCED_BY, MEMBER_OF
    Each: {subject, predicate, object, quote, summary, confidence, speaker}
    Examples:
-   - "Person A works at Company X" -> WORKS_AT
-   - "Person B provides consulting to Company X" -> PROVIDES_SERVICE_TO
-   - "Person C owns 40% of Company Y" -> OWNS_EQUITY_IN (include percentage in object)
-   - "Company Y pays Person D 1K/month" -> PAYS (include amount in object)
-   - "Person E lives in City Z" -> LIVES_IN
-
+"""
+    + _ESEMPI_RELAZIONI
+    + """
 2. personal_details: Facts about individuals.
    Types: birthday, family, preference, hobby, location, background
    Each: {person, detail_type, value, quote, summary, speaker}
@@ -255,18 +274,24 @@ Rules:
 - Return empty arrays if no facts found
 - Respond in the language of the source text
 - For FAMILY_OF: Only extract when a SPECIFIC PERSON NAME is mentioned as family member.
-  GOOD: "my brother Noah works in Springfield" -> subject="Noah", predicate=FAMILY_OF, object="Speaker"
+  GOOD: "my brother Alpha works in Acme" -> subject="Alpha", predicate=FAMILY_OF, object="Speaker"
   BAD: "hey brother, how are you?" -> This is a greeting, NOT a family relationship. Skip it.
   BAD: "my father helped me" -> No name given. Skip generic family references without names.
 - For "ex" references: "ex colleague", "ex employee", "former partner" are PROFESSIONAL relationships (WORKS_WITH), not FAMILY_OF.
-- Do NOT extract generic role words as person names: "the lawyer", "my mentor", "the accountant" are roles, not names. Only extract if a proper name follows (e.g., "my lawyer Giovanni").
+- Do NOT extract generic role words as person names: "the lawyer", "my mentor", "the accountant" are roles, not names. Only extract if a proper name follows (e.g., "my lawyer Alpha").
 - Brand/company names are NOT people: "Brand X Labs" (if it's a brand/project), "Team Finance" are organizations, not person names.
-<<OWNER_RULE>>
+- The primary user is \""""
+    + _NOME_PROPRIETARIO
+    + """\" (aliases: """
+    + _ALIAS_DEL_TITOLARE
+    + """). When "my" or "I" is used by a speaker, try to identify if they are """
+    + _NOME_DI_BATTESIMO
+    + """ based on participant labels.
 - Maximum {max_facts} facts per document. Prioritize high-confidence, specific facts over generic ones.
 - ALWAYS use ENGLISH predicate names exactly as listed above (WORKS_AT, PARTNER_OF, etc.). The "quote" field MUST stay in the language of the source — English predicate names do not make English quotes.
 - Do NOT extract descriptions or phrases as person names. Names must be actual proper names (first name, last name, or both). Examples of what NOT to extract as names: "the team", "my colleague", "head of growth", "someone from marketing".
 - The third-person rule applies to "summary" ONLY. Never rewrite a "quote" into third person, and never translate it: a quote that has been made grammatical, or turned into English, is no longer a quote."""
-SYSTEM_PROMPT = SYSTEM_PROMPT.replace("<<OWNER_RULE>>", _OWNER_RULE)
+)
 
 USER_PROMPT_TEMPLATE = """Analyze this {source_type} and extract relationship facts.
 
@@ -432,6 +457,17 @@ def load_tactiq_documents() -> list[dict]:
     return docs
 
 
+def _ultimo_ts(messages: list) -> str:
+    ""
+    piu_recente = 0.0
+    for m in messages:
+        try:
+            piu_recente = max(piu_recente, float((m or {}).get("ts", 0) or 0))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return pav.data_iso(piu_recente)
+
+
 def load_whatsapp_documents() -> list[dict]:
     ""
     docs = []
@@ -466,6 +502,9 @@ def load_whatsapp_documents() -> list[dict]:
                     "source_id": f.stem,
                     "title": data.get("chat_name", f.stem),
                     "date": data.get("date_start", "")[:10] if data.get("date_start") else "",
+
+                    "date_pavimento": pav.data_iso(data.get("date_end"))
+                    or pav.data_iso(messages[-1].get("date") or messages[-1].get("timestamp")),
                     "participants": participant_names,
                     "text": text,
                     "file": str(f),
@@ -520,6 +559,8 @@ def load_slack_documents() -> list[dict]:
                     "source_id": data.get("channel_id", f.stem),
                     "title": data.get("channel", f.stem),
                     "date": date_str,
+
+                    "date_pavimento": _ultimo_ts(messages),
                     "participants": ", ".join(sorted(speakers)),
                     "text": text,
                     "file": str(f),
@@ -681,6 +722,7 @@ def load_slack_dm_documents() -> list[dict]:
                     "source_id": f"slack_dm_{f.stem}",
                     "title": f"DM with {user_name}",
                     "date": date_str,
+                    "date_pavimento": _ultimo_ts(messages),
                     "participants": ", ".join(sorted(s for s in speakers if s)),
                     "text": text,
                     "file": str(f),
@@ -718,7 +760,10 @@ def load_chatgpt_documents() -> list[dict]:
                     "source_id": conv_id or f"chatgpt_{_}",
                     "title": title[:100] if title else "ChatGPT",
                     "date": date_str,
-                    "participants": f"{OWNER_LABEL}, ChatGPT",
+
+                    "date_pavimento": pav.data_iso(row.get("updated"))
+                    or pav.data_iso(row.get("created")),
+                    "participants": f"{_NOME_TITOLARE}, ChatGPT",
                     "text": text,
                     "file": str(path),
                 }
@@ -896,7 +941,7 @@ def load_voice_memo_documents() -> list[dict]:
                     "source_id": f.stem,
                     "title": title or f.stem,
                     "date": date_str,
-                    "participants": OWNER_LABEL,
+                    "participants": _NOME_DI_BATTESIMO,
                     "text": text,
                     "file": str(f),
                 }
@@ -922,13 +967,34 @@ LOADERS = {
 }
 
 
+def _nome(doc: dict) -> str:
+    ""
+
+
+
+    return chiave_con_taglio(doc["source_id"], doc)
+
+
+def documenti_della_fonte(source: str) -> list[dict]:
+    ""
+
+
+    return togli_coperte(LOADERS[source](), "relazioni")
+
+
 
 
 
 # A short list of widely known public figures, used to avoid treating them as
-# the user's personal contacts. Extend it or load it from your own config.
+# the user's personal contacts.
 FAMOUS_PEOPLE: set[str] = {
     "steve jobs",
+    "steve wozniak",
+    "phil schiller",
+    "scott forstall",
+    "eric schmidt",
+    "jerry yang",
+    "stan sigman",
     "tim cook",
     "mark zuckerberg",
     "elon musk",
@@ -939,7 +1005,12 @@ FAMOUS_PEOPLE: set[str] = {
     "sundar pichai",
     "larry page",
     "sergey brin",
+    "jack dorsey",
+    "reed hastings",
+    "andy jassy",
     "jensen huang",
+    "lisa su",
+    "sheryl sandberg",
 }
 
 SPEAKER_PATTERN = re.compile(r"^speaker\s*\d*$", re.IGNORECASE)
@@ -1171,7 +1242,7 @@ def cleanup_facts(df: pd.DataFrame) -> pd.DataFrame:
 
     _EX_PROFESSIONAL_PATTERN = re.compile(
         r"^(?:ex|former|previous)\s+(?:colleague|employee|company|manager|"
-        r"socio|soci|collaborator[ei]?|collega)",
+        r"credit manager|facebook|meta|socio|soci|collaborator[ei]?|collega)",
         re.IGNORECASE,
     )
     before = len(df)
@@ -1657,6 +1728,10 @@ def extract_facts_from_parsed(
 
 
 
+
+
+
+
 def estimate_cost(docs: list[dict], provider: str = "anthropic", model: str | None = None) -> dict:
     ""
 
@@ -1689,7 +1764,7 @@ def _process_single_document(doc: dict) -> dict:
 
     cache_dir = RELATIONSHIP_RESPONSES_DIR / source
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"{source_id}.json"
+    cache_file = cache_dir / f"{_nome(doc)}.json"
 
     if cache_file.exists():
         try:
@@ -1707,7 +1782,7 @@ def _process_single_document(doc: dict) -> dict:
 
         chunk_results = []
         for chunk in chunks:
-            chunk_cache_file = cache_dir / f"{source_id}_chunk_{chunk.chunk_idx}.json"
+            chunk_cache_file = cache_dir / f"{_nome(doc)}_chunk_{chunk.chunk_idx}.json"
             if chunk_cache_file.exists():
                 try:
                     parsed = json.loads(chunk_cache_file.read_text())
@@ -1839,17 +1914,26 @@ Rules:
 - Return empty arrays if no facts found for a document
 - Respond in the language of the source text
 - For FAMILY_OF: Only extract when a SPECIFIC PERSON NAME is mentioned as family member.
-  GOOD: "my brother Noah works in Springfield" -> subject="Noah", predicate=FAMILY_OF, object="Speaker"
+  GOOD: "my brother Alpha works in Acme" -> subject="Alpha", predicate=FAMILY_OF, object="Speaker"
   BAD: "hey brother, how are you?" -> This is a greeting, NOT a family relationship. Skip it.
   BAD: "my father helped me" -> No name given. Skip generic family references without names.
 - For "ex" references: "ex colleague", "ex employee", "former partner" are PROFESSIONAL relationships (WORKS_WITH), not FAMILY_OF.
-- Do NOT extract generic role words as person names: "the lawyer", "my mentor", "the accountant" are roles, not names. Only extract if a proper name follows (e.g., "my lawyer Giovanni").
+- Do NOT extract generic role words as person names: "the lawyer", "my mentor", "the accountant" are roles, not names. Only extract if a proper name follows (e.g., "my lawyer Alpha").
 - Brand/company names are NOT people: "Brand X Labs" (if it's a brand/project), "Team Finance" are organizations, not person names.
 <<OWNER_RULE>>
 - Maximum {max_facts} facts per document. Prioritize high-confidence, specific facts over generic ones.
 - ALWAYS use ENGLISH predicate names exactly as listed above (WORKS_AT, PARTNER_OF, etc.). The "quote" field MUST stay in the language of the source — English predicate names do not make English quotes.
 - Do NOT extract descriptions or phrases as person names. Names must be actual proper names (first name, last name, or both). Examples of what NOT to extract as names: "the team", "my colleague", "head of growth", "someone from marketing".
 - The third-person rule applies to "summary" ONLY. Never rewrite a "quote" into third person, and never translate it: a quote that has been made grammatical, or turned into English, is no longer a quote."""
+_OWNER_RULE = (
+    '- The primary user is "'
+    + _NOME_PROPRIETARIO
+    + '" (aliases: '
+    + _ALIAS_DEL_TITOLARE
+    + '). When "my" or "I" is used by a speaker, try to identify if they are '
+    + _NOME_DI_BATTESIMO
+    + " based on participant labels."
+)
 _BATCH_SYSTEM_PROMPT_TEMPLATE = _BATCH_SYSTEM_PROMPT_TEMPLATE.replace(
     "<<OWNER_RULE>>", _OWNER_RULE.replace("{", "{{").replace("}", "}}")
 )
@@ -1869,10 +1953,9 @@ def _process_document_batch(docs: list[dict]) -> list[dict]:
 
     for i, doc in enumerate(docs):
         source = doc["source"]
-        source_id = doc["source_id"]
         cache_dir = RELATIONSHIP_RESPONSES_DIR / source
         cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_file = cache_dir / f"{source_id}.json"
+        cache_file = cache_dir / f"{_nome(doc)}.json"
 
         if cache_file.exists():
             try:
@@ -1952,7 +2035,7 @@ def _process_document_batch(docs: list[dict]) -> list[dict]:
             if parsed is not None:
                 cache_dir = RELATIONSHIP_RESPONSES_DIR / doc["source"]
                 cache_dir.mkdir(parents=True, exist_ok=True)
-                cache_file = cache_dir / f"{doc['source_id']}.json"
+                cache_file = cache_dir / f"{_nome(doc)}.json"
                 cache_file.write_text(json.dumps(parsed, ensure_ascii=False, indent=2))
 
             results[orig_idx] = {
@@ -2221,15 +2304,19 @@ def save_facts(facts: list[dict]) -> Path:
     new_df = new_df.drop_duplicates(subset=["fact_id"], keep="last")
 
 
+
+
+
+
+    new_df = cleanup_facts(new_df)
+
+
     if RELATIONSHIP_FACTS_FILE.exists():
         existing = pd.read_parquet(RELATIONSHIP_FACTS_FILE)
+        existing = existing[~existing["fact_id"].isin(set(new_df["fact_id"]))]
         combined = pd.concat([existing, new_df], ignore_index=True)
-        combined = combined.drop_duplicates(subset=["fact_id"], keep="last")
     else:
         combined = new_df
-
-
-    combined = cleanup_facts(combined)
 
 
 
@@ -2279,7 +2366,11 @@ def save_facts(facts: list[dict]) -> Path:
 
 
     RELATIONSHIP_FACTS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    safe_write_parquet(combined, RELATIONSHIP_FACTS_FILE, index=False)
+
+
+
+
+    safe_write_parquet(combined, RELATIONSHIP_FACTS_FILE, index=False, non_scende=["fact_id"])
     log.info(f"Saved {len(combined)} facts to {RELATIONSHIP_FACTS_FILE}")
     _dichiara_schema(combined)
 
@@ -2313,7 +2404,7 @@ def _richieste_batch(uncached_docs: list[dict], model: str):
                 chunk_cache = (
                     RELATIONSHIP_RESPONSES_DIR
                     / source
-                    / f"{source_id}_chunk_{chunk.chunk_idx}.json"
+                    / f"{_nome(doc)}_chunk_{chunk.chunk_idx}.json"
                 )
                 if chunk_cache.exists():
                     continue
@@ -2321,10 +2412,10 @@ def _richieste_batch(uncached_docs: list[dict], model: str):
 
 
 
-            custom_id = id_stabile(source, source_id, chunk.chunk_idx)
+            custom_id = id_stabile(source, _nome(doc), chunk.chunk_idx)
             doppio = 1
             while custom_id in seen_ids:
-                custom_id = id_stabile(source, f"{source_id}#{doppio}", chunk.chunk_idx)
+                custom_id = id_stabile(source, f"{_nome(doc)}#{doppio}", chunk.chunk_idx)
                 doppio += 1
             seen_ids.add(custom_id)
             prompt = USER_PROMPT_TEMPLATE.format(
@@ -2349,6 +2440,21 @@ def _richieste_batch(uncached_docs: list[dict], model: str):
             )
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+STADIO_ABBONAMENTO = "l3_extract_rel"
+
+
 def run_batch_api(
     docs: list[dict],
     data: SBKData | None = None,
@@ -2366,7 +2472,7 @@ def run_batch_api(
     uncached_docs = []
     cached_facts = []
     for doc in docs:
-        cache_file = RELATIONSHIP_RESPONSES_DIR / doc["source"] / f"{doc['source_id']}.json"
+        cache_file = RELATIONSHIP_RESPONSES_DIR / doc["source"] / f"{_nome(doc)}.json"
         if cache_file.exists():
             try:
                 parsed = json.loads(cache_file.read_text())
@@ -2417,7 +2523,7 @@ def run_batch_api(
         if custom_id not in request_map:
             continue
         doc, chunk_idx, total_chunks = request_map[custom_id]
-        key = (doc["source"], doc["source_id"])
+        key = (doc["source"], _nome(doc))
         if key not in doc_chunks:
             doc_chunks[key] = {}
         doc_chunks[key][chunk_idx] = result
@@ -2429,7 +2535,7 @@ def run_batch_api(
     for (source, source_id), chunk_results_map in doc_chunks.items():
 
         doc = next(
-            (d for d in uncached_docs if d["source"] == source and d["source_id"] == source_id),
+            (d for d in uncached_docs if d["source"] == source and _nome(d) == source_id),
             None,
         )
         if not doc:
@@ -2486,6 +2592,34 @@ def run_batch_api(
     return all_facts
 
 
+def _copia_per_la_pulizia(su_copia: str | None) -> Path | None:
+    ""
+
+    if not su_copia:
+        print(
+            "--cleanup-only only works on a copy: --su-copia <file.parquet> is needed (the real file is not cleaned)",
+            file=sys.stderr,
+        )
+        return None
+    copia = Path(su_copia).expanduser()
+    if not copia.is_file():
+        print(f"--su-copia: the file does not exist: {copia}", file=sys.stderr)
+        return None
+    vero = Path(RELATIONSHIP_FACTS_FILE)
+    stesso = copia.resolve() == vero.resolve()
+    if not stesso and vero.exists():
+        try:
+            stesso = os.path.samefile(copia, vero)
+        except OSError:
+            stesso = True
+    if stesso:
+        print(
+            "--su-copia points to the real facts file: the cleanup does not run on the real file, only on a copy",
+            file=sys.stderr,
+        )
+        return None
+    return copia
+
 
 
 
@@ -2502,7 +2636,7 @@ def main():
         action="append",
         default=[],
         metavar="SRC",
-        help="Exclude one source from the run (repeatable). Lowers cost for gate (c)",
+        help="Exclude a source from the run (repeatable). The chain passes it for the sources the gate keeps out",
     )
     parser.add_argument(
         "--batch", action="store_true", help="Run sync batch extraction (ThreadPool)"
@@ -2526,11 +2660,21 @@ def main():
         default=1,
         help="Documents per API call (default=1, use 10 for Gemini multi-doc batching)",
     )
+
+
     parser.add_argument(
         "--cleanup-only",
         action="store_true",
-        help="Run cleanup on existing relationship-facts.parquet without re-extracting",
+        help="The cleanup on a COPY of relationship-facts.parquet, given with --su-copia (3/12/2026: on the real file it does not "
+        "run anymore)",
     )
+    parser.add_argument(
+        "--su-copia",
+        default=None,
+        metavar="FILE",
+        help="With --cleanup-only: the copied parquet to clean; the real file is refused",
+    )
+    pav.aggiungi_opzioni(parser)
     parser.add_argument("--verbose", action="store_true", help="Debug logging")
     parser.add_argument("--incremental", action="store_true", help="Skip if inputs unchanged")
     parser.add_argument(
@@ -2538,38 +2682,31 @@ def main():
         action="store_true",
         help="Disable email pre-filter (send all emails to LLM)",
     )
-    parser.add_argument(
-        "--provider",
-        choices=["anthropic", "gemini", "deepseek", "openai"],
-        default="anthropic",
-        help="LLM provider (default: anthropic)",
-    )
-    parser.add_argument(
-        "--smart-route",
-        action="store_true",
-        help="Route docs to quality/economy providers based on sensitivity",
-    )
-    parser.add_argument(
-        "--quality-provider",
-        choices=["anthropic", "gemini", "deepseek", "openai"],
-        default="anthropic",
-        help="Quality provider for smart routing (default: anthropic)",
-    )
-    parser.add_argument(
-        "--economy-provider",
-        choices=["anthropic", "gemini", "deepseek", "openai"],
-        default="deepseek",
-        help="Economy provider for smart routing (default: deepseek)",
-    )
     args = parser.parse_args()
-    # Take the lock only after the arguments are parsed, so --help writes nothing.
-    _acquire_lock()
+    pav.controlla_json(args, parser)
+    if args.json and not args.batch_api:
+        parser.error("--json works with --batch-api --dry-run")
+    if args.su_copia and not args.cleanup_only:
+        parser.error("--su-copia only works with --cleanup-only")
+    try:
 
-
-    global _PROVIDER
-    _PROVIDER = args.provider
+        pavimento = pav.pavimento_da_argomenti(args, SOURCES)
+    except ValueError as e:
+        parser.error(str(e))
 
     setup_logging(verbose=args.verbose, name="sbk-rel-extract")
+
+
+
+    dal_cancello = pav.escluse_dal_cancello()
+    if dal_cancello and args.source:
+        if args.source in dal_cancello:
+            log.info(f"--source {args.source} wins over the gate, which excludes it")
+    elif dal_cancello:
+        nuove = sorted(set(dal_cancello) - set(args.exclude_source))
+        if nuove:
+            log.info(f"Sources excluded by the gate (stage launched on its own): {nuove}")
+            args.exclude_source.extend(nuove)
 
     if args.incremental:
         from sbk_config import check_inputs_changed, mark_last_run
@@ -2579,7 +2716,9 @@ def main():
             TACTIQ_RAW_DIR,
             WHATSAPP_CHATS_DIR,
             SLACK_CONVERSATIONS_DIR,
-            ATTIO_DIR / "notes",
+
+
+            ATTIO_DIR / "notes.parquet",
             *ATTIO_TRANSCRIPTS_DIRS,
             CHATGPT_DIR,
             NOTION_DIR,
@@ -2591,8 +2730,26 @@ def main():
             DATA_ROOT / "slack" / "dm",
             DATA_ROOT / "voice-memos" / "transcripts",
         ]
-        if not check_inputs_changed("l3-extract-rel", _rel_inputs):
+        invariati = not check_inputs_changed("l3-extract-rel", _rel_inputs)
+        if invariati and not pav.checkpoint_vale(
+            pav.pavimento_salvato("l3-extract-rel"), pavimento, SOURCES
+        ):
+
+
+            log.info(
+                "Incremental: inputs unchanged but today's floor is further back: reading"
+            )
+            invariati = False
+        if invariati:
             log.info("Incremental: inputs unchanged — skipping")
+            if args.json:
+                pav.scrivi_conto(
+                    args.json,
+                    stadio=STADIO_ABBONAMENTO,
+                    pavimento=pavimento,
+                    fonti=pav.conto_vuoto(SOURCES),
+                    incrementale_invariato=True,
+                )
             if args.dry_run:
 
                 print("\nInputs unchanged since the last real run: the stage would be skipped.")
@@ -2604,15 +2761,18 @@ def main():
 
 
     if args.cleanup_only:
-        if not RELATIONSHIP_FACTS_FILE.exists():
-            log.error(f"No existing facts file: {RELATIONSHIP_FACTS_FILE}")
-            sys.exit(1)
-        df = pd.read_parquet(RELATIONSHIP_FACTS_FILE)
-        log.info(f"Loaded {len(df)} existing facts from {RELATIONSHIP_FACTS_FILE}")
+
+
+
+        copia = _copia_per_la_pulizia(args.su_copia)
+        if copia is None:
+            sys.exit(2)
+        df = pd.read_parquet(copia)
+        log.info(f"Loaded {len(df)} existing facts from the copy")
         df = cleanup_facts(df)
-        safe_write_parquet(df, RELATIONSHIP_FACTS_FILE, index=False)
-        log.info(f"Saved {len(df)} cleaned facts to {RELATIONSHIP_FACTS_FILE}")
-        _dichiara_schema(df)
+        safe_write_parquet(df, copia, index=False)
+        log.info(f"Saved {len(df)} cleaned facts to the copy {copia}")
+        _dichiara_schema(df, copia)
         for ft, count in df["fact_type"].value_counts().items():
             log.info(f"  {ft}: {count}")
         return
@@ -2625,8 +2785,7 @@ def main():
         log.info(f"Sources EXCLUDED from the run: {sorted(_excl)} -> {len(sources_to_process)} remaining")
     all_docs = []
     for source in sources_to_process:
-        loader = LOADERS[source]
-        docs = loader()
+        docs = documenti_della_fonte(source)
         log.info(f"  {source}: {len(docs)} documents")
         all_docs.extend(docs)
 
@@ -2644,23 +2803,18 @@ def main():
         all_docs = other_docs + kept_emails
 
 
-    if args.smart_route:
-        router = SmartRouter(
-            quality_provider=args.quality_provider,
-            economy_provider=args.economy_provider,
-        )
-        for doc in all_docs:
-            doc["_provider"] = router.route(doc)
-        router.log_stats()
+
+    fuori: list[dict] = []
+    if pav.con_pavimento(pavimento):
+        all_docs, fuori = pav.dividi(all_docs, pavimento)
+        log.info(pav.riga_di_log(pavimento, len(fuori)))
 
     if args.dry_run:
 
         senza_risposta = [
             doc
             for doc in all_docs
-            if not (
-                RELATIONSHIP_RESPONSES_DIR / doc["source"] / f"{doc['source_id']}.json"
-            ).exists()
+            if not (RELATIONSHIP_RESPONSES_DIR / doc["source"] / f"{_nome(doc)}.json").exists()
         ]
         cached_count = len(all_docs) - len(senza_risposta)
         new_count = len(senza_risposta)
@@ -2671,10 +2825,26 @@ def main():
 
             from xs_batch_api import stima_costo_richieste, uscita_media
 
+            richieste = list(_richieste_batch(senza_risposta, dry_model))
+            if args.json:
+
+                def _letto(doc: dict) -> bool:
+                    return (RELATIONSHIP_RESPONSES_DIR / doc["source"] / f"{_nome(doc)}.json").exists()
+
+                conto = pav.conta(
+                    sources_to_process,
+                    all_docs,
+                    fuori,
+                    _letto,
+                    ((r, d) for r, d, _i, _n in richieste),
+                )
+                pav.scrivi_conto(
+                    args.json, stadio=STADIO_ABBONAMENTO, pavimento=pavimento, fonti=conto
+                )
 
             media = uscita_media(RELATIONSHIP_RESPONSES_DIR)
             st = stima_costo_richieste(
-                (r for r, _d, _i, _n in _richieste_batch(senza_risposta, dry_model)),
+                (r for r, _d, _i, _n in richieste),
                 uscita_token=media,
             )
             print(
@@ -2687,7 +2857,7 @@ def main():
                 "richieste": st["richieste"],
             }
         else:
-            est = estimate_cost(senza_risposta, provider=args.provider, model=dry_model)
+            est = estimate_cost(senza_risposta, provider=_PROVIDER, model=dry_model)
         print(f"\n{'=' * 60}")
         print("DRY RUN SUMMARY")
         print(f"{'=' * 60}")
@@ -2697,7 +2867,7 @@ def main():
                 1
                 for d in all_docs
                 if d["source"] == source
-                and (RELATIONSHIP_RESPONSES_DIR / source / f"{d['source_id']}.json").exists()
+                and (RELATIONSHIP_RESPONSES_DIR / source / f"{_nome(d)}.json").exists()
             )
             print(
                 f"  {source:15s}: {count:5d} total, {source_cached:5d} cached, {count - source_cached:5d} new"
@@ -2706,6 +2876,8 @@ def main():
         print(f"  Total:           {len(all_docs):5d} documents")
         print(f"  Cached:          {cached_count:5d}")
         print(f"  New to process:  {new_count:5d}")
+        if fuori:
+            print(f"  Below the floor: {len(fuori):5d} (no requests)")
         print(
             f"  Est. cost:       ${est['est_cost_usd']:.2f}"
             + (f"  (model={dry_model})" if dry_model else "")
@@ -2716,6 +2888,10 @@ def main():
         print(f"{'=' * 60}")
         return
 
+
+
+
+    completo = False
     if args.batch_api:
 
         model = args.model or "claude-sonnet-4-5-20250929"
@@ -2723,6 +2899,7 @@ def main():
         data = SBKData()
         facts = run_batch_api(all_docs, data=data, model=model)
         save_facts(facts)
+        completo = True
     elif args.batch:
 
         data = SBKData()
@@ -2734,13 +2911,20 @@ def main():
             batch_size=args.batch_size,
         )
         save_facts(facts)
+        completo = True
     else:
         parser.print_help()
         print(
             "\nUse --batch-api (recommended) or --batch to run extraction, --dry-run to estimate cost."
         )
 
-    if not args.dry_run:
+
+
+
+    giro_parziale = bool(args.source) or bool(_excl)
+    if completo and giro_parziale and not args.dry_run:
+        log.info("Inputs checkpoint not saved: the run was on a part of the sources")
+    if completo and not args.dry_run and not giro_parziale:
         from sbk_config import mark_last_run, save_input_checkpoint
 
         _rel_inputs = [
@@ -2748,7 +2932,9 @@ def main():
             TACTIQ_RAW_DIR,
             WHATSAPP_CHATS_DIR,
             SLACK_CONVERSATIONS_DIR,
-            ATTIO_DIR / "notes",
+
+
+            ATTIO_DIR / "notes.parquet",
             *ATTIO_TRANSCRIPTS_DIRS,
             CHATGPT_DIR,
             NOTION_DIR,
@@ -2761,6 +2947,8 @@ def main():
             DATA_ROOT / "voice-memos" / "transcripts",
         ]
         save_input_checkpoint("l3-extract-rel", _rel_inputs)
+
+        pav.salva_pavimento("l3-extract-rel", pavimento)
         mark_last_run("l3-extract-rel")
 
 
@@ -2778,8 +2966,15 @@ from pipeline_decorator import pipeline_step
 
 @pipeline_step(name="l3-extract-relationships", source="l3-extract-rel", stage="l3", mark_run=False)
 def _pipeline_run():
+
+    if not chiede_il_secco(sys.argv[1:]):
+        _acquire_lock()
     main()
 
 
 if __name__ == "__main__":
-    _pipeline_run()
+
+    if chiede_solo_aiuto(sys.argv[1:]):
+        main()
+    else:
+        _pipeline_run()

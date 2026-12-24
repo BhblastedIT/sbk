@@ -1,0 +1,19 @@
+{
+  "_help": "Fake test config (tests/fixtures/privato, read by tools/sbk_config.py through dati_propri.percorso): the owner's invented addresses, the same as OWN_EMAILS of tests/fixtures/privato/sbk_config.json.",
+  "own_emails": [
+    "titolare@posta-personale.example",
+    "titolare.altra@posta-personale.example",
+    "titolare@gruppo-alfa.example",
+    "titolare@gruppo-beta.example",
+    "titolare@gruppo-eta.example",
+    "titolare@impresa-uno.example",
+    "titolare@impresa-due.example",
+    "titolare@impresa-tre.example",
+    "titolare@impresa-quattro.example",
+    "titolare@impresa-cinque.example"
+  ],
+  "owner": "Titolare Esempio",
+  "own_names": [
+    "Titolare Esempio"
+  ]
+}

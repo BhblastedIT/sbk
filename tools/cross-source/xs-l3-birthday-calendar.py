@@ -26,6 +26,9 @@ VERIFICATE = KNOWLEDGE_META_DIR / "ricorrenze-verificate.json"
 REGISTRO = KNOWLEDGE_META_DIR / "ricorrenze-calendario.json"
 RAPPORTO = KNOWLEDGE_META_DIR / "ricorrenze-calendario-stadio.json"
 
+import titolare  # noqa: E402
+from sb_lingua import F  # noqa: E402
+
 # Your own Google login with write access to your calendars, stored in the
 # Keychain as service "sbk-gcal-write" (account = label, default "default").
 # The first time: --login opens the browser with your OAuth "Desktop app" client
@@ -75,8 +78,8 @@ def corpo(tipo: str, persona: dict, oggi: date) -> dict:
     giorno = prossima(persona[c["data"]], oggi)
     out = {
         "summary": c["titolo"].format(nome=persona["nome"]),
-        "start": {"dateTime": f"{giorno}T09:00:00", "timeZone": "UTC"},
-        "end": {"dateTime": f"{giorno}T09:15:00", "timeZone": "UTC"},
+        "start": {"dateTime": f"{giorno}T09:00:00", "timeZone": titolare.fuso() or "UTC"},
+        "end": {"dateTime": f"{giorno}T09:15:00", "timeZone": titolare.fuso() or "UTC"},
         "recurrence": ["RRULE:FREQ=YEARLY"],
         "transparency": "transparent",
         "visibility": "private",
@@ -374,11 +377,11 @@ def prova() -> list[str]:
     persone = [
         {"entity_id": f"person_{x}", "nome": n, "compleanno": md, "calendario": True}
         for x, n, md in (
-            ("a", "Anna", "03-09"),
-            ("b", "Bruno", "05-05"),
-            ("c", "Carla", "06-06"),
-            ("d", "Dario", "07-07"),
-            ("e", "Elio", "08-08"),
+            ("a", "Nomeuno", "03-09"),
+            ("b", "Nomedue", "05-05"),
+            ("c", "Nometre", "06-06"),
+            ("d", "Nomequattro", "07-07"),
+            ("e", "Nomecinque", "08-08"),
         )
     ]
 
@@ -394,11 +397,11 @@ def prova() -> list[str]:
 
     eventi = [
         ev(
-            "1", "Anna", "03-09", "e1", titolo="🎂 Anna"
+            "1", "Nomeuno", "03-09", "e1", titolo="🎂 Nomeuno"
         ),
-        ev("2", "person_b", "05-06", "e2x", titolo="🎂 Bruno"),
+        ev("2", "person_b", "05-06", "e2x", titolo="🎂 Nomedue"),
         ev("3", "person_c", "06-06", "e3", status="cancelled"),
-        ev("4", "person_d", "07-07", "e4", titolo="🎂 Dario"),
+        ev("4", "person_d", "07-07", "e4", titolo="🎂 Nomequattro"),
         ev("9", "person_z", "01-01", "e9", titolo="x"),
     ]
     registro = {
@@ -412,7 +415,12 @@ def prova() -> list[str]:
     if [x["eid"] for x in p["toccati_da_owner"]] != ["person_b"] or p["aggiornare"]:
         err.append("calendar: a date you moved would be rewritten")
     if p["cancellati_da_owner"] != ["person_c"] or "person_c" in p["inserire"]:
-        err.append("calendar: an event you deleted would be reinserted")
+        err.append(
+            F(
+                f"calendario: un evento cancellato {titolare.T.it.da} verrebbe reinserito",
+                "calendar: an event you deleted would be put back",
+            )
+        )
     if p["inserire"] != ["person_e"] or p["allineati"] != 1 or p["solo_calendario"] != ["person_z"]:
         err.append(
             f"calendar: unexpected plan {p['inserire']} {p['allineati']} {p['solo_calendario']}"

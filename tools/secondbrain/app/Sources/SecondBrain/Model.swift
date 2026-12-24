@@ -59,11 +59,160 @@ struct Stato: Codable {
 
 
 
+    let parole_app: ParoleApp?
+
+
+
+
+
+
     func c(_ chiave: String, _ valori: [String: String] = [:]) -> String {
-        var t = completa?[chiave] ?? chiave
+        var t = completa?[chiave] ?? TestiMancanti.manca(chiave)
         for (k, v) in valori { t = t.replacingOccurrences(of: "{\(k)}", with: v) }
         return t
     }
+
+
+    var tetti: CampoLieve<[String: TettoStep]>? = nil
+
+
+
+
+    var notifiche: CampoLieve<[NotificaMotore]>? = nil
+    var modifiche_riga: CampoLieve<RigaModifiche>? = nil
+
+
+    var pagina_run: CampoLieve<PaginaRunMotore>? = nil
+
+
+
+
+    var stanotte: CampoLieve<Stanotte>? = nil
+
+
+    var controlli: CampoLieve<ControlliStato>? = nil
+
+    var fonti_pagina: CampoLieve<FontiPagina>? = nil
+
+
+
+
+    var campiInPiu: CampiInPiu? = nil
+
+
+    var avvisi: CampoLieve<AvvisiRegistro>? = nil
+
+    var avvisi_conti: CampoLieve<ContiAvvisi>? = nil
+
+    var aree: CampoLieve<ElencoLieve<CellaAreaAvvisi>>? = nil
+
+    var pagina_generale: CampoLieve<PaginaGeneraleMotore>? = nil
+
+
+
+    var altri_dati_da_sistemare: Int? = nil
+
+
+
+    var righeDatiDaSistemare: [RigaDaSistemare] { dati_da_sistemare?.valore ?? da_sistemare }
+
+
+    var altriDatiDaSistemare: Int {
+        dati_da_sistemare?.valore != nil ? (altri_dati_da_sistemare ?? 0) : (altri_da_sistemare ?? 0)
+    }
+
+
+
+
+    var dati_da_sistemare: CampoLieve<[RigaDaSistemare]>? = nil
+
+
+
+    var pipeline: CampoLieve<PipelineMotore>? = nil
+    var pipelineMotore: PipelineMotore? { pipeline?.valore }
+
+
+
+
+    var abbonamenti: CampoLieve<AbbonamentiStato>? = nil
+    var tesseraModelli: String? {
+        guard let t = abbonamenti?.valore?.conto_modelli?.valore?.tessera, !t.isEmpty else { return nil }
+        return t
+    }
+    var tesseraModelliNota: String? {
+        guard let n = abbonamenti?.valore?.conto_modelli?.valore?.tessera_nota, !n.isEmpty else { return nil }
+        return n
+    }
+
+
+
+    var conti_trust: CampoLieve<ContiTrust>? = nil
+
+
+    var ripartenza: CampoLieve<RipartenzaStato>? = nil
+
+
+    var fraseRipartenza: String? {
+        guard let f = ripartenza?.valore?.frase, !f.isEmpty else { return nil }
+        return f
+    }
+}
+
+
+
+
+struct ContiTrust: Codable, Hashable {
+    var scheda: Int? = nil
+    var lista: Int? = nil
+    var guaste: Int? = nil
+    var da_guardare: Int? = nil
+    var lista_frase: String? = nil
+    var scheda_aiuto: String? = nil
+}
+
+
+
+
+struct RipartenzaStato: Codable, Hashable {
+    var acceso: Bool? = nil
+    var stato: String? = nil
+    var stadi: [String]? = nil
+    var tentativi: Int? = nil
+    var tetto: Int? = nil
+    var ogni_s: Double? = nil
+    var prossimo_sguardo: String? = nil
+    var ultimo_lancio: String? = nil
+    var perche: String? = nil
+    var frase: String? = nil
+}
+
+
+
+struct FonteGiro: Codable, Hashable, Identifiable {
+    let id: String
+    let nome: String
+    let stato: String
+    let passi: [String]
+    var fatti: Int? = nil
+    var chiusi_bene: Int? = nil
+    var totale: Int? = nil
+    var durata_s: Double? = nil
+    var tentativi: Int? = nil
+    var ora: String? = nil
+    var corrente: String? = nil
+}
+
+
+struct AbbonamentiStato: Codable, Hashable {
+    var conto_modelli: CampoLieve<ContoModelliStato>? = nil
+}
+
+
+struct ContoModelliStato: Codable, Hashable {
+
+    var tessera: String? = nil
+
+    var tessera_nota: String? = nil
 }
 
 
@@ -75,6 +224,82 @@ struct CapsulaMotore: Codable, Hashable {
     let aiuto_run: String?
     let aiuto_terminale: String?
     let da_terminale: String?
+
+
+
+    var run_id: CampoLieve<String>? = nil
+    var azione: CampoLieve<Azione>? = nil
+
+}
+
+
+
+
+struct CampoLieve<T: Codable & Hashable>: Codable, Hashable {
+    let valore: T?
+    init(_ valore: T?) { self.valore = valore }
+    init(from decoder: Decoder) throws { valore = try? T(from: decoder) }
+    func encode(to encoder: Encoder) throws { try valore.encode(to: encoder) }
+}
+
+
+
+
+
+
+struct Stanotte: Codable, Hashable {
+    let titolo: String
+    var frase: String? = nil
+    var esito: String? = nil
+    var esito_run: String? = nil
+    var run_id: String? = nil
+    var salute: String? = nil
+}
+
+
+
+struct ParoleApp: Codable, Hashable {
+
+    let dizionari: [String: [String: String]]
+
+    let sezioni: [String: [String: String]]
+
+    init(dizionari: [String: [String: String]] = [:], sezioni: [String: [String: String]] = [:]) {
+        self.dizionari = dizionari
+        self.sezioni = sezioni
+    }
+
+    struct Chiave: CodingKey {
+        let stringValue: String
+        init?(stringValue: String) { self.stringValue = stringValue }
+        var intValue: Int? { nil }
+        init?(intValue: Int) { nil }
+    }
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: Chiave.self) else {
+            dizionari = [:]
+            sezioni = [:]
+            return
+        }
+        var d: [String: [String: String]] = [:]
+        var s: [String: [String: String]] = [:]
+        for k in c.allKeys {
+            if k.stringValue == "sezioni" {
+                s = (try? c.decode([String: [String: String]].self, forKey: k)) ?? [:]
+            } else if let piatto = try? c.decode([String: String].self, forKey: k) {
+                d[k.stringValue] = piatto
+            }
+        }
+        dizionari = d
+        sezioni = s
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Chiave.self)
+        for (k, v) in dizionari { try c.encode(v, forKey: Chiave(stringValue: k)!) }
+        try c.encode(sezioni, forKey: Chiave(stringValue: "sezioni")!)
+    }
 }
 
 
@@ -103,6 +328,16 @@ struct ComandiRun: Codable, Hashable {
     let ferma: Ferma
 
     let frase: String
+
+
+    struct TogliPausa: Codable, Hashable {
+        let possibile: Bool
+        let etichetta: String
+        let aiuto: String?
+    }
+
+
+    var togli_pausa: TogliPausa? = nil
 }
 
 
@@ -110,6 +345,7 @@ struct Ripresa: Codable, Hashable {
     let cartella: String
     let modo: String
     let spende: Bool
+    let coi_modelli: Bool?
     let spesa: String?
     let salta: [String]
     let rifa: [String]
@@ -184,6 +420,9 @@ struct Azione: Codable, Hashable {
     var nome: String? = nil
     var frase: String? = nil
     var step: String? = nil
+
+
+    var filtro: String? = nil
 }
 
 struct Oggetto: Codable, Hashable {
@@ -260,7 +499,18 @@ struct Stadio: Codable, Hashable, Identifiable {
     let da_quanto: String?
     let aiuto: String?
     let gira_con: [String]
+
+    let gira_con_run_unico: [String]?
     let da_solo: DaSolo
+
+
+    var numero_run: CampoLieve<Int>? = nil
+
+
+    var posizione: CampoLieve<String>? = nil
+
+
+    var azione_proposta: CampoLieve<Azione>? = nil
 }
 
 struct Tentativo: Codable, Hashable {
@@ -303,6 +553,9 @@ struct Fonte: Codable, Hashable, Identifiable {
     let import_whatsapp: ImportWhatsApp?
 
     let diagnosi: Diagnosi?
+
+
+    var controllo: CampoLieve<ControlloFonte>? = nil
 }
 
 
@@ -379,6 +632,9 @@ struct Corrente: Codable, Hashable {
     let da_s: Double?
 
     let come_va: String?
+
+
+    var zitto: Bool? = nil
 }
 
 struct PassoRun: Codable, Hashable, Identifiable {
@@ -422,9 +678,14 @@ struct Avanzamento: Codable, Hashable {
     let correnti: [Corrente]?
     let corsie_non_partite: [String]?
 
+    var corsie_non_partite_nomi: [String]? = nil
+
     let previsione: Previsione?
 
     let diagnosi_run: [DiagnosiStadio]?
+
+
+    var fonti: CampoLieve<[FonteGiro]>? = nil
 }
 
 struct CorsiaRun: Codable, Hashable, Identifiable {
@@ -433,7 +694,43 @@ struct CorsiaRun: Codable, Hashable, Identifiable {
     let fatti: Int
     let totale: Int
     let corrente: String?
+
+
+    var nome_vista: String? = nil
+    var aiuto_vista: String? = nil
+    var fine_stimata: String? = nil
+    var decide: Bool? = nil
     var id: String { nome }
+}
+
+
+
+
+struct TettoStep: Codable, Hashable {
+    var secondi: Double? = nil
+    var da: String? = nil
+    var misure: Int? = nil
+    var piu_lunga_s: Double? = nil
+
+
+    static var etichetta: String? { ParoleDati.frase("tetto_etichetta") }
+
+
+    var frase: String? {
+        guard let s = secondi, s > 0 else { return nil }
+        let durata = Quando.tetto(Int(s))
+        let base: String?
+        switch da {
+        case "misure": base = ParoleDati.frase("tetto_misure", ["n": "\(misure ?? 0)"])
+        case "scadenza": base = ParoleDati.frase("tetto_scadenza")
+        case "soglia": base = ParoleDati.frase("tetto_da_te")
+        case "oggi" where (misure ?? 0) == 0: base = ParoleDati.frase("tetto_senza_misure", ["durata": durata])
+        default: base = ParoleDati.frase("tetto_a_mano")
+        }
+        guard let base, !base.isEmpty else { return nil }
+
+        return da == "oggi" && (misure ?? 0) == 0 ? base : "\(durata), \(base)"
+    }
 }
 
 struct Previsione: Codable, Hashable {
@@ -483,10 +780,62 @@ struct Run: Codable, Hashable, Identifiable {
     let chiave: String?
     let spesa: [String]?
 
+    let coi_modelli: [String]?
+    let via: String?
+
     let sorgente: String?
 
     let comandi: ComandiRun?
+
+
+    var catena: CatenaRiprese? = nil
+
+
+    var titolo_tessera: String? = nil
+    var nota_tessera: String? = nil
+
+    var aiuto_tessera: String? = nil
+
+
+
+
+    var stato_a_vista: StatoAVista? = nil
+
+
+
+    var via_ripreso: String? = nil
     var id: String { run_id }
+
+    var partenza: String { catena?.inizio ?? inizio }
+}
+
+
+
+
+struct CatenaRiprese: Codable, Hashable {
+    let inizio: String
+    let inizio_ripresa: String?
+    let riprese: Int
+
+    let riprese_parola: String
+
+    let frase: String
+
+    let cruscotto: String
+
+
+
+    var nome: String? = nil
+    var durata_s: Double? = nil
+}
+
+
+
+
+struct StatoAVista: Codable, Hashable {
+    let esito: String
+    var via: String? = nil
+    var dettaglio: String? = nil
 }
 
 struct Processo: Codable, Hashable {
@@ -521,6 +870,9 @@ struct Giro: Codable, Hashable {
     let frase: String?
     let titolo: String?
     let nota: String?
+
+
+    var catena: CatenaRiprese? = nil
 }
 
 struct VoceMenu: Codable, Hashable, Identifiable {
@@ -549,6 +901,36 @@ struct Azioni: Codable, Hashable {
     let perche: String
     let menu: [VoceMenu]
     let conferma_full: ConfermaFull
+
+
+    var principale: String? = nil
+    var foglio_run: CampoLieve<FoglioRunK4>? = nil
+
+
+    var vocePrincipale: VoceMenu? {
+        guard let p = principale, !p.isEmpty else { return nil }
+        return menu.first { $0.id == p }
+    }
+
+
+
+
+
+    var runUnico: Bool { vocePrincipale != nil }
+
+
+
+
+
+    static let fuoriColRunUnico: Set<String> = ["full", "full_completa", "tutto", "ingest"]
+
+
+
+
+    var vociVisibili: [VoceMenu] {
+        if runUnico { return menu.filter { !Azioni.fuoriColRunUnico.contains($0.id) && !$0.spesa } }
+        return menu.contains { $0.id == "rileggi" } ? menu.filter { $0.id != "ingest" } : menu
+    }
 }
 
 struct Sonno: Codable, Hashable {
@@ -563,6 +945,11 @@ struct Memoria: Codable, Hashable {
     let pressione_pct: Int?
     let disco_libero_gb: Int?
     let disco_totale_gb: Int?
+
+    let soglia_ok_pct: Int?
+    let soglia_rischio_pct: Int?
+    var ok: Int { soglia_ok_pct ?? 50 }
+    var rischio: Int { soglia_rischio_pct ?? 80 }
 }
 
 
@@ -580,6 +967,9 @@ struct Esito: Codable {
     let richiesto: Bool?
     let rimasti: [Int]?
     let riga: String?
+
+
+    var notifiche: CampoLieve<[NotificaMotore]>? = nil
 }
 
 struct StadioStima: Codable, Hashable, Identifiable {
@@ -601,6 +991,8 @@ struct Stima: Codable, Hashable {
     let fuori: [String]?
 
     let margine_tetto_pct: Int?
+
+    let documenti: Int?
 }
 
 struct EsitoStima: Codable {
@@ -631,8 +1023,11 @@ enum Quando {
 
     static func ora24(_ d: Date) -> String { formatoreOra24.string(from: d) }
 
-    static let mesi = ["January", "February", "March", "April", "May", "June", "July", "August",
-                       "September", "October", "November", "December"]
+    static let mesiIt = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
+                         "settembre", "ottobre", "novembre", "dicembre"]
+    static let mesiEn = ["January", "February", "March", "April", "May", "June", "July", "August",
+                         "September", "October", "November", "December"]
+    static var mesi: [String] { L.inglese ? mesiEn : mesiIt }
 
     static func data(_ ts: String?) -> Date? {
         guard let ts, ts.count >= 19 else { return nil }
@@ -643,27 +1038,34 @@ enum Quando {
 
 
     static func frase(_ ts: String?, adesso: Date = Date()) -> String {
-        guard let d = data(ts) else { return "never" }
+        guard let d = data(ts) else { return L.l("mai", "never") }
         let cal = Calendar.current
         let giorni = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: adesso)).day ?? 0
         let ora = ora24(d)
-        if giorni == 0 { return "today at \(ora)" }
-        if giorni == 1 { return "yesterday at \(ora)" }
+        if giorni == 0 { return L.l("oggi alle \(ora)", "today at \(ora)") }
+        if giorni == 1 { return L.l("ieri alle \(ora)", "yesterday at \(ora)") }
         let c = cal.dateComponents([.day, .month, .year], from: d)
+        let base: String
+        if L.inglese {
+            base = "on \(mesi[(c.month ?? 1) - 1]) \(c.day ?? 0)"
+        } else {
 
-        let base = "\(mesi[(c.month ?? 1) - 1]) \(c.day ?? 0)"
+            let articolo = [8, 11].contains(c.day ?? 0) ? "l'" : "il "
+            base = "\(articolo)\(c.day ?? 0) \(mesi[(c.month ?? 1) - 1])"
+        }
         return c.year == cal.component(.year, from: adesso) ? base : "\(base) \(c.year ?? 0)"
     }
 
 
     static func breve(_ ts: String?, adesso: Date = Date()) -> String {
-        guard let d = data(ts) else { return "never" }
+        guard let d = data(ts) else { return L.l("mai", "never") }
         let cal = Calendar.current
         let giorni = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: adesso)).day ?? 0
-        if giorni == 0 { return "today " + ora24(d) }
-        if giorni == 1 { return "yesterday" }
+        if giorni == 0 { return L.l("oggi ", "today ") + ora24(d) }
+        if giorni == 1 { return L.l("ieri", "yesterday") }
         let c = cal.dateComponents([.day, .month, .year], from: d)
-        let base = "\(mesi[(c.month ?? 1) - 1].prefix(3)) \(c.day ?? 0)"
+        let mese = mesi[(c.month ?? 1) - 1].prefix(3)
+        let base = L.inglese ? "\(mese) \(c.day ?? 0)" : "\(c.day ?? 0) \(mese)"
         return c.year == cal.component(.year, from: adesso) ? base : "\(base) \(c.year ?? 0)"
     }
 
@@ -675,7 +1077,7 @@ enum Quando {
         if s < 3600 { return "\(s / 60) min" }
         let h = s / 3600, m = s % 3600 / 60
         if s < 2 * 86400 { return m > 0 ? "\(h) h \(m) min" : "\(h) h" }
-        return "\(s / 86400) days"
+        return L.l("\(s / 86400) giorni", "\(s / 86400) days")
     }
 
     static func ora(_ ts: String?) -> String {
@@ -706,6 +1108,9 @@ struct Copie: Codable, Hashable {
     let soglia_giorni: Int
     let salute: String
     let frase: String
+
+
+    var nota_breve: String? = nil
 }
 
 
@@ -729,6 +1134,8 @@ struct VoceLavoro: Codable, Hashable, Identifiable {
     let avviso: AvvisoLavoro?
     let oggetto: Oggetto
     let azione: Azione?
+
+    var notifica: Bool? = nil
 }
 
 struct Lavori: Codable, Hashable {
@@ -740,6 +1147,8 @@ struct Lavori: Codable, Hashable {
     let non_collegati: [String]?
 
     var errori: [VoceLavoro] { da_guardare.filter { $0.salute == "errore" } }
+
+    var daNotificare: [VoceLavoro] { da_guardare.filter { $0.salute == "errore" || $0.notifica == true } }
 }
 
 
@@ -777,6 +1186,9 @@ struct CodiceCambiato: Codable, Hashable {
     let commit: [CommitCambiato]
     let file: [FileCambiato]
     let ultimo: String
+
+
+    let frase: String?
 }
 
 
@@ -875,6 +1287,10 @@ struct AvanzamentoDrive: Codable, Hashable {
     let indice: Int?
     let vivo: Bool?
     let ultimo_segno_s: Int?
+
+
+    let cartelle_condivise: Bool?
+    let condivisi_con_te: Bool?
 }
 
 struct SchedaDriveDati: Codable, Hashable {
@@ -944,6 +1360,73 @@ struct Strumenti: Codable, Hashable {
     let ok: Bool
     let guardiano: Guardiano
     let automatismi: [Automatismo]
+
+    let permessi: Permessi?
+
+    let regole_mac: RegoleMac?
+}
+
+
+
+struct RegoleMac: Codable, Hashable {
+    let scritto: String?
+    let vecchia: Bool
+    let regole: [RegolaMac]
+    let da_guardare: Int
+
+    let riparate: [String]
+    let errore: String?
+}
+
+struct RegolaMac: Codable, Hashable, Identifiable {
+    let chiave: String
+    let nome: String
+    let perche: String
+
+    let esito: String
+    let righe: [String]
+
+    let nome_en: String?
+    let perche_en: String?
+
+    let spiegazione: String?
+    var id: String { chiave }
+}
+
+
+
+
+struct Permessi: Codable, Hashable {
+    let misure: [MisuraPermessi]
+    let mancano: Int
+    let errore: String?
+}
+
+struct MisuraPermessi: Codable, Hashable, Identifiable {
+    let responsabile: String
+    let quando: String?
+    let vecchia: Bool
+    let mancano: Int
+    let gruppi: [GruppoPermessi]
+    var id: String { responsabile }
+}
+
+struct GruppoPermessi: Codable, Hashable, Identifiable {
+    let id: String
+    let titolo: String
+    let voci: [VocePermesso]
+}
+
+struct VocePermesso: Codable, Hashable, Identifiable {
+    let id: String
+    let nome: String
+
+    let stato: String
+    let serve: String
+
+    let scelta: Bool
+
+    var manca: Bool { ["manca", "negato", "mai chiesto"].contains(stato) && !scelta }
 }
 
 

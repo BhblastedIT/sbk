@@ -1,0 +1,54 @@
+{
+  "CLIENT_WORKSPACE": "T0000000002",
+  "DEFAULT_TEAM_ID": "T0000000001",
+  "KNOWN_WORKSPACES": [
+    [
+      "T0000000001",
+      "Spazio Uno"
+    ],
+    [
+      "T0000000002",
+      "Spazio Due"
+    ],
+    [
+      "T0000000003",
+      "Spazio Tre"
+    ],
+    [
+      "T0000000004",
+      "Spazio Quattro"
+    ],
+    [
+      "T0000000005",
+      "Spazio Cinque"
+    ],
+    [
+      "T0000000006",
+      "Spazio Sei"
+    ],
+    [
+      "T0000000007",
+      "Spazio Sette"
+    ],
+    [
+      "T0000000008",
+      "Azienda Sei"
+    ],
+    [
+      "T0000000009",
+      "Spazio Otto"
+    ],
+    [
+      "T0000000010",
+      "Spazio Nove"
+    ],
+    [
+      "T0000000011",
+      "Spazio Dieci"
+    ],
+    [
+      "T0000000012",
+      "Voce_uno"
+    ]
+  ]
+}

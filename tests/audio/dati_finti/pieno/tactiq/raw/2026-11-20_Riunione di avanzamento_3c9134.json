@@ -1,0 +1,151 @@
+{
+ "id": "TQ00000000000000001A",
+ "title": "Riunione di avanzamento",
+ "created": 1795165200000,
+ "duration": 2700,
+ "platform": "GOOGLE_MEET",
+ "languageCode": "it-IT",
+ "participants": [
+  {
+   "name": "Persona Uno",
+   "color": "#5b8def",
+   "analytics": {
+    "textLength": 0,
+    "speechDuration": 0
+   }
+  },
+  {
+   "name": "Utente Prova",
+   "color": "#5b8def",
+   "analytics": {
+    "textLength": 0,
+    "speechDuration": 0
+   }
+  }
+ ],
+ "transcript": {
+  "id": "tr00001A",
+  "createdAt": 1795165200900,
+  "tzOffset": -3600000,
+  "detectedLanguage": {
+   "id": 7,
+   "shortName": "it-IT"
+  },
+  "platform": "GOOGLE_MEET",
+  "userId": "utenteprova000000000000000000",
+  "meetingId2": "TQ00000000000000001A",
+  "devices": {},
+  "updatedAt": 1795167900000,
+  "blocks": [
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0000",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1795165215000,
+    "transcript": "Partiamo dal calendario editoriale e dalle campagne autunnali.",
+    "version": 1795165215500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0001",
+    "messageVersion": 1,
+    "speakerName": "Persona Uno",
+    "tags": [],
+    "timestamp": 1795165245000,
+    "transcript": "Le campagne autunnali hanno bisogno di fotografie aggiornate.",
+    "version": 1795165245500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0002",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1795165275000,
+    "transcript": "Prepariamo preventivi separati per stampa e distribuzione.",
+    "version": 1795165275500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0003",
+    "messageVersion": 1,
+    "speakerName": "Persona Uno",
+    "tags": [],
+    "timestamp": 1795165305000,
+    "transcript": "Controllo magazzino domattina e confermo quantitativi precisi.",
+    "version": 1795165305500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0004",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1795165335000,
+    "transcript": "Ricordiamoci della scadenza contrattuale con il fornitore principale.",
+    "version": 1795165335500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0005",
+    "messageVersion": 1,
+    "speakerName": "Persona Uno",
+    "tags": [],
+    "timestamp": 1795165365000,
+    "transcript": "Telefono anche alla tipografia per verificare consegne puntuali.",
+    "version": 1795165365500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0006",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1795165395000,
+    "transcript": "Serve una presentazione sintetica entro venerdì pomeriggio.",
+    "version": 1795165395500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0007",
+    "messageVersion": 1,
+    "speakerName": "Persona Uno",
+    "tags": [],
+    "timestamp": 1795165425000,
+    "transcript": "Aggiungo grafici comparativi sulle vendite stagionali.",
+    "version": 1795165425500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0008",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1795165455000,
+    "transcript": "Perfetto, chiudiamo qui e riprendiamo giovedì mattina.",
+    "version": 1795165455500,
+    "deviceId": ""
+   }
+  ]
+ },
+ "downloaded_at": "2026-11-29T13:00:00.000000+00:00"
+}

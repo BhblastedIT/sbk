@@ -10,12 +10,24 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
+
+_TOOLS = str(Path(__file__).resolve().parents[1])
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)
+import dati_propri  # noqa: E402
+
+
+
+_ESEMPIO_PROMPT = dati_propri.carica(
+    "parallel_transcribe", "ESEMPIO_PROMPT", "Acme, Example Corp, Alex Demo", facoltativa=True
+)
 
 log = logging.getLogger("asr.parallel")
 
@@ -1247,8 +1259,10 @@ Examples:
   # Dry run: show estimated time and chunk plan
   python parallel_transcribe.py --input meeting.m4a --estimate-only
 
-  # Audio in a given language with a context prompt (names that occur in it)
-  python parallel_transcribe.py --input call.m4a --language en --prompt "Company X, Company Y, Person A"
+  # Italian audio with context prompt
+  python parallel_transcribe.py --input call.m4a --language it --prompt \""""
+        + _ESEMPIO_PROMPT
+        + """"
         """,
     )
     parser.add_argument("--input", "-i", required=True, help="Input audio file")

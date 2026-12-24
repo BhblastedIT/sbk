@@ -26,9 +26,13 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import dati_propri  # noqa: E402
 from xs_l3_common import setup_logging
 
-from sbk_config import OWNER_LABEL, VECTOR_DB_DIR
+from sbk_config import VECTOR_DB_DIR
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
 
 log = logging.getLogger("sbk-l3-search")
 
@@ -41,7 +45,7 @@ RRF_K = 60
 RERANK_TOP_K = 30
 
 SYSTEM_PROMPT = (
-    f"You are SBK, {OWNER_LABEL}'s personal intelligence system. "
+    "You are SBK, " + _NOME_PROPRIETARIO + "'s personal intelligence system. "
     "Answer questions using ONLY the provided context. "
     "Always cite sources with [source_type, date]. "
     "If the answer isn't in the context, say so. "
@@ -786,6 +790,9 @@ def stampa_risultati(query: str, results: list[dict], grezzo: bool, sintetizza=s
 
 
 
+_ESEMPIO_DOMANDA = "Search query (e.g., 'when did I talk about the project with the supplier?')"
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Search over your indexed data. Raw results by default; --synthesize also asks "
@@ -793,7 +800,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "query",
-        help="Search query (e.g., 'when did I last talk with Person A about pricing?')",
+        help=_ESEMPIO_DOMANDA,
     )
     parser.add_argument(
         "--source",

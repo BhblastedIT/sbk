@@ -46,6 +46,7 @@ from knowledge_schema import (
 )
 from pipeline_decorator import pipeline_step
 from text_utils import normalize_phone
+from scadenza import normalize_deadline
 from xs_l2_incremento import CONTATORI as _INC
 from xs_l2_incremento import (
     Archivio,
@@ -117,7 +118,7 @@ def _plaud_quality_for(source_id: str) -> float:
 
 
 
-_PEOPLE_UNIVERSE: pd.DataFrame | None = None
+
 
 
 
@@ -140,20 +141,6 @@ def _plaud_verified(nome: str) -> bool:
         return canonical(nome) is not None
     except Exception:
         return False
-
-
-def _load_people_universe() -> pd.DataFrame | None:
-    ""
-    global _PEOPLE_UNIVERSE
-    if _PEOPLE_UNIVERSE is not None:
-        return _PEOPLE_UNIVERSE
-    pu_path = ENRICHED_DIR / "people-universe.parquet"
-    if not pu_path.exists():
-        log.warning("people-universe.parquet not found — entity IDs will be generated from names")
-        return None
-    _PEOPLE_UNIVERSE = pd.read_parquet(pu_path)
-    log.info("Loaded people-universe: %d entries", len(_PEOPLE_UNIVERSE))
-    return _PEOPLE_UNIVERSE
 
 
 
@@ -196,12 +183,257 @@ def _reset_incremento() -> None:
 
 
 
-    global _VIVI, _ARCHIVIO, _WATERMARK
+
+    global _VIVI, _ARCHIVIO, _WATERMARK, _FONTI_SENZA_CONIO
     _VIVI = None
     _ARCHIVIO = None
     _WATERMARK = None
+    _FONTI_SENZA_CONIO = None
     _RIFIUTI_AL_CONIO.clear()
+    _PROPOSTE_PERSONE.clear()
     azzera_contatori()
+
+
+
+
+
+
+
+
+
+
+
+
+class _CodaDelDiario:
+    ""
+
+    def __init__(self, righe: list[str]) -> None:
+        self._righe = righe
+
+    def write(self, testo: str) -> int:
+        self._righe.append(testo)
+        return len(testo)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a) -> None:
+        return None
+
+
+class _DiarioDifferito:
+    ""
+
+    def __init__(self, vero: Path) -> None:
+        self.vero = Path(vero)
+        self.righe: list[str] = []
+
+    @property
+    def parent(self) -> _DiarioDifferito:
+        return self
+
+    def mkdir(self, *_a, **_k) -> None:
+        return None
+
+    def open(self, modo: str = "a", **_k) -> _CodaDelDiario:
+        if modo != "a":
+            raise ValueError(f"deferred diary: append only, not {modo!r}")
+        return _CodaDelDiario(self.righe)
+
+    def __str__(self) -> str:
+        return str(self.vero)
+
+
+_DIARI_DIFFERITI: list[_DiarioDifferito] = []
+
+
+def _con_diario_differito(sentinella):
+    ""
+    if (
+        sentinella
+        and getattr(sentinella, "diario", None)
+        and not isinstance(sentinella.diario, _DiarioDifferito)
+    ):
+        d = _DiarioDifferito(sentinella.diario)
+        sentinella.diario = d
+        _DIARI_DIFFERITI.append(d)
+    return sentinella
+
+
+def _scrivi_diari_differiti() -> int:
+    ""
+    n = 0
+    for d in _DIARI_DIFFERITI:
+        if not d.righe:
+            continue
+        d.vero.parent.mkdir(parents=True, exist_ok=True)
+        with d.vero.open("a", encoding="utf-8") as fh:
+            fh.writelines(d.righe)
+        n += len(d.righe)
+        d.righe.clear()
+    return n
+
+
+def _butta_diari_differiti() -> int:
+    ""
+    n = sum(len(d.righe) for d in _DIARI_DIFFERITI)
+    for d in _DIARI_DIFFERITI:
+        d.righe.clear()
+    return n
+
+
+
+
+
+
+
+
+
+_FONTI_SENZA_CONIO: frozenset[str] | None = None
+
+_PROPOSTE_PERSONE: dict[str, dict] = {}
+
+_DOCUMENTI_PER_PROPOSTA = 5
+
+
+def _fonti_senza_conio() -> frozenset[str]:
+    global _FONTI_SENZA_CONIO
+    if _FONTI_SENZA_CONIO is None:
+        try:
+            import impostazioni_pipeline as _ip
+
+            _FONTI_SENZA_CONIO = frozenset(_ip.fonti_senza_conio())
+
+        except Exception as e:  # noqa: BLE001
+
+            _FONTI_SENZA_CONIO = frozenset({"gdrive"})
+            log.warning("sources without minting: setting not read (%s), the default applies", e)
+        log.info("sources without minting: %s", ", ".join(sorted(_FONTI_SENZA_CONIO)) or "nessuna")
+    return _FONTI_SENZA_CONIO
+
+
+def _e_nel_kb(eid: str) -> bool:
+    ""
+
+    return _get_vivi().vivo(eid, "person") or _gia_organizzazione(eid)
+
+
+def _trattenuta_senza_conio(
+    row, eid: str, nome: str, sorgente: str, etichetta, *, valida: bool
+) -> bool:
+    ""
+
+
+    fonte = _safe_str(row.get("source_type"))
+    if not fonte or fonte not in _fonti_senza_conio():
+        return False
+    if str(eid).startswith("ignoto_") or _e_nel_kb(eid):
+        return False
+    if not valida:
+        return True
+    _get_watermark().trattieni(sorgente, etichetta)
+    p = _PROPOSTE_PERSONE.setdefault(
+        eid, {"nome": nome, "fonti": set(), "righe": 0, "documenti": []}
+    )
+    p["righe"] += 1
+    p["fonti"].add(fonte)
+    doc = _safe_str(row.get("source_id"))
+    if doc and doc not in p["documenti"] and len(p["documenti"]) < _DOCUMENTI_PER_PROPOSTA:
+        p["documenti"].append(doc)
+    return True
+
+
+def _file_proposte_persone() -> Path:
+    ""
+
+    run_dir, run_id = os.environ.get("SBK_RUN_DIR"), os.environ.get("SBK_RUN_ID")
+    if run_dir and run_id:
+        return Path(run_dir) / f"{run_id}.persone-proposte.json"
+    return KNOWLEDGE_META_DIR / "persone-proposte.json"
+
+
+def _scrivi_proposte_persone(dry_run: bool) -> dict:
+    ""
+    elenco = sorted(
+        (
+            {
+                "entity_id": eid,
+                "nome": p["nome"],
+                "composto": bool(_e_composito(p["nome"])),
+                "fonti": sorted(p["fonti"]),
+                "righe": p["righe"],
+                "documenti": p["documenti"],
+            }
+            for eid, p in _PROPOSTE_PERSONE.items()
+        ),
+        key=lambda x: (-x["righe"], x["nome"]),
+    )
+    per_fonte: dict[str, int] = defaultdict(int)
+    for x in elenco:
+        for f in x["fonti"]:
+            per_fonte[f] += 1
+    cifre = {
+        "fonti": sorted(_fonti_senza_conio()),
+        "persone": len(elenco),
+        "composte": sum(1 for x in elenco if x["composto"]),
+        "righe_trattenute": _INC.get("trattenute", 0),
+        "persone_per_fonte": dict(per_fonte),
+        "file": "",
+    }
+    if elenco:
+        log.info(
+            "sources without minting: %d people not minted (%d composite), %d rows waiting",
+            cifre["persone"],
+            cifre["composte"],
+            cifre["righe_trattenute"],
+        )
+    if dry_run or not elenco:
+        return cifre
+    dove = _file_proposte_persone()
+    try:
+        dove.parent.mkdir(parents=True, exist_ok=True)
+        safe_write_json(
+            dove,
+            {
+                "quando": _now_iso(),
+                **{k: v for k, v in cifre.items() if k != "file"},
+                "elenco": elenco,
+            },
+            indent=1,
+            ensure_ascii=False,
+        )
+        cifre["file"] = str(dove)
+        log.info("persone proposte scritte in %s", dove)
+
+    except OSError as e:
+        log.warning("proposed people NOT written (%s): the figures stay in the log", e)
+    return cifre
+
+
+CONIO_ROSSO_FILE = KNOWLEDGE_META_DIR / "conio-rosso.json"
+
+
+def _scrivi_conio_rosso(verdetto: dict, nascite: dict, source_stats: dict) -> None:
+    ""
+
+    try:
+        safe_write_json(
+            CONIO_ROSSO_FILE,
+            {
+                "quando": _now_iso(),
+                "verdetto": verdetto,
+                "nate_person": nascite["nate_person"],
+                "nate_composite": nascite["nate_composite"],
+                "esempi_composite": nascite["esempi_composite"],
+                "fatti_per_sorgente": source_stats,
+                "incremento": _inc_stats(),
+            },
+            indent=1,
+            ensure_ascii=False,
+        )
+
+    except OSError as e:
+        log.warning("minting verdict NOT written (%s)", e)
 
 
 _DEDUP_INDEX = None
@@ -277,12 +509,15 @@ def _get_sentinella():
                 store=base,
                 diario=base / "resolutions/decisioni.jsonl",
             )
+
+            _con_diario_differito(_SENTINELLA)
             log.info(
                 "resolution registry: %d entries, mode %s",
                 len(reg),
                 _SENTINELLA.modalita,
             )
-        except Exception as e:  # pragma: no cover - the registry does not block a run
+
+        except Exception as e:  # pragma: no cover
             log.warning("resolution registry unavailable: %s", e)
             _SENTINELLA = False
     return _SENTINELLA
@@ -333,12 +568,14 @@ def _get_sentinella_ignoto():
                 diario=base / "resolutions/ignoti.jsonl",
                 noti=noti,
             )
+            _con_diario_differito(_SENTINELLA_IGNOTO)
             log.info(
                 "unknown: mode %s, %d organization names as counter-evidence",
                 _SENTINELLA_IGNOTO.modalita,
                 len(noti),
             )
-        except Exception as e:  # pragma: no cover - never blocks a run
+
+        except Exception as e:  # pragma: no cover
             log.warning("unknown recognizer unavailable: %s", e)
             _SENTINELLA_IGNOTO = False
     return _SENTINELLA_IGNOTO
@@ -385,7 +622,9 @@ def _get_sentinella_relazione():
 
                 diario=base / "resolutions/relazioni.jsonl",
             )
+            _con_diario_differito(_SENTINELLA_RELAZIONE)
             log.info("relationship: mode %s", _SENTINELLA_RELAZIONE.modalita)
+
         except Exception as e:  # pragma: no cover - never blocks a run
             log.warning("separator rule unavailable: %s", e)
             _SENTINELLA_RELAZIONE = False
@@ -624,8 +863,13 @@ def _verdetto_al_conio(
     return ""
 
 
-def _deposita_fatti_senza_casa(id_rifiuto: str, nome_ripiego: str, fatti: list) -> int:
+def _deposita_fatti_senza_casa(
+    id_rifiuto: str, nome_ripiego: str, fatti: list, *, dry_run: bool = False
+) -> int:
     ""
+
+
+
 
 
 
@@ -641,6 +885,8 @@ def _deposita_fatti_senza_casa(id_rifiuto: str, nome_ripiego: str, fatti: list) 
     dep = _get_deposito()
     if not dep:
         return 0
+    if dry_run:
+        return len(fatti)
     try:
         import deposito as _dep
 
@@ -662,6 +908,7 @@ def _deposita_fatti_senza_casa(id_rifiuto: str, nome_ripiego: str, fatti: list) 
         _INC["deposito_righe"] += 1
         _INC["deposito_fatti"] += d["n_fatti"]
         return int(d["n_fatti"])
+
     except Exception as e:  # pragma: no cover - must never stop a run
         log.error("deposit failed for %s (%d facts): %s", id_rifiuto, len(fatti), e)
         return 0
@@ -1127,6 +1374,44 @@ def _e_composito(nome) -> bool:
             _FN_COMPOSITO = False
     fn = _FN_COMPOSITO
     return bool(fn(str(nome or ""))) if fn else False
+
+
+def _a_mano_vince_impostazione() -> bool:
+    ""
+
+    try:
+        import impostazioni_pipeline
+
+        return bool(impostazioni_pipeline.leggi()["kb"]["a_mano_con_prova_vince"])
+    except Exception as e:  # noqa: BLE001 - si dice e vale la partenza
+        log.warning("impostazione kb.a_mano_con_prova_vince illeggibile (%s): vale accesa", e)
+        return True
+
+
+def _a_mano_che_vince(f, acceso: bool = True) -> bool:
+    ""
+
+
+
+
+
+
+
+
+
+
+    if not acceso:
+        return False
+    src = getattr(f, "source", None)
+    if getattr(src, "source_type", "") != "manual_input":
+        return False
+    if not str(getattr(src, "evidence_quote", "") or "").strip():
+        return False
+    return not (
+        getattr(f, "valid_to", None)
+        or getattr(f, "expired_at", None)
+        or getattr(f, "superseded_by", None)
+    )
 
 
 def _make_fact(
@@ -2532,23 +2817,24 @@ def extract_from_relationship_facts() -> list[Fact]:
 
 
 
-    df = _get_watermark().filtra(df, "relationship-facts.parquet")
+    df = _get_watermark().filtra(
+        df, "relationship-facts.parquet", sempre_se_non_lette=_fonti_senza_conio()
+    )
     facts = []
     src_file = "l3/nlp/relationship-facts.parquet"
     plaud_adjusted = 0
 
-    for _, row in df.iterrows():
+    for etichetta, row in df.iterrows():
         subject = _safe_str(row.get("subject"))
         if not subject:
             continue
 
         person_id = _safe_str(row.get("subject_person_id"))
+        marchio = None
         if e_etichetta_di_trascrizione(subject):
 
             eid, subject = _id_pseudo_identita(subject, _safe_str(row.get("source_id")))
             marchio = _marchio_pseudo(eid, src_file, _safe_str(row.get("fact_id")) or "")
-            if marchio is not None:
-                facts.append(marchio)
         else:
             eid = _resolve_person_entity_id(
                 subject,
@@ -2558,10 +2844,23 @@ def extract_from_relationship_facts() -> list[Fact]:
             )
 
         fact_type = _safe_str(row.get("fact_type")) or _safe_str(row.get("predicate"))
+        obj = _safe_str(row.get("object"))
+
+        if _trattenuta_senza_conio(
+            row,
+            eid,
+            subject,
+            "relationship-facts.parquet",
+            etichetta,
+            valida=bool(fact_type and obj),
+        ):
+            continue
+        if marchio is not None:
+            facts.append(marchio)
+
         if not fact_type:
             continue
 
-        obj = _safe_str(row.get("object"))
         if not obj:
             continue
 
@@ -2664,22 +2963,21 @@ def extract_from_deep_facts() -> list[Fact]:
     df = pd.read_parquet(DEEP_FACTS_FILE)
     log.info("Deep facts: %d rows", len(df))
     _require_anchor_columns(df, "deep-facts.parquet")
-    df = _get_watermark().filtra(df, "deep-facts.parquet")
+    df = _get_watermark().filtra(df, "deep-facts.parquet", sempre_se_non_lette=_fonti_senza_conio())
     facts = []
     src_file = "l3/nlp/deep-facts.parquet"
     plaud_adjusted = 0
 
-    for _, row in df.iterrows():
+    for etichetta, row in df.iterrows():
         subject = _safe_str(row.get("subject"))
         if not subject:
             continue
 
         person_id = _safe_str(row.get("subject_person_id"))
+        marchio = None
         if e_etichetta_di_trascrizione(subject):
             eid, subject = _id_pseudo_identita(subject, _safe_str(row.get("source_id")))
             marchio = _marchio_pseudo(eid, src_file, _safe_str(row.get("fact_id")) or "")
-            if marchio is not None:
-                facts.append(marchio)
         else:
             eid = _resolve_person_entity_id(
                 subject,
@@ -2690,6 +2988,14 @@ def extract_from_deep_facts() -> list[Fact]:
 
         predicate = _safe_str(row.get("predicate"))
         obj = _safe_str(row.get("object"))
+
+        if _trattenuta_senza_conio(
+            row, eid, subject, "deep-facts.parquet", etichetta, valida=bool(predicate and obj)
+        ):
+            continue
+        if marchio is not None:
+            facts.append(marchio)
+
         if not predicate or not obj:
             continue
 
@@ -2727,7 +3033,10 @@ def extract_from_deep_facts() -> list[Fact]:
 
         value = f"{predicate}: {obj}"
         counterparty = _safe_str(row.get("counterparty"))
-        if counterparty:
+
+
+        e_impegno = category.lower() == "commitment"
+        if counterparty and not e_impegno:
             value += f" (with {counterparty})"
 
 
@@ -2735,20 +3044,28 @@ def extract_from_deep_facts() -> list[Fact]:
 
 
 
-        facts.append(
-            _make_fact(
-                eid,
-                "person",
-                attr,
-                value,
-                fact_source_type,
-                src_file,
-                record_id=_safe_str(row.get("fact_id")) or "",
-                valid_from=source_date,
-                confidence=conf,
-                evidence_quote=_safe_str(row.get("context")) or None,
-            )
+        fatto = _make_fact(
+            eid,
+            "person",
+            attr,
+            value,
+            fact_source_type,
+            src_file,
+            record_id=_safe_str(row.get("fact_id")) or "",
+            valid_from=source_date,
+            confidence=conf,
+            evidence_quote=_safe_str(row.get("context")) or None,
         )
+
+
+
+        if e_impegno:
+            scad = normalize_deadline(_safe_str(row.get("timeline")), source_date or "")
+            if scad:
+                fatto.altri["scadenza"] = scad
+            if counterparty:
+                fatto.altri["a_chi"] = counterparty
+        facts.append(fatto)
 
 
 
@@ -2952,6 +3269,27 @@ def _union_observations(group: list[Fact]) -> list[FactObservation]:
     return fondi_osservazioni(ereditate, observations)
 
 
+
+CAMPI_DELL_IMPEGNO = ("scadenza", "a_chi")
+
+
+def _porta_la_scadenza(dove: Fact, da: list[Fact]) -> None:
+    ""
+
+
+
+    for campo in CAMPI_DELL_IMPEGNO:
+        if (dove.altri or {}).get(campo):
+            continue
+        for f in da:
+            valore = (f.altri or {}).get(campo)
+            if valore:
+                if dove.altri is None:
+                    dove.altri = {}
+                dove.altri[campo] = valore
+                break
+
+
 def reconcile(facts: list[Fact]) -> list[Fact]:
     ""
 
@@ -2977,6 +3315,9 @@ def reconcile(facts: list[Fact]) -> list[Fact]:
 
             best = max(group, key=lambda f: f.confidence)
             best.observations = _union_observations(group)
+
+
+            _porta_la_scadenza(best, group)
 
 
             n_sources = len(
@@ -3142,11 +3483,8 @@ def _classe_entita(eid: str, nome: str, fatti: list) -> tuple[str, str] | None:
         return None
 
 
-def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
+def _raggruppa(facts: list[Fact]) -> tuple[dict[str, list[Fact]], dict[str, str], dict[str, str]]:
     ""
-
-
-
 
     entity_facts: dict[str, list[Fact]] = defaultdict(list)
     entity_names: dict[str, str] = {}
@@ -3160,6 +3498,62 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
             existing = entity_names.get(f.entity_id, "")
             if not existing or f.confidence > 0.5:
                 entity_names[f.entity_id] = str(f.value)
+    return entity_facts, entity_names, entity_types
+
+
+def _nascita(eid: str, etype: str, cname: str) -> tuple[str, str, Path | None]:
+    ""
+
+
+
+    if str(eid).startswith("ignoto_"):
+        return "ignoto", etype, None
+
+
+
+    if etype == "person" and _gia_organizzazione(eid):
+        etype = "organization"
+    profile_path = KNOWLEDGE_ENTITIES_DIR / etype / f"{eid}.json"
+
+
+    if profile_path.exists():
+        return "esiste", etype, profile_path
+    if cname == eid:
+        return "senza_nome", etype, profile_path
+    return "nasce", etype, profile_path
+
+
+
+ESEMPI_COMPOSITI = 50
+
+
+def conta_nascite(facts: list[Fact]) -> dict:
+    ""
+
+
+    entity_facts, entity_names, entity_types = _raggruppa(facts)
+    nate = composite = 0
+    esempi: list[str] = []
+    for eid in entity_facts:
+        cname = entity_names.get(eid, eid)
+        esito, etype, _ = _nascita(eid, entity_types[eid], cname)
+        if esito != "nasce" or etype != "person":
+            continue
+        nate += 1
+        if _e_composito(cname):
+            composite += 1
+            if len(esempi) < ESEMPI_COMPOSITI:
+                esempi.append(cname)
+    return {"nate_person": nate, "nate_composite": composite, "esempi_composite": esempi}
+
+
+def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
+    ""
+
+
+
+
+    entity_facts, entity_names, entity_types = _raggruppa(facts)
 
     now = _now_iso()
     stats = {"entities": 0, "facts": 0, "new_entities": 0, "updated_entities": 0}
@@ -3178,6 +3572,9 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
 
     nate_person = 0
     nate_composite = 0
+
+
+    a_mano_vince = _a_mano_vince_impostazione()
     for eid, eid_facts in entity_facts.items():
         etype = entity_types[eid]
         cname = entity_names.get(eid, eid)
@@ -3196,9 +3593,11 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
 
 
 
-        if str(eid).startswith("ignoto_"):
+        esito_nascita, etype, profile_path = _nascita(eid, etype, cname)
+        entity_types[eid] = etype
+        if esito_nascita == "ignoto":
             ignoti_bloccati += 1
-            n_dep = _deposita_fatti_senza_casa(eid, cname, eid_facts)
+            n_dep = _deposita_fatti_senza_casa(eid, cname, eid_facts, dry_run=dry_run)
             if n_dep:
                 depositate_righe += 1
                 depositati_fatti += n_dep
@@ -3211,21 +3610,10 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
             continue
 
 
-
-
-        if etype == "person" and _gia_organizzazione(eid):
-            etype = "organization"
-            entity_types[eid] = etype
-
-
-        profile_path = KNOWLEDGE_ENTITIES_DIR / etype / f"{eid}.json"
-
-
-
-        if cname == eid and not profile_path.exists():
+        if esito_nascita == "senza_nome":
             skipped_no_name += 1
             continue
-        if profile_path.exists():
+        if esito_nascita == "esiste":
             try:
                 existing = dict_to_profile(json.loads(profile_path.read_text()))
 
@@ -3241,13 +3629,21 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
                     return (f.entity_id, f.attribute, v)
 
                 by_natkey: dict[tuple, Fact] = {}
+
+
+
+
+
+                ordine: list[Fact] = []
                 for f in existing.facts:
-                    by_natkey[_natkey(f)] = f
+                    by_natkey.setdefault(_natkey(f), f)
+                    ordine.append(f)
                 for f in eid_facts:
                     nk = _natkey(f)
                     prev = by_natkey.get(nk)
                     if prev is None:
                         by_natkey[nk] = f
+                        ordine.append(f)
                         continue
 
 
@@ -3280,6 +3676,9 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
                             )
                     prev.observations = fondi_osservazioni(prev.observations, nuove)
                     prev.confidence = max(prev.confidence, f.confidence)
+
+
+                    _porta_la_scadenza(prev, [f])
                     if f.valid_from and (not prev.valid_from or f.valid_from > prev.valid_from):
                         prev.valid_from = f.valid_from
 
@@ -3315,7 +3714,7 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
                         prev, "superseded_by", None
                     ):
                         prev.superseded_by = f.superseded_by
-                existing.facts = list(by_natkey.values())
+                existing.facts = ordine
                 existing.updated_at = now
                 existing.version += 1
 
@@ -3344,7 +3743,11 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
 
                     best_name = max(
                         name_facts,
-                        key=lambda f: (f.confidence, -_e_nome_povero(f.value)),
+                        key=lambda f: (
+                            _a_mano_che_vince(f, a_mano_vince),
+                            f.confidence,
+                            -_e_nome_povero(f.value),
+                        ),
                     )
                     if best_name.confidence > 0.5 and best_name.value:
                         if _e_composito(best_name.value) and not _e_composito(
@@ -3452,6 +3855,11 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
             etype == "person"
             and not e_seconda_classe(profile.facts)
             and not e_pseudo_identita(profile.facts)
+            and not any(
+                getattr(f, "attribute", "") == "identity.classe"
+                and _a_mano_che_vince(f, a_mano_vince)
+                for f in profile.facts
+            )
         ):
             esito = _classe_entita(eid, profile.canonical_name, profile.facts)
             if esito:
@@ -3579,6 +3987,30 @@ def write_profiles(facts: list[Fact], dry_run: bool = False) -> dict:
         )
 
     return stats
+
+
+
+
+BYTE_PER_CONFLITTO = 1024
+
+PARTE_DEL_BUDGET_AI_CONFLITTI = 0.25
+
+TETTO_CONFLITTI_DI_RISERVA = 2 * 1024**3 // BYTE_PER_CONFLITTO
+
+
+def _tetto_conflitti() -> int:
+    ""
+
+    try:
+        import sbk_resources as _sr
+
+        return max(
+            1, int(_sr.budget().job_bytes * PARTE_DEL_BUDGET_AI_CONFLITTI) // BYTE_PER_CONFLITTO
+        )
+
+    except Exception as e:  # noqa: BLE001
+        log.warning("memory budget not read (%s): fallback conflict cap", e)
+        return TETTO_CONFLITTI_DI_RISERVA
 
 
 
@@ -4071,6 +4503,7 @@ def extract_from_linkedin() -> list[Fact]:
 
 
 
+LEMLIST_LEADS_PARQUET = DATA_ROOT / "lemlist" / "processed" / "leads-lemlist.parquet"
 
 
 # --- Generic plugin intake (tools/cross-source/plugin_intake.py) ------------
@@ -4558,6 +4991,43 @@ def _segui_la_rubrica() -> dict:
     return esito
 
 
+def extract_from_lemlist() -> list[Fact]:
+    ""
+    if not LEMLIST_LEADS_PARQUET.exists():
+        log.warning(
+            "lemlist/processed/leads-lemlist.parquet is missing — first tools/lemlist/ll-l1-enrich.py"
+        )
+        return []
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "ll_fatti", Path(__file__).resolve().parents[1] / "lemlist" / "ll_fatti.py"
+    )
+    ll_fatti = importlib.util.module_from_spec(spec)
+
+    sys.modules.setdefault("ll_fatti", ll_fatti)
+    spec.loader.exec_module(ll_fatti)
+
+    leads = pd.read_parquet(LEMLIST_LEADS_PARQUET)
+    per_url, per_email = ll_fatti.indice_kb(KNOWLEDGE_ENTITIES_DIR / "person")
+    tuple_fatti, conti = ll_fatti.fatti(leads, per_url, per_email)
+    log.info("lemlist: %s (linked by LinkedIn URL and then by email, minting off)", conti)
+    src = "lemlist/processed/leads-lemlist.parquet"
+    return [
+        _make_fact(
+            t.entity_id,
+            "person",
+            t.attribute,
+            t.value,
+            "lemlist",
+            src,
+            record_id=t.record_id,
+            valid_from=t.valid_from,
+        )
+        for t in tuple_fatti
+    ]
+
+
 ALL_SOURCES = [
     "personio",
     "email",
@@ -4662,7 +5132,6 @@ def run_extraction(
 ) -> dict:
     ""
     ensure_knowledge_dirs()
-    _load_people_universe()
 
 
 
@@ -4722,10 +5191,67 @@ def run_extraction(
 
 
 
+    stats_proposte = _scrivi_proposte_persone(dry_run=dry_run)
+
+
+
+
+
+
+
+
+
+
+    import conio as _conio
+
+    _verdetto_prima = None
+    if not dry_run:
+        _nascite = conta_nascite(all_facts)
+        _comp_prima, _pers_prima = _conio.fotografia(
+            KNOWLEDGE_ENTITIES_DIR / "person", _e_composito
+        )
+        _verdetto_prima = _conio.verdetto(
+            nate=_nascite["nate_person"],
+            compositi_nati=_nascite["nate_composite"],
+            compositi_store=_comp_prima,
+            persone_store=_pers_prima,
+            gia_scritte=False,
+        )
+        if _verdetto_prima["rosso"]:
+            log.error(_conio.riga_di_log(_verdetto_prima))
+            _diari_buttati = _butta_diari_differiti()
+            _scrivi_conio_rosso(_verdetto_prima, _nascite, source_stats)
+            stats_rosso = {
+                "entities": 0,
+                "facts": 0,
+                "new_entities": 0,
+                "updated_entities": 0,
+                "nate_person": _nascite["nate_person"],
+                "nate_composite": _nascite["nate_composite"],
+                "source_stats": source_stats,
+                "conio": {**_verdetto_prima, "prima_di_scrivere": True},
+                "incremento": _inc_stats(),
+                "senza_conio": stats_proposte,
+                "diari_non_scritti": _diari_buttati,
+            }
+            log.info(_inc_riga_di_log())
+            log.error(
+                "red minting before writing: no card written, watermark and fingerprint register unchanged, "
+                "last-extraction.json as it was, %d rows of the sentinel diaries not written",
+                _diari_buttati,
+            )
+            return stats_rosso
+        log.info("minting before writing: %s", _conio.riga_di_log(_verdetto_prima))
+
+    _diari_scritti = _scrivi_diari_differiti()
+
+
+
     try:
         from xs_knowledge_conflict import (
             apply_resolution,
             batch_add_to_pending_review,
+            conta_conflitti,
             resolve_conflict,
         )
         from xs_knowledge_conflict import (
@@ -4735,8 +5261,20 @@ def run_extraction(
             detect_conflicts as detect_fact_conflicts,
         )
 
-        conflict_stats = {"detected": 0, "auto_resolved": 0, "pending_review": 0}
+        conflict_stats = {
+            "detected": 0,
+            "auto_resolved": 0,
+            "pending_review": 0,
+            "saltate_per_memoria": 0,
+            "coppie_saltate": 0,
+        }
         pending_batch: list[dict] = []
+
+
+
+
+        tetto_coppie = _tetto_conflitti()
+        coppie_tenute = 0
 
 
         new_by_entity: dict[str, list[Fact]] = defaultdict(list)
@@ -4751,21 +5289,60 @@ def run_extraction(
                 n_entities,
             )
             raise ImportError("too many entities")
+
+        def _scheda_di(eid: str, new_eid_facts: list[Fact]):
+            ""
+            profile_path = KNOWLEDGE_ENTITIES_DIR / new_eid_facts[0].entity_type / f"{eid}.json"
+            if not profile_path.exists():
+                return None
+            try:
+                profilo = json.loads(profile_path.read_text())
+                return profilo, profilo.get("facts", [])
+            except Exception:
+                return None
+
+
+
+
+
+
+        conti: list[tuple[int, str, int, int]] = []
+        for eid, new_eid_facts in new_by_entity.items():
+            letta = _scheda_di(eid, new_eid_facts)
+            if letta is None:
+                continue
+            nuovi = [fact_to_dict(f) for f in new_eid_facts]
+            conti.append((conta_conflitti(letta[1], nuovi), eid, len(letta[1]), len(nuovi)))
+            del letta, nuovi
+        ammesse: set[str] = set()
+        for coppie, eid, n_scheda, n_nuovi in sorted(conti):
+            if coppie_tenute + coppie > tetto_coppie:
+                conflict_stats["saltate_per_memoria"] += 1
+                conflict_stats["coppie_saltate"] += coppie
+                if conflict_stats["saltate_per_memoria"] <= 20:
+                    log.warning(
+                        "Conflict detection: %s skipped, %d conflicts (%d facts in the card, %d new) beyond the cap "
+                        "of %d pairs per run (memory)",
+                        eid,
+                        coppie,
+                        n_scheda,
+                        n_nuovi,
+                        tetto_coppie,
+                    )
+                continue
+            coppie_tenute += coppie
+            ammesse.add(eid)
+        del conti
+
         for idx, (eid, new_eid_facts) in enumerate(new_by_entity.items()):
             if idx > 0 and idx % 5000 == 0:
                 log.info("Conflict detection: %d/%d entities processed...", idx, n_entities)
-
-            etype = new_eid_facts[0].entity_type
-            profile_path = KNOWLEDGE_ENTITIES_DIR / etype / f"{eid}.json"
-            if not profile_path.exists():
+            if eid not in ammesse:
                 continue
-
-            try:
-                existing_profile = json.loads(profile_path.read_text())
-                existing_fact_dicts = existing_profile.get("facts", [])
-            except Exception:
+            letta = _scheda_di(eid, new_eid_facts)
+            if letta is None:
                 continue
-
+            existing_profile, existing_fact_dicts = letta
             new_fact_dicts = [fact_to_dict(f) for f in new_eid_facts]
 
             conflicts = detect_fact_conflicts(existing_fact_dicts, new_fact_dicts)
@@ -4806,6 +5383,13 @@ def run_extraction(
                 conflict_stats["auto_resolved"],
                 conflict_stats["pending_review"],
             )
+        if conflict_stats["saltate_per_memoria"]:
+            log.warning(
+                "Conflict detection: %d entities skipped for memory, %d pairs not built (cap %d)",
+                conflict_stats["saltate_per_memoria"],
+                conflict_stats["coppie_saltate"],
+                tetto_coppie,
+            )
         stats_conflict = conflict_stats
 
     except ImportError:
@@ -4842,10 +5426,10 @@ def run_extraction(
             _voc = _il.module_from_spec(_spec)
             sys.modules["sb_vocabolario_pipeline"] = _voc
             _spec.loader.exec_module(_voc)
-            _prima = set(_voc._precedente())
+            _sigle_prima = set(_voc._precedente())
             _r = _voc.impara()
-            _nuove = sorted(set(_r["imparate"]) - _prima)
-            _cadute = sorted(_prima - set(_r["imparate"]))
+            _nuove = sorted(set(_r["imparate"]) - _sigle_prima)
+            _cadute = sorted(_sigle_prima - set(_r["imparate"]))
             _voc.VOCABOLARIO.parent.mkdir(parents=True, exist_ok=True)
             _voc.VOCABOLARIO.write_text(
                 json.dumps(
@@ -4880,9 +5464,11 @@ def run_extraction(
             _cop = _il.module_from_spec(_spec)
             sys.modules["sb_copertura_pipeline"] = _cop
             _spec.loader.exec_module(_cop)
-            _prima = {}
+            _presidi_prima = {}
             if _cop.RAPPORTO.exists():
-                _prima = json.loads(_cop.RAPPORTO.read_text(encoding="utf-8")).get("presidi", {})
+                _presidi_prima = json.loads(_cop.RAPPORTO.read_text(encoding="utf-8")).get(
+                    "presidi", {}
+                )
             _r = _cop.gira()
 
 
@@ -4900,7 +5486,7 @@ def run_extraction(
             _cop.RAPPORTO.parent.mkdir(parents=True, exist_ok=True)
             _cop.RAPPORTO.write_text(
                 json.dumps(
-                    {"quando": _adesso_cop, "presidi": {**_prima, **_r}},
+                    {"quando": _adesso_cop, "presidi": {**_presidi_prima, **_r}},
                     ensure_ascii=False,
                     indent=1,
                 ),
@@ -4918,7 +5504,7 @@ def run_extraction(
                 for nome, v in _r.items()
             }
             for nome, v in _r.items():
-                _era = _prima.get(nome, {}).get("copertura")
+                _era = _presidi_prima.get(nome, {}).get("copertura")
                 if _era is not None and v["copertura"] < _era:
                     log.warning(
                         "coverage %s dropped from %s%% to %s%%: the world has something we"
@@ -4956,8 +5542,6 @@ def run_extraction(
 
 
 
-    import conio as _conio
-
     _comp_store, _pers_store = _conio.fotografia(KNOWLEDGE_ENTITIES_DIR / "person", _e_composito)
     stats["conio"] = _conio.verdetto(
         nate=stats.get("nate_person", 0),
@@ -4972,8 +5556,19 @@ def run_extraction(
     )
     if stats["conio"]["rosso"]:
         log.error(_conio.riga_di_log(stats["conio"]))
+        if not dry_run:
+
+
+            log.error(
+                "the minting was green before writing (%s) and red after: conta_nascite and write_profiles diverge",
+                _conio.riga_di_log(_verdetto_prima),
+            )
     else:
         log.info(_conio.riga_di_log(stats["conio"]))
+    stats["senza_conio"] = stats_proposte
+    stats["diari_scritti"] = _diari_scritti
+
+    stats["conio_prima_di_scrivere"] = _verdetto_prima
 
 
 
@@ -5127,11 +5722,19 @@ def _main_inner(args):
 
     _conio_esito = stats.get("conio") or {}
     if _conio_esito.get("rosso"):
-        log.error(
-            "COINING GATE RED — %s. Composite profiles are on disk; "
-            "this gate signals that the block happened.",
-            _conio_esito.get("perche", ""),
-        )
+        if _conio_esito.get("prima_di_scrivere"):
+
+            log.error(
+                "GATE DEL CONIO ROSSO — %s. Nessuna scheda, diario o watermark scritto: il KB e' com'era, "
+                "tranne il verdetto con i nomi d'esempio (knowledge/meta/conio-rosso.json) e le persone proposte.",
+                _conio_esito.get("perche", ""),
+            )
+        else:
+            log.error(
+                "COINING GATE RED — %s. Composite profiles are on disk; "
+                "this gate signals that the block happened.",
+                _conio_esito.get("perche", ""),
+            )
         sys.exit(1)
 
 

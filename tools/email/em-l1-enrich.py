@@ -386,16 +386,17 @@ def build_threads(msgs: pd.DataFrame) -> pd.DataFrame:
 
 
 
-_ATTACHMENT_INDEX_CACHE: dict[int, pd.DataFrame] = {}
+
+
+_INDICE_ALLEGATI: list[tuple[pd.DataFrame, pd.DataFrame]] = []
 
 
 def build_message_attachments(msgs: pd.DataFrame) -> pd.DataFrame:
     ""
 
-    if id(msgs) not in _ATTACHMENT_INDEX_CACHE:
-        _ATTACHMENT_INDEX_CACHE.clear()
-        _ATTACHMENT_INDEX_CACHE[id(msgs)] = _attachment_index(msgs)
-    return _ATTACHMENT_INDEX_CACHE[id(msgs)]
+    if not _INDICE_ALLEGATI or _INDICE_ALLEGATI[0][0] is not msgs:
+        _INDICE_ALLEGATI[:] = [(msgs, _indice_allegati(msgs))]
+    return _INDICE_ALLEGATI[0][1]
 
 
 def build_attachment_summary(msgs: pd.DataFrame) -> pd.DataFrame:
@@ -433,7 +434,7 @@ def build_attachment_summary(msgs: pd.DataFrame) -> pd.DataFrame:
     return summary
 
 
-def _attachment_index(msgs: pd.DataFrame) -> pd.DataFrame:
+def _indice_allegati(msgs: pd.DataFrame) -> pd.DataFrame:
     ""
     if "attachments_json" not in msgs.columns or "has_attachments" not in msgs.columns:
         log.warning("No attachment columns in L0 data — run em-l0-download.py first")
@@ -486,7 +487,7 @@ def _attachment_index(msgs: pd.DataFrame) -> pd.DataFrame:
 
 
 
-def build_senders(msgs: pd.DataFrame) -> pd.DataFrame:
+def build_mittenti(msgs: pd.DataFrame) -> pd.DataFrame:
     ""
 
 
@@ -526,7 +527,7 @@ STEPS = {
     "threads": build_threads,
     "message_attachments": build_message_attachments,
     "attachment_summary": build_attachment_summary,
-    "mittenti-posta": build_senders,
+    "mittenti-posta": build_mittenti,
 }
 
 
@@ -534,19 +535,19 @@ STEPS = {
 
 
 
-READ_IDS_FILE = "email-l1-ids.parquet"
+IDS_LETTI = "email-l1-ids.parquet"
 
 
-def _read_ids() -> set[str]:
+def _id_letti() -> set[str]:
     try:
-        return set(pd.read_parquet(ENRICHED_DIR / READ_IDS_FILE, columns=["id"])["id"].astype(str))
+        return set(pd.read_parquet(ENRICHED_DIR / IDS_LETTI, columns=["id"])["id"].astype(str))
     except (OSError, ValueError, KeyError):
         return set()
 
 
-def _save_read_ids(msgs: pd.DataFrame) -> None:
+def _salva_id_letti(msgs: pd.DataFrame) -> None:
     ids = pd.DataFrame({"id": msgs["id"].astype(str).drop_duplicates()})
-    safe_write_parquet(ids, ENRICHED_DIR / READ_IDS_FILE, index=False)
+    safe_write_parquet(ids, ENRICHED_DIR / IDS_LETTI, index=False)
 
 
 def _load_watermark() -> dict[str, str]:
@@ -650,9 +651,9 @@ def main():
 
 
     if args.incremental:
-        read_ids = _read_ids()
+        letti = _id_letti()
         new_count = (
-            int((~msgs["id"].astype(str).isin(read_ids)).sum()) if "id" in msgs.columns else len(msgs)
+            int((~msgs["id"].astype(str).isin(letti)).sum()) if "id" in msgs.columns else len(msgs)
         )
         log.info(f"Incremental: {new_count} new messages by id (of {len(msgs)} total)")
 
@@ -691,7 +692,7 @@ def main():
         return
 
 
-    _save_read_ids(msgs)
+    _salva_id_letti(msgs)
     watermark = _load_watermark()
     if "date" in msgs.columns:
         date = pd.to_datetime(msgs["date"], utc=True, errors="coerce")

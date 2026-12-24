@@ -3,6 +3,9 @@
 social...) and whether a follow-up happened by email, Slack or calendar, into l3/resolved-events.parquet.
 """
 
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -21,6 +24,7 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import dati_propri  # noqa: E402
 from xs_l3_common import SBKData, setup_logging
 
 from sbk_config import INTERNAL_DOMAINS, L3_DIR, NETWORK_DIR, OWN_EMAILS, safe_write_parquet
@@ -147,19 +151,8 @@ def load_investor_signals(data: SBKData) -> set[str]:
     return names
 
 
-def _load_investor_fund_domains() -> set[str]:
-    """First part of your investors' e-mail domains ("fundname" for fundname.com), from the
-    same optional list as the investor names: <data root>/network/investors.json ->
-    {"fund_domains": ["fundname", ...]}. Empty by default."""
-    path = NETWORK_DIR / "investors.json"
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return set()
-    return {str(d).strip().lower() for d in raw.get("fund_domains", []) if str(d).strip()}
 
-
-INVESTOR_FUND_DOMAINS: set[str] = _load_investor_fund_domains()
+INVESTOR_FUND_DOMAINS = set(dati_propri.carica("xs-l3-resolve", "INVESTOR_FUND_DOMAINS", []))
 
 
 
@@ -412,7 +405,7 @@ def _check_email_signal(
                     "source": "email",
                     "type": "thread_activity",
                     "date": str(row.get("date_end", "")),
-                    "detail": f"Thread: {row.get('subject', '')[:80]} (con {', '.join(list(matching)[:2])})",
+                    "detail": f"Thread: {row.get('subject', '')[:80]} (with {', '.join(list(matching)[:2])})",
                 }
             )
             break

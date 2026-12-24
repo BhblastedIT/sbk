@@ -138,7 +138,8 @@ def load_quality_profiles(force_reload: bool = False) -> dict[str, QualityProfil
     _apply_recency_weighting(profiles)
 
 
-    _load_from_transcript_classifications(profiles)
+
+
 
 
     for p in profiles.values():
@@ -287,7 +288,9 @@ def _load_from_knowledge(profiles: dict[str, QualityProfile]) -> None:
         golden_types: dict[str, dict] = {}
         try:
             golden_path = (
-                Path(os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data").expanduser()
+                Path(
+                    os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data"
+                ).expanduser()
                 / "rq"
                 / "golden-ranking.json"
             )
@@ -908,43 +911,6 @@ def _apply_recency_weighting(profiles: dict[str, QualityProfile]) -> None:
 
 
 
-def _load_from_transcript_classifications(profiles: dict[str, QualityProfile]) -> None:
-    ""
-
-
-
-
-
-    try:
-        from sbk_config import DATA_ROOT
-
-        classifications_file = DATA_ROOT / "rq" / "transcript-classifications.json"
-        if not classifications_file.exists():
-            log.debug("No transcript classifications found — skipping")
-            return
-
-        data = json.loads(classifications_file.read_text(encoding="utf-8"))
-        boosted = 0
-
-        for pid, cls in data.items():
-            if pid not in profiles:
-                profiles[pid] = QualityProfile(pid)
-            p = profiles[pid]
-
-            score = cls.get("content_quality_score", 0.4)
-
-            p.content_richness = max(p.content_richness, score * 0.5)
-            boosted += 1
-
-        log.info("Transcript classifications: boosted %d profiles", boosted)
-
-    except Exception as exc:
-        log.warning("Failed to load transcript classifications: %s", exc)
-
-
-
-
-
 def print_profile(person_id: str) -> None:
     ""
     profiles = load_quality_profiles(force_reload=True)
@@ -963,13 +929,27 @@ if __name__ == "__main__":
     import argparse
     import sys
 
-    _ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    _ap.add_argument("--person", action="append", default=[], metavar="PERSON_ID",
-                     help="also print this person's profile (repeatable)")
+
+
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    _ap = argparse.ArgumentParser(
+        description=F(__doc__, "Quality signal injector for the relationship scoring."),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    _ap.add_argument(
+        "--person",
+        action="append",
+        default=[],
+        metavar="PERSON_ID",
+        help="also print this person's profile (repeatable)",
+    )
     _args = _ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import dati_propri
 
     profiles = load_quality_profiles(force_reload=True)
     if not profiles:
@@ -986,8 +966,8 @@ if __name__ == "__main__":
     print(f">2.0 (exceptional): {sum(1 for m in mults if m >= 2.0)}")
 
 
-    # People to inspect in this run: {person_id: label}, from --person.
-    key_people: dict[str, str] = {pid: pid for pid in _args.person}
+    key_people = dati_propri.carica("rq_quality_signals", "PERSONE_DA_MOSTRARE", {})
+    key_people.update({pid: pid for pid in _args.person if pid not in key_people})
     print(
         f"\n{'Name':25s} {'Depth':>6} {'Person':>6} {'Content':>7} {'Style':>6} {'Engage':>7} {'Struct':>6} {'MULTI':>6}"
     )

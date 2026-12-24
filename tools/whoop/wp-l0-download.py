@@ -24,7 +24,14 @@ load_dotenv(_TOOLS_DIR.parent / ".env", override=True)
 
 from secrets_adapter import get_secret  # noqa: E402
 
-from sbk_config import WHOOP_RAW_DIR, mark_last_run  # noqa: E402
+from sbk_config import WHOOP_RAW_DIR, get_last_run, mark_last_run  # noqa: E402
+
+
+
+_MOTORE = str(_TOOLS_DIR / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F, L  # noqa: F401
 
 log = logging.getLogger("whoop-dl")
 
@@ -176,6 +183,96 @@ def _chiave(endpoint: str, r: dict) -> tuple:
     return tuple(str(r.get(k, "")) for k in _RECORD_KEY.get(endpoint, ("id",)))
 
 
+
+_GIA_PRESENTI = {"record": 0}
+
+
+def giorni_dal_giro_riuscito(
+    giorni: int, ultimo: datetime | None, ora: datetime | None = None
+) -> int:
+    ""
+
+
+
+    if not giorni or ultimo is None:
+        return giorni
+    ora = ora or (datetime.now(ultimo.tzinfo) if ultimo.tzinfo else datetime.now())
+    servono = int((ora - ultimo).total_seconds() / 86400) + 2
+    return max(giorni, servono)
+
+
+
+FONTE = "whoop"
+
+
+def marca_dell_endpoint(endpoint: str) -> str:
+    ""
+
+
+    return f"{FONTE}-{endpoint}"
+
+
+def _tetto() -> int | None:
+    try:
+        import sorgenti
+
+        return sorgenti.tetto_finestra_allargata(FONTE)
+
+
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def scrivi_il_conto(counts: dict[str, int], giorni_chiesti: int | None = None) -> None:
+    ""
+
+
+
+
+
+    try:
+        import conto_lavoro
+
+        conto_lavoro.scrivi(
+            conto_lavoro.Conto(
+                unita="elemento",
+                fatti=max(0, sum(counts.values()) - _GIA_PRESENTI["record"]),
+                davanti=sum(counts.values()),
+                invariati=_GIA_PRESENTI["record"],
+                richiesti_di_nuovo=_GIA_PRESENTI["record"],
+                giorni_chiesti=giorni_chiesti,
+                tetto_giorni=_tetto() if giorni_chiesti is not None else None,
+            )
+        )
+    except (ImportError, ValueError) as e:
+        log.warning(F("conto del lavoro non scritto: %s", "work count not written: %s"), e)
+
+
+def leggi_esistenti(output_path: Path, endpoint: str = "") -> dict[tuple, dict]:
+    ""
+
+
+    esistenti: dict[tuple, dict] = {}
+    if output_path.exists():
+        try:
+            for r in json.loads(output_path.read_text()):
+                esistenti[_chiave(endpoint, r)] = r
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+
+
+
+
+            raise ValueError(
+                F(
+                    f"{output_path} non si legge ({type(e).__name__}): l'endpoint si ferma invece di riscrivere il "
+                    "file coi soli record nuovi; riparato il file, il giro dopo riprende",
+                    f"{output_path} can't be read ({type(e).__name__}): the endpoint stops instead of rewriting the "
+                    "file with only the new records; once the file is repaired, the next run picks up again",
+                )
+            ) from e
+    return esistenti
+
+
 def save_raw(records: list[dict], output_path: Path, endpoint: str = "") -> int:
     ""
 
@@ -185,16 +282,16 @@ def save_raw(records: list[dict], output_path: Path, endpoint: str = "") -> int:
 
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    esistenti: dict[tuple, dict] = {}
-    if output_path.exists():
-        try:
-            for r in json.loads(output_path.read_text()):
-                esistenti[_chiave(endpoint, r)] = r
-        except (OSError, ValueError) as e:
-            log.warning("  %s unreadable (%s): restarting from new records only", output_path.name, e)
+    esistenti = leggi_esistenti(output_path, endpoint)
     prima = len(esistenti)
+    uguali = 0
     for r in records:
-        esistenti[_chiave(endpoint, r)] = r
+        k = _chiave(endpoint, r)
+        if esistenti.get(k) == r:
+            uguali += 1
+        esistenti[k] = r
+
+    _GIA_PRESENTI["record"] += uguali
     tutti = list(esistenti.values())
     output_path.write_text(json.dumps(tutti, indent=2, default=str))
     log.info(
@@ -225,6 +322,8 @@ def download_all(
     out = output_dir or WHOOP_RAW_DIR
     out.mkdir(parents=True, exist_ok=True)
 
+    _GIA_PRESENTI["record"] = 0
+
     if full:
         log.info("Downloading FULL WHOOP history...")
         dl_days = None
@@ -232,7 +331,7 @@ def download_all(
     elif days:
         dl_days = days
         start = None
-        log.info("Downloading last %d days of WHOOP data...", days)
+        log.info("Downloading last %d days of WHOOP data...", dl_days)
     else:
         dl_days = 7
         start = None
@@ -240,6 +339,8 @@ def download_all(
 
     counts = {}
     falliti: list[str] = []
+
+    giorni_per_endpoint: dict[str, int] = {}
     file_map = {
         "recovery": "recovery.json",
         "sleep": "sleep.json",
@@ -247,20 +348,44 @@ def download_all(
         "workout": "workouts.json",
     }
     for ep in ENDPOINTS:
+        giorni_ep = dl_days
+        if days and not full:
+
+
+
+            ultimo = get_last_run(marca_dell_endpoint(ep)) or get_last_run(FONTE)
+            giorni_ep = giorni_dal_giro_riuscito(days, ultimo)
+            if giorni_ep != days:
+                log.info(
+                    F(
+                        "Finestra allargata di %s: %d giorni invece di %d, dal suo ultimo giro riuscito",
+                        "Window widened for %s: %d days instead of %d, since its last successful run",
+                    ),
+                    ep,
+                    giorni_ep,
+                    days,
+                )
         try:
-            records = fetch_endpoint(ep, days=dl_days, start_date=start)
+
+            leggi_esistenti(out / file_map[ep], endpoint=ep)
+            giorni_per_endpoint[ep] = giorni_ep
+            records = fetch_endpoint(ep, days=giorni_ep, start_date=start)
             save_raw(records, out / file_map[ep], endpoint=ep)
             counts[ep] = len(records)
+            mark_last_run(marca_dell_endpoint(ep))
         except Exception as e:  # noqa: BLE001 — log, continue, exit non-zero at the end
             log.error("Failed to download %s: %s", ep, e)
             counts[ep] = 0
             falliti.append(ep)
 
+    scrivi_il_conto(
+        counts, max(giorni_per_endpoint.values()) if giorni_per_endpoint and days else None
+    )
 
     if falliti:
         log.error("whoop: failed endpoints %s — run NOT complete, exit 1", ", ".join(falliti))
         sys.exit(1)
-    mark_last_run("whoop")
+    mark_last_run(FONTE)
     return counts
 
 

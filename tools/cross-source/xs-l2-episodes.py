@@ -21,10 +21,20 @@ if str(_TOOLS) not in sys.path:
 import pandas as pd  # noqa: E402
 from episode_schema import (  # noqa: E402
     EPISODE_SOURCE_TYPES,
+    SEGNO_DEL_QUADRO,
+    SENZA_ANNO,
+    TIPI_CON_TEMI,
     Participant,
+    anno_di,
+    copie_episodio,
     episode_id_for,
     episode_to_dict,
+    indice_episodi,
     make_episode,
+    percorso_episodio,
+    rimetti_i_temi,
+    rimetti_il_quadro,
+    togli_le_altre_copie,
 )
 
 from sbk_config import DATA_ROOT, KNOWLEDGE_ENTITIES_DIR, safe_write_json  # noqa: E402
@@ -80,7 +90,9 @@ def build_episodes_from_parquets(parquets: list[Path] | None = None) -> dict:
                     st,
                     sid,
                     source_file=pq.name,
-                    occurred_at=_s(r.get("source_date")) or None,
+                    occurred_at=_s(r.get("source_date"))
+                    or data_dal_nome(sid)
+                    or (data_dal_quadro(sid) if st == "plaud" else None),
                     title=_s(r.get("source_title")) or sid,
                 )
                 episodes[ep_id] = ep
@@ -200,7 +212,9 @@ def link_store_facts(entities_dir: Path, etypes: list[str], factid2ep: dict) -> 
     return fact_patch
 
 
-def _togli_le_copie_di_prima(episode_id: str, anno_giusto: str) -> int:
+def _togli_le_copie_di_prima(
+    episode_id: str, anno_giusto: str, indice: dict[str, list[str]] | None = None
+) -> int:
     ""
 
 
@@ -222,12 +236,19 @@ def _togli_le_copie_di_prima(episode_id: str, anno_giusto: str) -> int:
 
 
 
-    tolti = 0
-    for anno in _dove_stanno_gli_episodi().get(episode_id, ()):
-        if anno != anno_giusto:
-            (EPISODES_DIR / anno / f"{episode_id}.json").unlink(missing_ok=True)
-            tolti += 1
-    return tolti
+
+
+
+
+
+
+
+    if indice is None:
+        indice = _dove_stanno_gli_episodi()
+    tenuto = EPISODES_DIR / anno_giusto / f"{episode_id}.json"
+    return len(togli_le_altre_copie(episode_id, tenuto, EPISODES_DIR, indice))
+
+
 
 
 
@@ -240,17 +261,43 @@ def _togli_le_copie_di_prima(episode_id: str, anno_giusto: str) -> int:
 _INDICE: dict[str, list[str]] | None = None
 
 
-def _dove_stanno_gli_episodi() -> dict[str, list[str]]:
+def _dove_stanno_gli_episodi(rifai: bool = False) -> dict[str, list[str]]:
     global _INDICE
-    if _INDICE is None:
-        _INDICE = {}
-        for anno_dir in EPISODES_DIR.iterdir() if EPISODES_DIR.is_dir() else []:
-            if not anno_dir.is_dir():
-                continue
-            for f in anno_dir.iterdir():
-                if f.name.startswith("ep_") and f.name.endswith(".json"):
-                    _INDICE.setdefault(f.stem, []).append(anno_dir.name)
+    if _INDICE is None or rifai:
+        _INDICE = indice_episodi(EPISODES_DIR)
     return _INDICE
+
+
+
+_DATE_QUADRO: dict[str, str] | None = None
+
+
+def data_dal_quadro(record_id: str) -> str | None:
+    ""
+
+
+
+
+
+
+    global _DATE_QUADRO
+    if _DATE_QUADRO is None:
+        import importlib.util
+
+        perc = Path(__file__).resolve().parent / "xs-l2-plaud-incontri.py"
+        try:
+            spec = importlib.util.spec_from_file_location("xs_l2_plaud_incontri_date", perc)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _DATE_QUADRO = mod.date_delle_registrazioni()
+        except Exception as e:  # noqa: BLE001
+            log.warning(
+                "Plaud overview dates not read (%s: %s), the recordings without a date stay in unknown/",
+                type(e).__name__,
+                e,
+            )
+            _DATE_QUADRO = {}
+    return _DATE_QUADRO.get(record_id)
 
 
 def _pretendi_una_rete() -> None:
@@ -297,10 +344,41 @@ def _pretendi_una_rete() -> None:
     log.info("safety net: tar from %.1f days ago (%s)", giorni, tar.name)
 
 
+_DATA_IN_TESTA = re.compile(r"^(\d{4}-\d{2}-\d{2})[_ T]")
+
+
+def data_dal_nome(record_id: str) -> str | None:
+    ""
+
+    m = _DATA_IN_TESTA.match(record_id or "")
+    return m.group(1) if m else None
+
+
 def _year_of(ep) -> str:
-    if ep.occurred_at and len(ep.occurred_at) >= 4 and ep.occurred_at[:4].isdigit():
-        return ep.occurred_at[:4]
-    return "unknown"
+    return anno_di(ep.occurred_at)
+
+
+def _data_della_copia(path: Path) -> str | None:
+    ""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    data = d.get("occurred_at") if isinstance(d, dict) else None
+    return data if anno_di(data) == path.parent.name else None
+
+
+def _copia_di_prima(eid: str, path: Path, indice: dict[str, list[str]]) -> dict:
+    ""
+
+    for p in [path, *(c for c in copie_episodio(eid, EPISODES_DIR, indice) if c != path)]:
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict):
+            return d
+    return {}
 
 
 def write_all(episodes: dict, fact_patch: dict, apply: bool) -> dict:
@@ -316,12 +394,37 @@ def write_all(episodes: dict, fact_patch: dict, apply: bool) -> dict:
         _pretendi_una_rete()
     # Created even with 0 episodes, so the steps after this one (KNOWS) find the folder.
     EPISODES_DIR.mkdir(parents=True, exist_ok=True)
+    indice = _dove_stanno_gli_episodi(rifai=True)
     for ep in episodes.values():
-        anno = _year_of(ep)
-        ydir = EPISODES_DIR / anno
-        ydir.mkdir(parents=True, exist_ok=True)
-        safe_write_json(ydir / f"{ep.episode_id}.json", episode_to_dict(ep))
-        stats["spostati"] += _togli_le_copie_di_prima(ep.episode_id, anno)
+
+
+
+        path = percorso_episodio(
+            ep.episode_id, ep.occurred_at, EPISODES_DIR, indice, la_data_decide=True
+        )
+        if ep.occurred_at is None and path.parent.name != SENZA_ANNO:
+            ep.occurred_at = _data_della_copia(path)
+
+
+        prima = (
+            _copia_di_prima(ep.episode_id, path, indice)
+            if ep.source_type == "plaud" or ep.episode_type in TIPI_CON_TEMI
+            else {}
+        )
+
+
+        rimetti_i_temi(ep, prima)
+        d = episode_to_dict(ep)
+        if ep.source_type == "plaud":
+
+
+            segno = rimetti_il_quadro(ep, prima)
+            if segno:
+                d = episode_to_dict(ep)
+                d[SEGNO_DEL_QUADRO] = segno
+        path.parent.mkdir(parents=True, exist_ok=True)
+        safe_write_json(path, d)
+        stats["spostati"] += _togli_le_copie_di_prima(ep.episode_id, path.parent.name, indice)
     for fp, idx_map in fact_patch.items():
         try:
             data = json.loads(Path(fp).read_text())

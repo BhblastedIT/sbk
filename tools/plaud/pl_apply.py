@@ -16,7 +16,6 @@ for _p in (
     str(_REPO),
     str(_REPO / "tools"),
     str(_REPO / "tools" / "plaud"),
-    str(_REPO / "dashboard"),
 ):
     if _p not in sys.path:
         sys.path.insert(0, _p)

@@ -20,8 +20,6 @@ except ImportError:
 KNOWN_LEGACY_FRAGMENTS = (
     "pipeline-schedule.json",
     "event_bus",
-    "cascade_monitor",
-    "AutoScheduler",
 )
 
 

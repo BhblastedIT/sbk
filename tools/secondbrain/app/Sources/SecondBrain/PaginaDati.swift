@@ -9,7 +9,9 @@ struct PaginaDati: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        VStack(spacing: 0) {
+
+
+        VStack(alignment: .leading, spacing: 0) {
             BarraFoglietti()
             Rectangle().fill(Superficie.separatore).frame(height: 1)
             pagina
@@ -36,16 +38,44 @@ struct PaginaDati: View {
 struct BarraFoglietti: View {
     @Environment(Store.self) private var store
 
+    var solo: Bool? = nil
+
     var body: some View {
-        HStack(spacing: Spazio.fratelli) {
+        if let stretta = solo {
+            riga(stretta: stretta)
+        } else {
+            tutte
+        }
+    }
+
+    private var tutte: some View {
+
+
+
+
+
+
+
+
+
+
+        ViewThatFits(in: .horizontal) {
+            riga(stretta: false)
+            riga(stretta: true)
+            ScrollView(.horizontal, showsIndicators: false) { riga(stretta: true) }
+        }
+        .background(Superficie.scheda)
+    }
+
+    private func riga(stretta: Bool) -> some View {
+        HStack(spacing: 2) {
             ForEach(Sezione.motore) { s in
-                Foglietto(sezione: s)
+                Foglietto(sezione: s, soloSimbolo: stretta)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 10)
-        .background(Superficie.scheda)
     }
 }
 
@@ -53,19 +83,26 @@ struct BarraFoglietti: View {
 /// «Run» pulses when a run is alive, as its bar item pulsed before the Data section.
 struct Foglietto: View {
     let sezione: Sezione
+
+    var soloSimbolo: Bool = false
     @Environment(Store.self) private var store
 
     var body: some View {
         let scelto = store.tabDati == sezione
         let vivo = sezione == .run && (store.runVivo != nil || store.stato?.da_fuori.attivo == true)
         let n = store.conteggioMotore(sezione)
+        let senzaNome = soloSimbolo && !scelto
         Button {
             store.tabDati = sezione
         } label: {
             HStack(spacing: Spazio.simboloTesto) {
                 Image(systemName: sezione.simbolo)
                     .symbolEffect(.pulse, options: .repeating, isActive: vivo)
-                Text(sezione.nome)
+                if !senzaNome {
+                    Text(sezione.nome)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
                 if n > 0 {
                     Text("\(n)")
                         .font(.caption.weight(.semibold).monospacedDigit())
@@ -75,14 +112,16 @@ struct Foglietto: View {
                 }
             }
             .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background(scelto ? Color.accentColor.opacity(0.18) : Color.clear, in: Capsule())
             .foregroundStyle(scelto ? Color.primary : Color.secondary)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(sezione.aiuto)
+
+        .help(senzaNome ? "\(sezione.nome). \(store.aiutoFoglietto(sezione))" : store.aiutoFoglietto(sezione))
+        .accessibilityLabel(sezione.nome)
         .accessibilityAddTraits(scelto ? [.isButton, .isSelected] : .isButton)
     }
 }

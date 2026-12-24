@@ -551,7 +551,20 @@ def process_file(path: Path, idx: Indices, apply: bool, want_samples: int) -> Pr
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    ap = argparse.ArgumentParser(
+        description=F(
+            __doc__,
+            "L4, run by hand: fills in place the source record id of facts that were stored without one (dry run unless --apply).",
+        )
+    )
     ap.add_argument(
         "--apply",
         action="store_true",
@@ -624,7 +637,8 @@ def main() -> int:
     def handle(path: Path):
         try:
             return path, process_file(path, idx, args.apply, want_samples), None
-        except Exception as e:  # noqa: BLE001 — report the offending file
+
+        except Exception as e:  # noqa: BLE001
             return path, None, f"{type(e).__name__}: {e}"
 
     t0 = time.time()

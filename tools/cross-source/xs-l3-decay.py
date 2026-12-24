@@ -25,6 +25,7 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import dati_propri  # noqa: E402
 from xs_l3_common import SBKData, notify_macos, setup_logging
 
 from sbk_config import (
@@ -32,12 +33,16 @@ from sbk_config import (
     DECAY_DIR,
     LINKEDIN_DIR,
     OWN_EMAILS,
-    OWN_NAMES_NORMALIZED,
     SLACK_DIR,
     WHATSAPP_DIR,
     is_bot_or_service,
+    safe_write_json,
     utc_now,
 )
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+_NOME_PROPRIETARIO_MIN = _NOME_PROPRIETARIO.lower()
 
 log = logging.getLogger("sbk-l3-decay")
 
@@ -213,45 +218,108 @@ def compute_ewma(gaps: list[float], tier: str | None = None, alpha: float = EWMA
 
 
 
+class StatoIlleggibile(RuntimeError):
+    ""
+
+
+
+    def __init__(self, messaggio: str, percorso: Path | None = None):
+        super().__init__(messaggio)
+
+        self.percorso = percorso
+
+
+def _load_json_stato(percorso: Path) -> dict:
+    ""
+    if not percorso.exists():
+        return {}
+    try:
+        dati = json.loads(percorso.read_text())
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
+        raise StatoIlleggibile(f"{percorso} cannot be read ({e})", percorso) from e
+    if not isinstance(dati, dict):
+        raise StatoIlleggibile(f"{percorso} is not a JSON object", percorso)
+    return dati
+
+
+def cura_stato_illeggibile(percorso: Path | None) -> str:
+    ""
+
+
+
+
+    if percorso is None:
+        return "restore the file from its copy and rerun the stage"
+    percorso = Path(percorso)
+    copie = sorted(
+        (c for c in (percorso.parent / ".backup").glob(percorso.name + ".*") if c.is_file()),
+        key=lambda c: c.stat().st_mtime,
+    )
+    if copie:
+        return (
+            f"restore {copie[-1]} in place of {percorso} (the most recent copy of {len(copie)}) "
+            "e rilanciare lo stadio"
+        )
+    return (
+        f"in {percorso.parent / '.backup'} there is no copy of {percorso.name} (the folder is created at the first "
+        "save): put it back from the live data backup (backup skill) and run the stage again"
+    )
+
+
 def load_state() -> dict:
     ""
-    if STATE_FILE.exists():
-        try:
-            return json.loads(STATE_FILE.read_text())
-        except (json.JSONDecodeError, OSError) as e:
-            log.warning(f"Failed to load decay state: {e}")
-    return {}
+    return _load_json_stato(STATE_FILE)
 
 
 def save_state(state: dict):
     ""
-    DECAY_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(state, indent=2, default=str))
+    safe_write_json(STATE_FILE, state, indent=2, backup=True)
     log.info(f"State saved: {STATE_FILE} ({len(state)} people)")
 
 
 def load_cooldowns() -> dict[str, str]:
     ""
-    if COOLDOWN_FILE.exists():
-        try:
-            return json.loads(COOLDOWN_FILE.read_text())
-        except (json.JSONDecodeError, OSError):
-            pass
-    return {}
+    return _load_json_stato(COOLDOWN_FILE)
 
 
 def save_cooldowns(cooldowns: dict[str, str]):
     ""
-    DECAY_DIR.mkdir(parents=True, exist_ok=True)
-    COOLDOWN_FILE.write_text(json.dumps(cooldowns, indent=2))
+    safe_write_json(COOLDOWN_FILE, cooldowns, indent=2, backup=True)
 
 
 def save_alerts(alerts: list[dict]):
     ""
-    DECAY_DIR.mkdir(parents=True, exist_ok=True)
+
+
+
+
+
+
     path = alerts_file_for_today()
-    path.write_text(json.dumps(alerts, indent=2, default=str))
-    log.info(f"Alerts saved: {path} ({len(alerts)} alerts)")
+    prima: list = []
+    if path.exists():
+        try:
+            letti = json.loads(path.read_text())
+            if not isinstance(letti, list):
+                raise ValueError("is not a list")
+            prima = letti
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError, ValueError) as e:
+            da_parte = path.with_name(f"{path.name}.illeggibile-{utc_now().strftime('%H%M%S')}")
+            path.rename(da_parte)
+            log.warning(f"Unreadable alerts of the day ({e}): set aside in {da_parte.name}")
+    per_persona: dict[str, dict] = {}
+    senza_persona: list = []
+    for a in [*prima, *alerts]:
+        pid = str(a.get("person_id", "")) if isinstance(a, dict) else ""
+        if pid:
+            per_persona[pid] = a
+        else:
+            senza_persona.append(a)
+    uniti = [*per_persona.values(), *senza_persona]
+    safe_write_json(path, uniti, indent=2)
+    log.info(
+        f"Alerts saved: {path} ({len(alerts)} alerts of this run, {len(uniti)} in the day's file)"
+    )
 
 
 
@@ -353,7 +421,7 @@ def _build_slack_timeline(
                 slack_name_to_pid[sc_display] = pid
 
 
-    own_names = set(OWN_NAMES_NORMALIZED)
+    own_names = {_NOME_PROPRIETARIO, _NOME_PROPRIETARIO_MIN}
     for _, row in slack_df.iterrows():
         from_user = str(row.get("from_user", "")).strip()
         to_user = str(row.get("to_user", "")).strip()
@@ -416,7 +484,7 @@ def _build_whatsapp_timeline(
         if name and pid:
             name_to_pid[name] = pid
 
-    own_names_lower = set(OWN_NAMES_NORMALIZED)
+    own_names_lower = {_NOME_PROPRIETARIO_MIN}
     try:
         import pyarrow.parquet as pq
 
@@ -494,7 +562,7 @@ def _build_linkedin_timeline(
         if name and pid:
             name_to_pid[name] = pid
 
-    own_names_lower = set(OWN_NAMES_NORMALIZED)
+    own_names_lower = {_NOME_PROPRIETARIO_MIN}
     for _, row in li_df.iterrows():
         from_name = str(row.get("from_name", "")).strip()
         to_name = str(row.get("to_name", "")).strip()
@@ -1051,12 +1119,22 @@ def main():
     log.info("Loading SBK data...")
     data = SBKData()
 
-    alerts = run_decay_analysis(
-        data=data,
-        budget=args.budget,
-        dry_run=args.dry_run,
-        full_report=args.full_report,
-    )
+    try:
+        alerts = run_decay_analysis(
+            data=data,
+            budget=args.budget,
+            dry_run=args.dry_run,
+            full_report=args.full_report,
+        )
+    except StatoIlleggibile as e:
+
+
+        log.error(
+            "Decay state unreadable: %s. I do not restart from zero, which would rewrite all the baselines. Fix: %s",
+            e,
+            cura_stato_illeggibile(getattr(e, "percorso", None)),
+        )
+        return 2
 
     if not args.dry_run:
         from sbk_config import ENRICHED_DIR as _ENRICHED

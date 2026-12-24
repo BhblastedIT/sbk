@@ -94,7 +94,7 @@ def _running(pattern: str) -> bool:
 
 
 def _check_freeze() -> list[str]:
-    return [p for p in ["xs-l3-index.py", "xs-l3-brief", "xs-l3-search.py"] if _running(p)]
+    return [p for p in ["xs-l3-index.py", "xs-l3-search.py"] if _running(p)]
 
 
 # The default --destination of tools/infrastructure/sb-backup.py (its DEFAULT_DESTINATION).
@@ -220,7 +220,8 @@ def cmd_apply(args) -> int:
 
 
     LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    lock_fh = open(LOCK_FILE, "w")  # noqa: SIM115 (lock must live for all of cmd_apply, closed in finally)
+
+    lock_fh = open(LOCK_FILE, "w")  # noqa: SIM115
     try:
         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:

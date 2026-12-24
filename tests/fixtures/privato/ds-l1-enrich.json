@@ -1,0 +1,20 @@
+{
+  "KNOWN_COMPANIES": {
+    "azienda cinque": "Azienda Sei",
+    "azienda due": "Azienda Tre",
+    "azienda nove": "Azienda Dieci",
+    "azienda otto": "Azienda Otto",
+    "azienda quattro": "Azienda Tre",
+    "azienda quindici": "Azienda Quindici",
+    "azienda sei": "Azienda Sei",
+    "azienda sette": "Azienda Otto",
+    "azienda tre": "Azienda Tre",
+    "azienda tredici": "Azienda Quattordici",
+    "azienda undici": "Azienda Dodici",
+    "voce_due": "Azienda Dodici",
+    "voce_uno": "Azienda Dieci"
+  },
+  "KNOWN_SENDER_EMAILS": {
+    "Titolare Esempio": "titolare.otto@esempio.example"
+  }
+}

@@ -389,7 +389,8 @@ def test_diary_writers_use_english_status_words():
     for rel in ("sb-full.py", "sb_corsie.py", "sb_ripresa.py"):
         testo = (ROOT / "tools" / "secondbrain" / rel).read_text(encoding="utf-8")
         assert not scrive.findall(testo), (rel, scrive.findall(testo))
-        assert "L0R.DIARIO_" in testo, rel
+        # sb_ripresa reads the word with getattr, because tests from the source pass it a stand-in L0R without it
+        assert "L0R.DIARIO_" in testo or 'getattr(L0R, "DIARIO_' in testo, rel
 
 
 def test_diary_readers_accept_both_words(tmp_path):
@@ -429,8 +430,12 @@ def test_runner_prints_labels_and_does_not_retry_a_setup_failure(tmp_path):
             + """
 import logging, subprocess
 from pathlib import Path
-assert str(m.Salto("l1_personio", "non_elencata", "x")) == "l1_personio (not in enabled_sources) — x"
-assert str(m.Salto("l3_x", "niente_da_leggere")) == "l3_x (nothing to read yet)"
+# a skip prints its reason code in brackets (esito_rilettura reads it back); the English words for the run's output
+# come from MOTIVI_EN
+assert str(m.Salto("l1_personio", "non_elencata", "x")) == "l1_personio (non_elencata) — x"
+assert str(m.Salto("l3_x", "niente_da_leggere")) == "l3_x (niente_da_leggere)"
+assert m.MOTIVI_EN["non_elencata"] == "not in enabled_sources"
+assert m.MOTIVI_EN["niente_da_leggere"] == "nothing to read yet"
 assert m.CLASSI_EN["fallito"] == "failed" and m._FERMATA_TENTATIVI["configurazione"] == 1
 
 righe = []
@@ -463,7 +468,8 @@ assert "setup missing, not retried" in testo and "line stop" not in testo, testo
 
 codici.clear(); righe.clear(); rc = 1
 assert m.run_script("L2 Demo", script) is False
-assert codici == [1, 1] and attese == [30], (codici, attese)
+# the 30 s wait before the second try is slept in slices, so a stop request is heard during it
+assert codici == [1, 1] and sum(attese) == 30 and max(attese) <= 30, (codici, attese)
 testo = "\\n".join(righe)
 assert "🔁 retry: 'L2 Demo' died (failed)" in testo and "(class: failed)" in testo, testo
 assert "fallito" not in testo and "line stop" not in testo, testo
@@ -561,7 +567,13 @@ def test_linkedin_scripts_have_no_placeholder_id():
         testo = f.read_text(encoding="utf-8")
         assert "PLACEHOLDER" not in testo, f.name
         if "MY_URN" in testo:
-            assert "require('./li-own-urn.js')" in testo, f.name
+            # your URN comes from li-own-urn.js (config, env, the signed-in profile) or, as in the source, from your own
+            # data with an empty default: never written in the script
+            from_own_data = re.search(
+                r"const MY_URN = dati_propri\.carica\('[\w-]+', 'MY_URN', '\\u0000'\);", testo
+            )
+            assert "require('./li-own-urn.js')" in testo or from_own_data, f.name
+            assert not re.search(r"ACoAA[A-Za-z0-9_-]{6,}", testo), f.name
 
 
 @pytest.mark.skipif(_NODE is None, reason="node is not installed")

@@ -5,6 +5,26 @@ matching tool.
 Usage: uv run python tools/sbk_cli.py <command> [options]   (--help lists the commands)
 """
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import importlib.util
@@ -115,9 +135,6 @@ def cmd_search(args: list[str]) -> int:
         grezzo=not mod.synthesis_wanted(opts.synthesize, opts.no_synthesis),
     )
     return 0
-
-
-
 
 
 def cmd_brief(args: list[str]) -> int:
@@ -330,13 +347,12 @@ def cmd_pipeline(args: list[str]) -> int:
     parser.add_argument(
         "--ricostruisci", dest="ricostruisci", action="store_true", help=argparse.SUPPRESS
     )
-    parser.add_argument("--auto", action="store_true", help="DEPRECATED since 0.1: --propagate")
-    parser.add_argument("--full", action="store_true", help="DEPRECATED since 0.1: --rebuild")
     parser.add_argument("--dry-run", action="store_true", help="Show what would run")
     parser.add_argument("--verbose", "-v", action="store_true", help="Debug logging")
     opts = parser.parse_args(args)
 
     mod = _load_module("xs_pipeline_run", _CROSS_SOURCE_DIR / "xs-pipeline-run.py")
+    mod._prendi_segnali_da_fuori()
 
     import logging
 
@@ -345,13 +361,7 @@ def cmd_pipeline(args: list[str]) -> int:
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
     )
 
-    if opts.auto or opts.full:
-        print(
-            f"⚠️  --{'full' if opts.full else 'auto'} is deprecated since 0.1: use "
-            f"--{'rebuild' if opts.full else 'propagate'}. "
-            "Removal in a future release."
-        )
-    mode = "ricostruisci" if (opts.ricostruisci or opts.full) else "propaga"
+    mode = "ricostruisci" if opts.ricostruisci else "propaga"
     result = mod.run_pipeline(mode=mode, dry_run=opts.dry_run)
     print(f"\n{result.get('intestazione', '')}")
 

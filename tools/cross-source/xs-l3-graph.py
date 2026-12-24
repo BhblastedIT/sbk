@@ -27,7 +27,13 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import dati_propri  # noqa: E402
+import titolare  # noqa: E402
 from xs_l3_common import SBKData, setup_logging
+
+
+
+_ID_DEL_TITOLARE = dati_propri.carica("xs-l3-graph", "ID_DEL_TITOLARE", "p_owner", facoltativa=True)
 
 from sbk_config import (
     DEEP_FACTS_FILE,
@@ -35,15 +41,25 @@ from sbk_config import (
     GRAPH_DIR,
     OWN_EMAILS,
     OWN_NAMES_NORMALIZED,
-    OWN_ORG_ALIASES,
-    OWNER_GRAPH_ID,
-    OWNER_LABEL,
-    OWNER_SPEAKER_LABELS,
     RELATIONSHIP_FACTS_FILE,
     acquire_pid_lock,
     extract_name_from_email,
     is_non_human_node,
     release_pid_lock,
+    safe_write_bytes,
+)
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
+
+_SOCIETA_DEL_TITOLARE = dati_propri.carica(
+    "xs-l3-graph", "ORGANIZZAZIONE_DEL_TITOLARE", "", facoltativa=True
+)
+
+_DOMINIO_DEL_TITOLARE = dati_propri.carica(
+    "xs-l3-graph", "DOMINIO_DEL_TITOLARE", "", facoltativa=True
 )
 
 log = logging.getLogger("sbk-l3-graph")
@@ -81,9 +97,14 @@ DEEP_FACT_WEIGHTS: dict[str, float] = {
 
 
 
-# Other spellings of your own organisations -> one name ("organisations.aliases" in
-# sbk.config.json, e.g. {"Demo Co S.r.l.": "Demo Co"}). Empty by default.
-ORG_CANONICAL: dict[str, str] = dict(OWN_ORG_ALIASES)
+ORG_CANONICAL: dict[str, str] = {
+
+    "Facebook": "Meta",
+
+    **dati_propri.carica(
+        "xs-l3-graph", "ORG_TERZI", {}
+    ),
+}
 
 
 
@@ -240,18 +261,16 @@ def _add_relationship_edges(
         )
 
     owner_aliases = owner_aliases or set()
-    OWNER_PID = OWNER_GRAPH_ID
+    OWNER_PID = _ID_DEL_TITOLARE
 
 
-    OWN_NAMES_LOWER = set(OWNER_SPEAKER_LABELS)
+    OWN_NAMES_LOWER = set(dati_propri.carica("xs-l3-shadow-extract", "OWN_NAMES", []))
     owner_mask = facts["subject"].str.lower().isin(OWN_NAMES_LOWER)
     facts.loc[owner_mask & (facts["subject_person_id"].str.len() == 0), "subject_person_id"] = (
         OWNER_PID
     )
     owner_obj = facts["object"].str.lower().isin(OWN_NAMES_LOWER)
-    facts.loc[owner_obj & (facts["object_person_id"].str.len() == 0), "object_person_id"] = (
-        OWNER_PID
-    )
+    facts.loc[owner_obj & (facts["object_person_id"].str.len() == 0), "object_person_id"] = OWNER_PID
 
 
     rel_facts = facts[
@@ -370,7 +389,7 @@ def _add_deep_fact_edges(
             return None
         norm = name_str.strip().lower()
         if norm in OWN_NAMES_NORMALIZED:
-            return OWNER_GRAPH_ID
+            return _ID_DEL_TITOLARE
         if norm in name_to_pid:
             return name_to_pid[norm]
 
@@ -490,11 +509,11 @@ def _enrich_person_nodes(
                 facts[col] = ""
 
     owner_aliases = owner_aliases or set()
-    OWNER_PID = OWNER_GRAPH_ID
+    OWNER_PID = _ID_DEL_TITOLARE
 
 
     if not facts.empty:
-        OWN_NAMES_LOWER = set(OWNER_SPEAKER_LABELS)
+        OWN_NAMES_LOWER = set(dati_propri.carica("xs-l3-shadow-extract", "OWN_NAMES", []))
         owner_mask = facts["subject"].str.lower().isin(OWN_NAMES_LOWER)
         facts.loc[owner_mask & (facts["subject_person_id"].str.len() == 0), "subject_person_id"] = (
             OWNER_PID
@@ -949,8 +968,8 @@ def build_graph(data: SBKData) -> nx.Graph:
                         email_to_pid[e.strip().lower()] = pid
 
 
-    OWNER_PID = OWNER_GRAPH_ID
-    _owner_email = sorted(OWN_EMAILS)[0] if OWN_EMAILS else ""
+    OWNER_PID = _ID_DEL_TITOLARE
+    _owner_email = titolare.casella() or ""
     for own_email in OWN_EMAILS:
         email_to_pid[own_email.lower()] = OWNER_PID
 
@@ -964,11 +983,11 @@ def build_graph(data: SBKData) -> nx.Graph:
 
     G.add_node(
         OWNER_PID,
-        name=OWNER_LABEL,
+        name=_NOME_PROPRIETARIO,
         email=_owner_email,
         score=100.0,
-        organization="",
-        domain=_owner_email.split("@")[-1] if _owner_email else "",
+        organization=_SOCIETA_DEL_TITOLARE,
+        domain=_DOMINIO_DEL_TITOLARE or titolare.casella().partition("@")[2].lower(),
         is_internal=True,
         source_count=16,
         node_type="person",
@@ -1454,6 +1473,46 @@ def _fallback_communities(G: nx.Graph) -> dict[str, int]:
 
 
 
+
+
+
+
+
+
+BETWEENNESS_TOLLERANZA = 1e-3
+
+
+def _betweenness(H: nx.Graph) -> dict:
+    ""
+
+
+
+
+    import math
+    import numbers
+
+    nodi = list(H.nodes())
+    pesi = [d.get("weight", 1) for _u, _v, d in H.edges(data=True)]
+    try:
+        import igraph as ig
+    except ImportError:
+        ig = None
+    if (
+        ig is None
+        or H.is_directed()
+        or H.is_multigraph()
+        or not all(
+            isinstance(w, numbers.Real) and not isinstance(w, bool) and math.isfinite(w) and w > 0
+            for w in pesi
+        )
+    ):
+        return nx.betweenness_centrality(H, weight="weight")
+    indice = {n: i for i, n in enumerate(nodi)}
+    g = ig.Graph(n=len(nodi), edges=[(indice[u], indice[v]) for u, v in H.edges()], directed=False)
+    valori = g.betweenness(directed=False, weights=[float(w) for w in pesi] if pesi else None)
+    return dict(zip(nodi, valori, strict=True))
+
+
 def compute_centrality(G: nx.Graph) -> dict[str, dict]:
     ""
 
@@ -1477,7 +1536,7 @@ def compute_centrality(G: nx.Graph) -> dict[str, dict]:
 
 
     log.debug("Computing betweenness centrality...")
-    betweenness = nx.betweenness_centrality(person_subgraph, weight="weight")
+    betweenness = _betweenness(person_subgraph)
 
 
     log.debug("Computing eigenvector centrality...")
@@ -1899,8 +1958,9 @@ def export_network_graph(
 def save_graph(G: nx.Graph) -> None:
     ""
     GRAPH_DIR.mkdir(parents=True, exist_ok=True)
-    with open(GRAPH_FILE, "wb") as f:
-        pickle.dump(G, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+    safe_write_bytes(GRAPH_FILE, pickle.dumps(G, protocol=pickle.HIGHEST_PROTOCOL))
     log.info(f"Graph saved: {GRAPH_FILE}")
 
 
@@ -2262,7 +2322,7 @@ def _main_inner(args):
                     break
 
         if not source_pid:
-            log.error("You are not in the graph (check owner and own_emails in sbk.config.json). Cannot compute warm intros.")
+            log.error(f"{_NOME_TITOLARE} not found in graph. Cannot compute warm intros.")
             sys.exit(1)
 
         paths = find_warm_intros(G, source_pid, args.warm_intro, top_k=5, email_to_pid=e2p)

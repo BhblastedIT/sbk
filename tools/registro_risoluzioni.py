@@ -803,6 +803,7 @@ def costruisci_da_archivio(
             import knowledge_resolve  # type: ignore[import-not-found]
 
             indice = knowledge_resolve.Indice.costruisci(store, controlla_pressione=False)
+
         except Exception:  # pragma: no cover - the seed is built anyway
             indice = None
 
@@ -1354,8 +1355,20 @@ def _store_predefinito() -> Path:
 
 
 def main() -> int:
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[0] / "secondbrain"))
+    from sb_lingua import F
+
     ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=F(
+            __doc__,
+            "The resolutions register: identity repairs (merges, splits, variants) that are read back before a new entity is created.",
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument(
         "--store",

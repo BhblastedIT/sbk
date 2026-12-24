@@ -33,6 +33,9 @@ if str(_TOOLS_DIR) not in sys.path:
 _PROJECT_ROOT = _TOOLS_DIR.parent
 load_dotenv(_PROJECT_ROOT / ".env", override=True)
 
+import dati_propri  # noqa: E402
+import titolare  # noqa: E402
+
 from sbk_config import (  # noqa: E402
     EMAILS_DIR,
     ENRICHED_DIR,
@@ -46,8 +49,15 @@ log = logging.getLogger("em-l2-attachments")
 OUTPUT_FILE = ENRICHED_DIR / "attachment-content.parquet"
 MAX_FILE_SIZE = 50 * 1024 * 1024
 MAX_TEXT_CHARS = 200_000
-# Mailboxes to read: emails/accounts.json, email_accounts in sbk.config.json, emails/<label>/.
-ACCOUNTS = mail_labels()
+
+
+# Mailboxes to read: CASELLE in your own data, else the owner's mailboxes, else the labels SBK registered
+# (emails/accounts.json, email_accounts in sbk.config.json, emails/<label>/).
+ACCOUNTS: list[str] = (
+    dati_propri.carica("em-l1-extract-attachments", "CASELLE", [], facoltativa=True)
+    or list(titolare.caselle())
+    or mail_labels()
+)
 
 
 EXTRACTABLE = {

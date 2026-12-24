@@ -1,0 +1,12 @@
+{
+  "CALENDARI_ESCLUSI": [
+    "casella.sei@esempio.example"
+  ],
+  "EXCLUDE_TEAM_LISTS": [
+    "casella.uno@esempio.example",
+    "casella.due@esempio.example",
+    "casella.tre@esempio.example",
+    "casella.quattro@esempio.example",
+    "casella.cinque@esempio.example"
+  ]
+}

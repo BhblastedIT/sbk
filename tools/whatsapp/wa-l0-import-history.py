@@ -24,7 +24,7 @@ written in this layout (a line of dashes between messages):
     <chat name>
     <YYYY-MM-DD HH:MM:SS> notification                        (system line, skipped)
 
-Messages "to ..." are written under your name ("owner" in sbk.config.json). Optional
+Messages "to ..." are written under your name. Optional
 --attachments-dir: one sub-folder per chat, files named "<YYYY-MM-DD HH MM SS> - <sender> - <name>".
 
 Output (merged with what is already there, the same message is never written twice):
@@ -100,8 +100,6 @@ from text_utils import normalize_name  # noqa: E402
 
 from sbk_config import (  # noqa: E402
     DATA_ROOT,
-    OWN_NAMES_NORMALIZED,
-    OWNER_NAME,
     WHATSAPP_CHATS_DIR,
     mark_last_run,
 )
@@ -109,15 +107,17 @@ from sbk_config import (  # noqa: E402
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+
+
+import dati_propri  # noqa: E402
 import wa_ricevuta  # noqa: E402
 
 
+OWNER_NAMES = set(dati_propri.carica("wa-l0-import-history", "OWNER_NAMES", []))
 
-
-
-# You, as sbk.config.json says: "owner" plus every spelling in "own_names".
-OWNER_CANONICAL = OWNER_NAME
-OWNER_NAMES = {normalize_name(n) for n in OWN_NAMES_NORMALIZED} | {normalize_name(OWNER_NAME)}
+OWNER_CANONICAL = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
 
 CHATS_DIR = WHATSAPP_CHATS_DIR
 ATTACHMENTS_INDEX_FILE = DATA_ROOT / "whatsapp" / "attachments-index.json"
@@ -160,7 +160,7 @@ log = logging.getLogger("wa-import-history")
 
 
 def is_owner(name: str) -> bool:
-    """True when `name` is you (sbk.config.json "owner" / "own_names")."""
+    ""
     return normalize_name(name) in OWNER_NAMES
 
 

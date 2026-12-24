@@ -69,7 +69,8 @@ if str(_TOOLS_DIR) not in sys.path:
 
 from pipeline_decorator import pipeline_step
 
-from sbk_config import DATA_ROOT, ENRICHED_DIR
+
+from sbk_config import DATA_ROOT, ENRICHED_DIR, safe_write_json
 
 
 
@@ -856,7 +857,7 @@ def create_plan(
 def save_plan(plan: dict) -> None:
     ""
     PLAN_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PLAN_FILE.write_text(json.dumps(plan, indent=2, ensure_ascii=False))
+    safe_write_json(PLAN_FILE, plan)
     log.info("Plan saved to %s", PLAN_FILE)
 
 
@@ -1022,7 +1023,7 @@ def extract_one_document(args: tuple[str, str, str, str, str, str]) -> dict:
 
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_json.write_text(json.dumps(doc_output, indent=2, ensure_ascii=False))
+    safe_write_json(out_json, doc_output)
 
     return {
         "path": file_path_str,
@@ -1251,7 +1252,7 @@ def generate_index() -> dict:
     }
 
     DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
-    INDEX_FILE.write_text(json.dumps(index, indent=2, ensure_ascii=False))
+    safe_write_json(INDEX_FILE, index)
     log.info("Index saved to %s (%d documents, %d words)", INDEX_FILE, len(docs), total_words)
 
     return index

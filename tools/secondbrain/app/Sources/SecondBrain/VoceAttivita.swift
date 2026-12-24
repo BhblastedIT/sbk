@@ -115,16 +115,25 @@ extension Store {
         return r.occupato && r.voce != Registrazione.attivita
     }
 
+
+
+
     @discardableResult
-    func caricaVoce() async -> Bool {
+    func caricaVoce(saltaSeFresca: Bool = false) async -> Bool {
 
         guard !voceFintaCaricata, !modoIstantanea else { return true }
+        if saltaSeFresca, voceAttivita != nil, (voceAttivita?.in_corso ?? 0) == 0, voceErroriDiFila == 0,
+           let l = voceLettaAlle, Date().timeIntervalSince(l) < Store.coseFrescaEntrando {
+            Lentezza.riga("salto voce_fresca eta_s=\(Int(Date().timeIntervalSince(l)))")
+            return true
+        }
         cercaDettatiNonMandati()
         let r = await motore.chiedi(["cose", "voce-stato"], scadenza: 15)
         guard let s = try? JSONDecoder().decode(StatoVoce.self, from: r.dati), s.ok else {
             voceErroriDiFila += 1
             return false
         }
+        voceLettaAlle = Date()
         voceErroriDiFila = 0
 
         let finiteOra = Set((s.richieste ?? []).filter { $0.finita == true && !($0.gesti ?? []).isEmpty }.map(\.id))
@@ -143,11 +152,13 @@ extension Store {
         voceSegue = true
         Task { @MainActor in
             defer { voceSegue = false }
-            await caricaVoce()
+            await caricaVoce(saltaSeFresca: true)
 
 
             while (voceAttivita?.in_corso ?? 0) > 0 || voceErroriDiFila > 0, voceErroriDiFila < 3 {
-                let passo = max(2, voceAttivita?.rileggi_fra_s ?? 5)
+                let aperte = (voceAttivita?.richieste ?? []).filter { $0.finita != true }
+                let soloAttesa = !aperte.isEmpty && aperte.allSatisfy { $0.stato == "aspetta_abbonamento" }
+                let passo = soloAttesa ? 60 : max(2, voceAttivita?.rileggi_fra_s ?? 5)
                 try? await Task.sleep(nanoseconds: UInt64(passo * 1_000_000_000))
                 await caricaVoce()
             }
@@ -228,13 +239,22 @@ extension Store {
 
 
 
+
+
+
+    var fusoRichieste: TimeZone {
+        (settimanaVista?.fuso ?? ParoleCornice.frase("edizione", "fuso")).flatMap { TimeZone(identifier: $0) } ?? .current
+    }
+
+
+
     func richiestaRecente(_ r: RichiestaVoce) -> Bool {
         guard let c = r.creata, !c.isEmpty else { return false }
         if c.hasPrefix(oggiNelFuso()) { return true }
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: settimanaVista?.fuso ?? "UTC") ?? .current
+        f.timeZone = fusoRichieste
         f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
         guard let d = f.date(from: String(c.prefix(19))) else { return false }
         return Date().timeIntervalSince(d) < 18 * 3600

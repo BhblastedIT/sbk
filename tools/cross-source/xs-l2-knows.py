@@ -19,7 +19,7 @@ if str(_TOOLS) not in sys.path:
 
 import pandas as pd  # noqa: E402
 
-from sbk_config import KNOWLEDGE_ENTITIES_DIR  # noqa: E402
+from sbk_config import KNOWLEDGE_ENTITIES_DIR, safe_write_parquet  # noqa: E402
 
 log = logging.getLogger("sbk.knows")
 KNOWLEDGE_DIR = KNOWLEDGE_ENTITIES_DIR.parent
@@ -99,7 +99,8 @@ def main() -> int:
     if args.apply:
         EPISTEMIC_DIR.mkdir(parents=True, exist_ok=True)
         out = EPISTEMIC_DIR / "knows.parquet"
-        df.to_parquet(out, index=False)
+
+        safe_write_parquet(df, out, index=False)
         print(f"  WROTE: {out} ({len(df):,} rows)")
     else:
         print("  (dry-run: no write. --apply to write epistemic/knows.parquet)")

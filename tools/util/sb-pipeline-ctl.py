@@ -21,9 +21,14 @@
 
 
 
+
+
+
+
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import os
 import subprocess
 import sys
@@ -33,7 +38,9 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import copia_ferma  # noqa: E402
 from sbk_resources import (  # noqa: E402
+    SEG_ADMIT_MAX,
     budget,
     descendants,
     phys_footprint,
@@ -43,6 +50,8 @@ from sbk_resources import (  # noqa: E402
 from sbk_config import CASCADES_OFF_FLAG, DATA_ROOT, automatic_cascades_on  # noqa: E402
 
 PROJECT_ROOT = _TOOLS_DIR.parent
+
+COPIE = copia_ferma.cartella_copie()
 
 
 LONG_LIVED = ("sbk-monitor", "uvicorn", "em-realtime", "sl-realtime")
@@ -66,7 +75,8 @@ def _ps_sbk() -> list[dict]:
         if len(parts) < 4:
             continue
         pid_s, ppid_s, etime, cmd = parts
-        if str(PROJECT_ROOT) not in cmd:
+
+        if str(PROJECT_ROOT) not in cmd and str(COPIE) not in cmd:
             continue
         try:
             pid, ppid = int(pid_s), int(ppid_s)
@@ -112,20 +122,49 @@ def _locks() -> list[dict]:
     return out
 
 
-def _pending_events() -> int:
-    ev_dir = DATA_ROOT / "events"
+def _pending_events(ev_dir: Path | None = None) -> dict:
+    ""
+
+
+
+
+
+
+    import json
+
+    ev_dir = DATA_ROOT / "events" if ev_dir is None else ev_dir
+    fuori = {"n": 0, "dal": None, "al": None}
     if not ev_dir.exists():
-        return 0
-    n = 0
+        return fuori
     for f in ev_dir.glob("*.json"):
         try:
-            import json
-
-            if not json.loads(f.read_text()).get("processed"):
-                n += 1
+            ev = json.loads(f.read_text())
         except (ValueError, OSError):
             continue
-    return n
+        if not isinstance(ev, dict) or ev.get("processed"):
+            continue
+        fuori["n"] += 1
+        giorno = str(ev.get("ts") or ev.get("emitted_at") or "")[:10] or None
+        if giorno:
+            fuori["dal"] = giorno if fuori["dal"] is None else min(fuori["dal"], giorno)
+            fuori["al"] = giorno if fuori["al"] is None else max(fuori["al"], giorno)
+    return fuori
+
+
+def riga_eventi(pend: dict, autopilota_acceso: bool) -> str:
+    ""
+    n = pend["n"]
+    riga = f"  eventi in coda: {n}"
+    if not n:
+        return riga
+    if pend.get("dal"):
+        riga += f" (dal {pend['dal']} al {pend['al']})"
+    if autopilota_acceso:
+        return riga + "  (li lavorano le cascate dell'autopilota)"
+    return riga + (
+        "  (nessun run li lavora: li lavorava solo l'autopilota, spento. Il Full run rilegge i file dello scarico e "
+        "non questa coda, quindi non si perde niente; il numero sale a ogni scarico)"
+    )
 
 
 def _gb(n: int) -> str:
@@ -145,11 +184,7 @@ def cmd_status() -> int:
     print(
         f"  job budget   : {b.job_gb:.1f} GB · DuckDB {b.duckdb_memory_limit} · {b.threads} threads"
     )
-    pend = _pending_events()
-    print(
-        f"  events queued: {pend}"
-        + ("  (will be processed at the next manual run)" if pend and not auto else "")
-    )
+    print(riga_eventi(_pending_events(), auto))
 
     procs = _ps_sbk()
     jobs = [x for x in procs if not x["service"]]
@@ -273,7 +308,7 @@ def cmd_check(
         print("  ✅ no stale locks")
 
     p = pressure()
-    if p.seg_ratio >= 0.70:
+    if p.seg_ratio >= SEG_ADMIT_MAX:
         problems.append(f"memory still under pressure ({p.seg_ratio * 100:.0f}%)")
         print(f"  ⚠️  {p}")
     else:
@@ -294,14 +329,185 @@ def cmd_check(
     return 0
 
 
+
+
+
+
+
+
+
+ORFANI_CARTELLE = (
+    DATA_ROOT / "work",
+    Path.home() / ".sbk-data" / "work",
+    Path("/private/tmp") / f"claude-{os.getuid()}",
+)
+
+
+def _ps_padre_uno() -> list[tuple[int, str, str]]:
+    ""
+    try:
+        out = subprocess.run(
+            ["ps", "-axo", "pid=,ppid=,lstart=,comm="],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except (subprocess.SubprocessError, OSError):
+        return []
+    righe = []
+    for line in out.stdout.splitlines():
+
+        parts = line.split(None, 7)
+        if len(parts) < 8 or parts[1] != "1":
+            continue
+        try:
+            righe.append((int(parts[0]), " ".join(parts[2:7]), parts[7]))
+        except ValueError:
+            continue
+    return righe
+
+
+def _pid_servizi_launchd() -> set[int]:
+    ""
+    try:
+        out = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=15)
+    except (subprocess.SubprocessError, OSError):
+        return set()
+    pids = set()
+    for line in out.stdout.splitlines():
+        tok = line.split(None, 1)
+        if tok and tok[0].isdigit():
+            pids.add(int(tok[0]))
+    return pids
+
+
+def _cartella_corrente(pid: int) -> str | None:
+    ""
+    import ctypes
+
+    class _Stat(ctypes.Structure):
+        _fields_ = [
+            ("dev", ctypes.c_uint32),
+            ("mode", ctypes.c_uint16),
+            ("nlink", ctypes.c_uint16),
+            ("ino", ctypes.c_uint64),
+            ("uid", ctypes.c_uint32),
+            ("gid", ctypes.c_uint32),
+            ("tempi", ctypes.c_int64 * 8),
+            ("size", ctypes.c_int64),
+            ("blocks", ctypes.c_int64),
+            ("blksize", ctypes.c_int32),
+            ("flags", ctypes.c_uint32),
+            ("gen", ctypes.c_uint32),
+            ("rdev", ctypes.c_uint32),
+            ("qspare", ctypes.c_int64 * 2),
+        ]
+
+    class _VnodeInfo(ctypes.Structure):
+        _fields_ = [
+            ("stat", _Stat),
+            ("type", ctypes.c_int),
+            ("pad", ctypes.c_int),
+            ("fsid", ctypes.c_int32 * 2),
+        ]
+
+    class _VnodeInfoPath(ctypes.Structure):
+        _fields_ = [("vi", _VnodeInfo), ("path", ctypes.c_char * 1024)]
+
+    class _VnodePathInfo(ctypes.Structure):
+        _fields_ = [("cdir", _VnodeInfoPath), ("rdir", _VnodeInfoPath)]
+
+    try:
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    except OSError:
+        return None
+    v = _VnodePathInfo()
+    n = lib.proc_pidinfo(pid, 9, ctypes.c_uint64(0), ctypes.byref(v), ctypes.sizeof(v))
+    if n <= 0:
+        return None
+    return v.cdir.path.decode(errors="replace") or None
+
+
+def _sotto(cartella: str, radici: tuple[Path, ...]) -> bool:
+    return any(cartella == str(r) or cartella.startswith(str(r) + "/") for r in radici)
+
+
+
+
+ORFANI_AIUTANTI = ("chrome_crashpad_handler",)
+
+
+def _orfani() -> list[dict]:
+    servizi = _pid_servizi_launchd()
+    out = []
+    for pid, avvio, eseguibile in _ps_padre_uno():
+        if pid in servizi or pid == os.getpid():
+            continue
+        if eseguibile.rstrip("/").rsplit("/", 1)[-1] in ORFANI_AIUTANTI:
+            continue
+        cartella = _cartella_corrente(pid)
+        if not cartella or not _sotto(cartella, ORFANI_CARTELLE):
+            continue
+        try:
+            quando = dt.datetime.strptime(avvio, "%a %b %d %H:%M:%S %Y")
+        except ValueError:
+            quando = None
+        out.append(
+            {
+                "pid": pid,
+                "avvio": quando,
+                "avvio_testo": quando.strftime("%d/%m %H:%M:%S") if quando else avvio,
+                "nome": eseguibile.rstrip("/").rsplit("/", 1)[-1],
+                "cartella": cartella,
+            }
+        )
+    out.sort(key=lambda x: (x["avvio"] or dt.datetime.max, x["pid"]))
+    return out
+
+
+def cmd_orfani() -> int:
+    casa = str(Path.home())
+    righe = _orfani()
+    print("── programs running without a parent (read only) ─────────────────")
+    print(
+        "  cartelle guardate: " + ", ".join(str(c).replace(casa, "~", 1) for c in ORFANI_CARTELLE)
+    )
+    if not righe:
+        print("  ✅ nessuno")
+        return 0
+    print(f"  {len(righe)} with parent 1, not launchd services:")
+    print(f"    {'PID':>7}  {'avvio':<14}  {'nome':<28}  cartella")
+    for x in righe:
+        cart = x["cartella"].replace(casa, "~", 1)
+        print(f"    {x['pid']:>7}  {x['avvio_testo']:<14}  {x['nome'][:28]:<28}  {cart}")
+    print(
+        "\n  Nothing is closed from here: whoever opened them closes them (Postgres with `pg_ctl -D <cartella> stop"
+        " -m fast`, never kill -9). Before closing, check that nobody is talking to its port."
+    )
+    return 0
+
+
 def main() -> int:
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
     ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=F(
+            __doc__,
+            "Pipeline control panel: what is running, how much memory it takes, and leftover jobs or stale locks.",
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument(
         "comando",
-        choices=["status", "on", "off", "check", "cleanup"],
-        help="status; on / off = automatic cascades on or off; check; cleanup",
+        choices=["status", "on", "off", "check", "cleanup", "orfani"],
+        help="status; on / off = automatic cascades on or off; check; cleanup; orfani",
     )
     ap.add_argument(
         "--force",
@@ -327,6 +533,8 @@ def main() -> int:
         return cmd_off()
     if a.comando == "on":
         return cmd_on()
+    if a.comando == "orfani":
+        return cmd_orfani()
     if a.comando == "check":
         return cmd_check(ignora=tuple(a.ignora_pid), del_run=a.del_run)
     return cmd_check(cleanup=True, force=a.force, ignora=tuple(a.ignora_pid))

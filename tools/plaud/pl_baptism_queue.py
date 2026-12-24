@@ -12,11 +12,14 @@ import re
 import sys
 from pathlib import Path
 
-_TOOLS = Path(__file__).resolve().parents[1]
-if str(_TOOLS) not in sys.path:
-    sys.path.insert(0, str(_TOOLS))
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.append(
+        str(Path(__file__).resolve().parent.parent)
+    )
+import dati_propri  # noqa: E402
 
-from sbk_config import is_own_name, is_owner_speaker  # noqa: E402
+
+_PEZZI_OWNER = dati_propri.carica("sb_plaud", "OWNER", "").split() or ["\x00"]
 
 RAW_DIR = (
     Path(os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data").expanduser()
@@ -189,7 +192,7 @@ def build_dossier(queue: list[dict], max_notes: int = 5) -> str:
             named_list = [
                 x
                 for x in (e.get("named") or [])
-                if not (is_own_name(x) or is_owner_speaker(x)) and not re.match(r"^U[A-Z0-9]{8,}$", x)
+                if _PEZZI_OWNER[-1].lower() not in x.lower() and not re.match(r"^U[A-Z0-9]{8,}$", x)
             ]
             named = ", ".join(named_list[:4]) or "—"
             out.append(f"- **{when}** ({dur:.0f}m) «{title}» · with (already named): {named}")

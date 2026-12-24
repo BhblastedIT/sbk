@@ -49,11 +49,11 @@ def pl(tmp_path, monkeypatch):
             "title": fn.replace(".json", ""),
             "category": "riunione",
             "total_segments": 2,
-            "segments": [{"attribution": "owner"}, {"attribution": "other"}],
+            "segments": [{"attribution": mod._ETICHETTA_TITOLARE}, {"attribution": "other"}],
             "speaker_map": {},
             "calendar_match": {"event": None, "attendees": []},
             "stats": {
-                "owner_segments": 1,
+                mod.CHIAVE_SEGMENTI_TITOLARE: 1,
                 "other_segments": 1,
                 "uncertain_segments": 0,
                 "avg_confidence": 0.9,

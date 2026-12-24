@@ -674,7 +674,21 @@ MEASUREMENT_PATTERNS = [
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    argparse.ArgumentParser(
+        description=F(
+            __doc__,
+            "Audits the NLP entity table (nlp/entities.parquet) for misclassified entities.",
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    ).parse_args()
     if not ENTITIES_PATH.exists():
         print(f"No entity table yet ({ENTITIES_PATH}). Run the NLP step first.", file=_sys.stderr)
         _sys.exit(1)

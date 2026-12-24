@@ -19,10 +19,11 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
+
 from sbk_config import (  # noqa: E402
     DATA_ROOT,
     KNOWLEDGE_ENTITIES_DIR,
-    OWN_ORG_ALIASES,
     OWN_ORG_NAMES,
     QUALITY_METRICS_DIR,
     acquire_pid_lock,
@@ -86,13 +87,20 @@ UNIQUE_ATTRS: set[str] = {
 _COMPANY_LISTS_FILE = DATA_ROOT / "common" / "company-lists.json"
 
 
-# Your own group of companies and their abbreviations: "organisations" in sbk.config.json
+# Your own group of companies and their abbreviations: own data and "organisations" in sbk.config.json
 # (names, aliases), unless <data root>/common/company-lists.json lists them. Empty by default.
-_OWN_GROUP_FALLBACK: set[str] = set(OWN_ORG_NAMES)
+_OWN_GROUP_FALLBACK: set[str] = set(
+    dati_propri.carica("l4-05-confidence-recal", "GRUPPO_FALLBACK", [], facoltativa=True)
+) | set(OWN_ORG_NAMES)
 
-_ABBREVIATION_MAP_FALLBACK: dict[str, str] = {
-    k.lower(): v.lower() for k, v in OWN_ORG_ALIASES.items()
-} | {v.lower(): v.lower() for v in OWN_ORG_ALIASES.values()}
+_GROUP_KEY: str = dati_propri.carica(
+    "l4-05-confidence-recal", "CHIAVE_GRUPPO", "own_group", facoltativa=True
+)
+
+
+_ABBREVIATION_MAP_FALLBACK: dict[str, str] = dati_propri.carica(
+    "l4-05-confidence-recal", "_ABBREVIATION_MAP_FALLBACK", {}
+)
 
 
 def _load_conflict_config() -> tuple[set[str], dict[str, str]]:
@@ -100,7 +108,7 @@ def _load_conflict_config() -> tuple[set[str], dict[str, str]]:
     if _COMPANY_LISTS_FILE.exists():
         try:
             data = json.loads(_COMPANY_LISTS_FILE.read_text(encoding="utf-8"))
-            group = set(data.get("own_group", []))
+            group = set(data.get(_GROUP_KEY, []))
             abbrev_raw = data.get("abbreviation_map", {})
 
             abbrev: dict[str, str] = {}

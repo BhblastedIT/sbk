@@ -1,0 +1,127 @@
+{
+ "id": "TQ00000000000000002B",
+ "title": "Punto sul bilancio",
+ "created": 1795010400000,
+ "duration": 1800,
+ "platform": "MS_TEAMS",
+ "languageCode": "it-IT",
+ "participants": [
+  {
+   "name": "Persona Tre",
+   "color": "#5b8def",
+   "analytics": {
+    "textLength": 0,
+    "speechDuration": 0
+   }
+  },
+  {
+   "name": "Utente Prova",
+   "color": "#5b8def",
+   "analytics": {
+    "textLength": 0,
+    "speechDuration": 0
+   }
+  }
+ ],
+ "transcript": {
+  "id": "tr00002B",
+  "createdAt": 1795010400900,
+  "tzOffset": -3600000,
+  "detectedLanguage": {
+   "id": 7,
+   "shortName": "it-IT"
+  },
+  "platform": "MS_TEAMS",
+  "userId": "utenteprova000000000000000000",
+  "meetingId2": "TQ00000000000000002B",
+  "devices": {},
+  "updatedAt": 1795012200000,
+  "blocks": [
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0000",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1795010423000,
+    "transcript": "Guardiamo insieme il bilancio trimestrale prima della chiusura.",
+    "version": 1795010423500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0001",
+    "messageVersion": 1,
+    "speakerName": "Persona Tre",
+    "tags": [],
+    "timestamp": 1795010463000,
+    "transcript": "Il fatturato cresce, ma le previsioni restano prudenti.",
+    "version": 1795010463500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0002",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1795010503000,
+    "transcript": "Gli investimenti tecnologici vanno ammortizzati diversamente.",
+    "version": 1795010503500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0003",
+    "messageVersion": 1,
+    "speakerName": "Persona Tre",
+    "tags": [],
+    "timestamp": 1795010543000,
+    "transcript": "Propongo un ammortamento quinquennale con verifiche semestrali.",
+    "version": 1795010543500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0004",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1795010583000,
+    "transcript": "Liquidità sufficiente per coprire stipendi e fornitori.",
+    "version": 1795010583500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0005",
+    "messageVersion": 1,
+    "speakerName": "Persona Tre",
+    "tags": [],
+    "timestamp": 1795010623000,
+    "transcript": "Preparo documentazione completa per il commercialista.",
+    "version": 1795010623500,
+    "deviceId": ""
+   },
+   {
+    "isPinned": false,
+    "isDeleted": false,
+    "messageId": "m0006",
+    "messageVersion": 1,
+    "speakerName": "Utente Prova",
+    "tags": [],
+    "timestamp": 1795010663000,
+    "transcript": "Allora aspettiamo osservazioni definitive entro mercoledì.",
+    "version": 1795010663500,
+    "deviceId": ""
+   }
+  ]
+ },
+ "downloaded_at": "2026-11-29T13:00:00.000000+00:00"
+}

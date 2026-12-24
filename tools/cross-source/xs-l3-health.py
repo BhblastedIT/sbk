@@ -1,7 +1,26 @@
 #!/usr/bin/env python3
-"""L3 health check, read-only: size and freshness of the vector index (sbk_chunks) per source against the expected
-freshness, and the state of the L3 files; --json for machines.
-"""
+""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 from __future__ import annotations
 

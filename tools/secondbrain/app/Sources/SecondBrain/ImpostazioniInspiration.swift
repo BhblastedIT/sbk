@@ -6,31 +6,11 @@ import SwiftUI
 
 
 
-struct ImpostazioniApp: View {
-    @Environment(Store.self) private var store
 
+
+struct ImpostazioniApp: View {
     var body: some View {
-        @Bindable var store = store
-        TabView(selection: $store.schedaImpostazioni) {
-            PannelloGenerali()
-                .tabItem { Label("General", systemImage: "gearshape") }
-                .tag(Store.schedaGenerali)
-            PannelloAvvisi()
-                .tabItem { Label("Alerts", systemImage: "bell") }
-                .tag(Store.schedaAvvisi)
-            PannelloImpostazioniCose()
-                .tabItem { Label(Sezione.cose.nome, systemImage: Sezione.cose.simbolo) }
-                .tag(Store.schedaAttivita)
-            PannelloImpostazioniInspiration()
-                .tabItem { Label(Sezione.inspiration.nome, systemImage: Sezione.inspiration.simbolo) }
-                .tag(Store.schedaInspiration)
-            PannelloPermessi()
-                .tabItem { Label("Permissions", systemImage: "hand.raised") }
-                .tag(Store.schedaPermessi)
-            PannelloAvanzate()
-                .tabItem { Label("Advanced", systemImage: "gearshape.2") }
-                .tag(Store.schedaAvanzate)
-        }
+        CorniceImpostazioni()
     }
 }
 
@@ -138,6 +118,7 @@ struct CambiaImpostazione: Codable, Hashable {
 
 struct PannelloImpostazioniInspiration: View {
     @Environment(Store.self) private var store
+    @Environment(\.nellaCornice) private var nellaCornice
 
     @State private var inCorso: String?
 
@@ -155,22 +136,35 @@ struct PannelloImpostazioniInspiration: View {
 
 
                     VStack(alignment: .leading, spacing: 18) {
-                        ForEach(imp.voci) { v in riga(v) }
+                        if nellaCornice {
+
+
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(imp.voci.enumerated()), id: \.element.id) { i, v in
+                                    if i > 0 { Separatore() }
+                                    rigaComune(v)
+                                }
+                            }
+                            .scheda(interno: 0)
+                        } else {
+                            ForEach(imp.voci) { v in riga(v) }
+                        }
                     }
-                    .padding(20)
+
+                    .padding(.horizontal, 20).padding(.bottom, 20).padding(.top, nellaCornice ? 4 : 20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if store.inspiration == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
 
-                Text(store.inspiration?.t("impostazioni_mancano", o: "Inspiration settings are not coming from the engine.")
+                Text(store.inspiration?.t("impostazioni_mancano", o: L.l("Le impostazioni di Inspiration non arrivano dal motore.", "Inspiration settings are not coming from the engine."))
                      ?? "")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 640, minHeight: 460)
+        .frame(minWidth: nellaCornice ? nil : 640, minHeight: nellaCornice ? nil : 460)
         .task { if store.inspiration == nil { await store.caricaInspiration(motivo: "impostazioni") } }
     }
 
@@ -202,6 +196,31 @@ struct PannelloImpostazioniInspiration: View {
         .opacity(toccabile ? 1 : 0.55)
     }
 
+
+
+    @ViewBuilder
+    private func rigaComune(_ v: VoceImpostazione) -> some View {
+        let toccabile = v.cambia != nil
+        RigaComune(nome: v.nome, frase: v.frase) {
+            HStack(spacing: Spazio.fratelli) {
+                if inCorso == v.chiave { ProgressView().controlSize(.small) }
+                controllo(v)
+                    .disabled(!toccabile || inCorso != nil)
+                    .accessibilityLabel(v.nome)
+            }
+        } sotto: {
+            if !v.da_chi_quando.isEmpty {
+                Text(v.da_chi_quando).font(Testo.minimo).foregroundStyle(.tertiary)
+            }
+            if let e = errore, e.chiave == v.chiave {
+                Text(e.testo).font(Testo.secondario).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
+        .opacity(toccabile ? 1 : 0.55)
+    }
+
     @ViewBuilder
     private func controllo(_ v: VoceImpostazione) -> some View {
         if v.numero {
@@ -224,7 +243,7 @@ struct PannelloImpostazioniInspiration: View {
 
     private func giorni(_ n: Int) -> String {
         let i = store.inspiration
-        let forma = n == 1 ? (i?.t("imp_giorno", o: "{n} day") ?? "{n} day") : (i?.t("imp_giorni", o: "{n} days") ?? "{n} days")
+        let forma = n == 1 ? (i?.t("imp_giorno", o: L.l("{n} giorno", "{n} day")) ?? L.l("{n} giorno", "{n} day")) : (i?.t("imp_giorni", o: L.l("{n} giorni", "{n} days")) ?? L.l("{n} giorni", "{n} days"))
         return forma.replacingOccurrences(of: "{n}", with: String(n))
     }
 

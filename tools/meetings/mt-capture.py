@@ -129,12 +129,12 @@ def _extract_date_from_path(file_path: Path) -> str:
 
 
 
-EXTRACTION_PROMPT = """Analyze this meeting transcript and extract the structured information.
+EXTRACTION_PROMPT = """Analyse this meeting transcript and extract the structured information.
 
 Transcript:
 {transcript}
 
-Known attendees (entity-map):
+Known participants (entity-map):
 {entity_hints}
 
 Return ONLY valid JSON (no markdown, no comments):
@@ -149,11 +149,11 @@ Return ONLY valid JSON (no markdown, no comments):
 }}
 
 Rules:
-- Resolve names using the known attendees whenever possible
-- If there is no explicit deadline for a follow-up, use null
+- Resolve the names using the known participants when possible
+- If you don't find an explicit deadline for a follow-up, put null
 - Key points: max 7, only the most important
-- Decisions: only decisions actually made, not proposals
-- Topics: 2-5 main subjects
+- Decisions: only decisions actually taken, not proposals
+- Topics: 2-5 main topics
 - Summary: short, factual, max 3 sentences"""
 
 
@@ -258,6 +258,9 @@ def capture_meeting(
         "key_points": extracted.get("key_points", []),
         "decisions": extracted.get("decisions", []),
         "follow_ups": extracted.get("follow_ups", []),
+
+
+
         "sentiment": extracted.get("sentiment", "neutral"),
         "topics": extracted.get("topics", []),
         "summary": extracted.get("summary", ""),
@@ -376,7 +379,11 @@ def main():
     parser.add_argument("--batch", action="store_true", help="Process all unprocessed transcripts")
     parser.add_argument("--list", action="store_true", help="List existing summaries")
     parser.add_argument(
-        "--provider", default="anthropic", help="LLM provider (anthropic/gemini/deepseek)"
+        "--provider",
+
+        choices=["anthropic"],
+        default="anthropic",
+        help="LLM provider (only anthropic since 3/12/2026)",
     )
     parser.add_argument("--model", default="", help="LLM model override")
     parser.add_argument("--limit", type=int, default=0, help="Max transcripts to process in batch")

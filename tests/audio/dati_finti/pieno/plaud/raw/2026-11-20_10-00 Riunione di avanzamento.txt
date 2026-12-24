@@ -1,0 +1,13 @@
+# ID: a1000000000000000000000000000001
+# Date: 2026-11-20
+# Duration: 45m
+
+[00:10 - 00:35] Speaker 1: Partiamo dal calendario editoriale e dalle campagne autunnali.
+[00:40 - 01:05] Speaker 2: Le campagne autunnali hanno bisogno di fotografie aggiornate.
+[01:10 - 01:35] Speaker 1: Prepariamo preventivi separati per stampa e distribuzione.
+[01:40 - 02:05] Speaker 2: Controllo magazzino domattina e confermo quantitativi precisi.
+[02:10 - 02:35] Speaker 1: Ricordiamoci della scadenza contrattuale con il fornitore principale.
+[02:40 - 03:05] Speaker 2: Telefono anche alla tipografia per verificare consegne puntuali.
+[03:10 - 03:35] Speaker 1: Serve una presentazione sintetica entro venerdì pomeriggio.
+[03:40 - 04:05] Speaker 2: Aggiungo grafici comparativi sulle vendite stagionali.
+[04:10 - 04:35] Speaker 1: Perfetto, chiudiamo qui e riprendiamo giovedì mattina.

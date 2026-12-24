@@ -5,12 +5,16 @@ index.
 """
 
 import argparse
+import hashlib
 import io
 import json
 import logging
+import queue
 import re
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -22,11 +26,12 @@ from googleapiclient.http import MediaIoBaseDownload
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
-from secrets_adapter import get_secret
+from secrets_adapter import SegretoNonLeggibile, get_secret
 
 from sbk_config import (
     DATA_ROOT,
     EMAILS_DIR,
+    get_last_run,
     mark_last_run,
     user_cfg,
 )
@@ -72,8 +77,6 @@ MAX_FILE_SIZE = 15 * 1024 * 1024
 
 log = logging.getLogger("gdrive-dl")
 
-import google_accesso  # noqa: E402
-
 
 
 
@@ -87,6 +90,9 @@ def get_known_accounts() -> dict[str, str]:
     return {}
 
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import dati_propri  # noqa: E402
+import google_accesso  # noqa: E402
 
 
 
@@ -107,7 +113,9 @@ _CARTELLA = "application/vnd.google-apps.folder"
 
 
 
-# default: photo/video folders only; extend from user config if needed
+
+
+# default: photo/video folders only
 _CARTELLE_VISIVE = (
     "foto",
     "photos",
@@ -115,10 +123,15 @@ _CARTELLE_VISIVE = (
     "videos",
 )
 
+
 # Accounts/drives treated as a "group": visual-material folders are skipped for them.
-# Defaults are empty; load the account prefixes and shared-drive names from user config.
-_PREFISSI_GRUPPO: tuple[str, ...] = ()
-_SPAZI_GRUPPO: tuple[str, ...] = ()
+# Read from your own data, empty when missing.
+_PREFISSI_GRUPPO: tuple[str, ...] = tuple(
+    dati_propri.carica("gd-l0-download", "PREFISSI_GRUPPO", [], facoltativa=True)
+)
+_SPAZI_GRUPPO: tuple[str, ...] = tuple(
+    dati_propri.carica("gd-l0-download", "SPAZI_GRUPPO", [], facoltativa=True)
+)
 
 
 def _cartella_visiva(nome: str) -> bool:
@@ -129,21 +142,58 @@ def _cartella_visiva(nome: str) -> bool:
 
 def _di_gruppo(account_name: str, batch_name: str) -> bool:
     ""
-    return any(account_name.startswith(p) for p in _PREFISSI_GRUPPO) or any(
+    return any(account_name.startswith(prefisso) for prefisso in _PREFISSI_GRUPPO) or any(
         batch_name.endswith(f"-sd-{nome}") for nome in _SPAZI_GRUPPO
     )
 
 
+class IndiceIllegibile(RuntimeError):
+    ""
+
+
+
+
+def _leggi_indice_generale() -> list:
+    ""
+    if not INDEX_FILE.exists():
+        return []
+    try:
+        dati = json.loads(INDEX_FILE.read_text())
+    except Exception as e:  # noqa: BLE001
+        raise IndiceIllegibile(
+            f"{INDEX_FILE} non si legge ({type(e).__name__}): Drive si ferma invece di riscaricare tutto; "
+            "once the index is repaired, the next run picks up again"
+        ) from e
+    if not isinstance(dati, list):
+        raise IndiceIllegibile(
+            f"{INDEX_FILE} non è un elenco ({type(dati).__name__}): Drive si ferma invece di riscaricare tutto"
+        )
+    return dati
+
+
 def _carica_indice_prima() -> None:
     ""
-    if _INDICE_PRIMA or not INDEX_FILE.exists():
+    if _INDICE_PRIMA:
         return
-    try:
-        for m in json.loads(INDEX_FILE.read_text()):
-            if isinstance(m, dict) and m.get("id"):
-                _INDICE_PRIMA[m["id"]] = m
-    except Exception as e:  # noqa: BLE001
-        log.warning(f"Previous index unreadable, re-downloading everything: {e}")
+    for m in _leggi_indice_generale():
+        if isinstance(m, dict) and m.get("id"):
+            _INDICE_PRIMA[m["id"]] = m
+
+
+def finestra_dal_giro_riuscito(
+    giorni: int, ultimo: datetime | None, ora: datetime | None = None
+) -> int:
+    ""
+
+
+
+
+    if giorni <= 0 or ultimo is None:
+        return giorni
+    ora = ora or (datetime.now(ultimo.tzinfo) if ultimo.tzinfo else datetime.now())
+    passati = (ora - ultimo).total_seconds() / 86400
+    servono = int(passati) + 2
+    return max(giorni, servono)
 
 
 def _filtro_data(days: int) -> str:
@@ -154,13 +204,26 @@ def _filtro_data(days: int) -> str:
     return f"modifiedTime > '{since.strftime('%Y-%m-%dT%H:%M:%S')}' and "
 
 
+def _voce_drive(conto: str) -> str | None:
+    ""
+
+
+
+
+    try:
+        return get_secret("sbk-gdrive", conto)
+    except SegretoNonLeggibile as e:
+        log.warning(e.riga_ripiego())
+        return None
+
+
 def get_credentials(account_name: str) -> Credentials:
     ""
-    raw = get_secret("sbk-gdrive", account_name)
+    raw = _voce_drive(account_name)
 
 
     if not raw and account_name != "default":
-        raw = get_secret("sbk-gdrive", "default")
+        raw = _voce_drive("default")
         if raw:
 
             data = json.loads(raw)
@@ -202,25 +265,89 @@ def build_service(account_name: str, email: str = ""):
 
 
 
-def _con_ritentativi(chiamata, attese=(5, 15, 45, 90, 180)):
+import da_riprendere as DR  # noqa: E402
+import google_ritentativi as GR  # noqa: E402
+
+
+def _con_ritentativi(chiamata, attese=GR.ATTESE_S, *, su_ritmo=None):
     ""
 
 
 
 
-    for i, attesa in enumerate((*attese, None)):
-        try:
-            return chiamata()
-        except HttpError as e:
-            stato = getattr(getattr(e, "resp", None), "status", 0)
-            if attesa is None or not (stato == 429 or 500 <= int(stato or 0) < 600):
-                raise
-            log.warning(f"  Google answered {stato}, retrying in {attesa} s (attempt {i + 2})")
-            time.sleep(attesa)
+
+
+
+
+
+
+    def ripeti(e: BaseException) -> bool:
+        if su_ritmo is not None and GR.di_ritmo(e):
+            su_ritmo()
+        return GR.da_ripetere(e)
+
+    return GR.con_tentativi(
+        chiamata,
+        attese=attese,
+        dormi=lambda s: time.sleep(s),
+        da_ripetere=ripeti,
+        avvisa=lambda r: log.warning(f"  {r}"),
+    )
+
 
 
 
 _DRIVE_FALLITE: list[str] = []
+
+_DRIVE_RIMASTE: dict[str, tuple[str, str, bool]] = {}
+
+_DRIVE_DA_RIPRENDERE: set[str] = set()
+
+_DRIVE_LETTE: set[str] = set()
+
+
+_DRIVE_VISTE: set[str] = set()
+_ACCOUNT_CON_ELENCO: set[str] = set()
+
+PERCHE_NON_SI_VEDE = "non_si_vede_piu"
+
+_ELENCHI_LETTI = [0]
+
+_CONTI = {"davanti": 0, "scaricati": 0, "invariati": 0, "richiesti_di_nuovo": 0}
+
+
+def impronta_sul_disco(prima: dict | None) -> str | None:
+    ""
+    if not prima or not prima.get("downloaded") or not prima.get("local_path"):
+        return None
+    percorso = Path(prima["local_path"])
+    if not percorso.is_file():
+        return None
+    try:
+        return _md5_del_file(percorso)
+    except OSError:
+        return None
+
+
+def riscaricato_uguale(impronta_prima: str | None, result: dict) -> bool:
+    ""
+
+
+
+
+
+    if not impronta_prima or not result.get("downloaded") or not result.get("local_path"):
+        return False
+    try:
+        return _md5_del_file(Path(result["local_path"])) == impronta_prima
+    except OSError:
+        return False
+
+
+
+FONTE = "gdrive"
+PASSO = "gdrive"
+TIPO_CARTELLA = "cartella_condivisa"
 
 
 def list_files(service, query: str, page_size: int = 100, drive_id: str | None = None) -> list:
@@ -233,7 +360,7 @@ def list_files(service, query: str, page_size: int = 100, drive_id: str | None =
     page_token = None
 
     fields = (
-        "nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime, "
+        "nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime, md5Checksum, "
         "owners, sharingUser, shared, parents, webViewLink, trashed, driveId)"
     )
 
@@ -261,6 +388,7 @@ def list_files(service, query: str, page_size: int = 100, drive_id: str | None =
         if not page_token:
             break
 
+    _ELENCHI_LETTI[0] += 1
     return files
 
 
@@ -272,7 +400,7 @@ def list_shared_drives(service) -> list[dict]:
         params = {"pageSize": 100}
         if page_token:
             params["pageToken"] = page_token
-        resp = service.drives().list(**params).execute()
+        resp = _con_ritentativi(lambda params=params: service.drives().list(**params).execute())
         drives.extend(resp.get("drives", []))
         page_token = resp.get("nextPageToken")
         if not page_token:
@@ -321,9 +449,9 @@ def get_file_path(
             break
         if current == drive_id:
             try:
-                base = (
-                    service.drives().get(driveId=drive_id, fields="name").execute().get("name", "")
-                )
+                base = _con_ritentativi(
+                    lambda: service.drives().get(driveId=drive_id, fields="name").execute()
+                ).get("name", "")
             except HttpError:
                 base = ""
             _cache[current] = base
@@ -350,7 +478,13 @@ def get_file_path(
 
 
 def download_file(
-    service, file_meta: dict, output_dir: Path, *, include_media: bool = False, max_size: int = 0
+    service,
+    file_meta: dict,
+    output_dir: Path,
+    *,
+    include_media: bool = False,
+    max_size: int = 0,
+    su_ritmo=None,
 ) -> dict:
     ""
     file_id = file_meta["id"]
@@ -366,6 +500,7 @@ def download_file(
         "size": size,
         "createdTime": file_meta.get("createdTime", ""),
         "modifiedTime": file_meta.get("modifiedTime", ""),
+        "md5Checksum": file_meta.get("md5Checksum") or None,
         "owners": [o.get("emailAddress", "") for o in file_meta.get("owners", [])],
         "webViewLink": file_meta.get("webViewLink", ""),
         "downloaded": False,
@@ -417,7 +552,7 @@ def download_file(
         for attempt in range(3):
             try:
                 request = service.files().export_media(fileId=file_id, mimeType=export_mime)
-                content = request.execute()
+                content = _con_ritentativi(request.execute, su_ritmo=su_ritmo)
 
                 if isinstance(content, bytes):
                     out_path.write_bytes(content)
@@ -434,7 +569,8 @@ def download_file(
                     break
                 else:
                     result["skip_reason"] = f"error: {e.resp.status}"
-                    log.warning(f"Export failed for {name}: {e}")
+                    log.warning(f"Export failed for {name}: {GR.parola_errore(e)}")
+                    break
             except Exception as e:
                 if attempt < 2:
                     log.warning(f"Retry {attempt + 1}/3 for {name}: {e}")
@@ -457,7 +593,7 @@ def download_file(
                 downloader = MediaIoBaseDownload(fh, request)
                 done = False
                 while not done:
-                    _, done = downloader.next_chunk()
+                    _, done = _con_ritentativi(downloader.next_chunk)
 
                 out_path.write_bytes(fh.getvalue())
                 result["downloaded"] = True
@@ -551,6 +687,8 @@ def run_all_mine(service, dry_run: bool, account_name: str, **dl_opts):
 
 
 
+
+
 def _large_shared_drives() -> frozenset[str]:
     """Shared drives with heavier files: sbk.config.json gdrive.large_shared_drives (exact names)."""
     nomi = user_cfg("gdrive.large_shared_drives", [])
@@ -562,16 +700,23 @@ def _large_shared_drives() -> frozenset[str]:
 # Their files may be up to --max-size-mb-large MB; empty list = the option has no effect.
 DRIVE_PIU_GRANDI: frozenset[str] = _large_shared_drives()
 MAX_GRANDI_B = 0
+_DRIVE_GRANDI_A_PAROLE = "the drives with the larger limit"
+_VISIVO_DI = ""
 
 
 def run_shared_drives(service, days: int, dry_run: bool, account_name: str, **dl_opts):
     ""
     drives = list_shared_drives(service)
+
+    _DRIVE_VISTE.update(d.get("id") for d in drives if d.get("id"))
+    _ACCOUNT_CON_ELENCO.add(account_name)
     if not drives:
         log.info(f"[{account_name}] No Shared Drives found")
         return
 
     log.info(f"[{account_name}] Found {len(drives)} Shared Drives")
+
+    drives = sorted(drives, key=lambda d: d.get("id") not in _DRIVE_DA_RIPRENDERE)
 
     for drive in drives:
         drive_name = drive["name"]
@@ -589,11 +734,14 @@ def run_shared_drives(service, days: int, dry_run: bool, account_name: str, **dl
         try:
             files = list_files(service, query, drive_id=drive_id)
         except HttpError as e:
-            log.error(f"  Cannot access {drive_name}: {e}")
+
+            log.error(f"  Cannot access {drive_name}: {GR.parola_errore(e)}")
 
             _DRIVE_FATTE.discard(drive_id)
             _DRIVE_FALLITE.append(drive_name)
+            _DRIVE_RIMASTE[drive_id] = (account_name, GR.parola_errore(e), GR.di_ritmo(e))
             continue
+        _DRIVE_LETTE.add(drive_id)
 
         log.info(f"  [{drive_name}] {len(files)} files modified in last {days or 'ALL'} days")
 
@@ -658,12 +806,8 @@ def _salva_indici(index: list, index_path: Path) -> None:
     tmp.write_text(json.dumps(index, indent=2, default=str))
     tmp.rename(index_path)
 
-    master = []
-    if INDEX_FILE.exists():
-        try:
-            master = json.loads(INDEX_FILE.read_text())
-        except Exception:
-            pass
+
+    master = _leggi_indice_generale()
     posizione = {m["id"]: j for j, m in enumerate(master) if isinstance(m, dict) and m.get("id")}
     for item in index:
         j = posizione.get(item["id"])
@@ -676,6 +820,145 @@ def _salva_indici(index: list, index_path: Path) -> None:
     tmp.write_text(json.dumps(master, indent=2, default=str))
     tmp.rename(INDEX_FILE)
     log.info(f"Master index: {len(master)} total files tracked")
+
+
+
+
+
+
+SALVA_INDICE_OGNI_S = 600
+
+
+def e_ora_di_salvare(ultimo: float, adesso: float) -> bool:
+    ""
+    return adesso - ultimo >= SALVA_INDICE_OGNI_S
+
+
+class Esportazioni:
+    ""
+
+
+
+
+
+
+
+    def __init__(self, insieme: int = 1) -> None:
+        self.insieme = max(1, int(insieme))
+        self.ritmo = 0
+        self._lucchetto = threading.Lock()
+
+    def segna_ritmo(self) -> None:
+        with self._lucchetto:
+            self.ritmo += 1
+            if self.insieme > 1:
+                log.warning(
+                    f"Google asked to slow down: the document exports go back to one at a time "
+                    f"(erano {self.insieme} insieme)"
+                )
+                self.insieme = 1
+
+
+_ESPORTAZIONI = Esportazioni(1)
+
+
+_FABBRICA_SERVIZIO = None
+
+_SERVIZI_IN_PIU: list = []
+
+
+def _da_esportare(f: dict) -> bool:
+    return f.get("mimeType") in EXPORT_MAP and not f.get("trashed")
+
+
+def _servizi_per(n: int) -> list:
+    ""
+
+    while _FABBRICA_SERVIZIO is not None and len(_SERVIZI_IN_PIU) < n:
+        try:
+            s = _FABBRICA_SERVIZIO()
+
+        except Exception as e:  # noqa: BLE001
+            log.warning(f"Extra service for the exports not done ({type(e).__name__})")
+            s = None
+        if s is None:
+            break
+        _SERVIZI_IN_PIU.append(s)
+    return _SERVIZI_IN_PIU[:n]
+
+
+def _esporta_insieme(service, gruppo: list, output_dir: Path, **opts) -> list[dict]:
+    ""
+
+    n = min(len(gruppo), _ESPORTAZIONI.insieme)
+    servizi = _servizi_per(n) if n > 1 else []
+    if len(servizi) < 2:
+        return [
+            download_file(service, f, output_dir, su_ritmo=_ESPORTAZIONI.segna_ritmo, **opts)
+            for f in gruppo
+        ]
+    liberi: queue.Queue = queue.Queue()
+    for s in servizi:
+        liberi.put(s)
+
+    def una(f: dict) -> dict:
+
+        s = liberi.get()
+        try:
+            if _ESPORTAZIONI.insieme == 1:
+                with _UNA_ALLA_VOLTA:
+                    return download_file(
+                        s, f, output_dir, su_ritmo=_ESPORTAZIONI.segna_ritmo, **opts
+                    )
+            return download_file(s, f, output_dir, su_ritmo=_ESPORTAZIONI.segna_ritmo, **opts)
+        finally:
+            liberi.put(s)
+
+    with ThreadPoolExecutor(max_workers=len(servizi)) as pool:
+        return list(pool.map(una, gruppo))
+
+
+
+_UNA_ALLA_VOLTA = threading.Lock()
+
+
+def _md5_del_file(percorso: Path) -> str:
+    ""
+    h = hashlib.md5()
+    with open(percorso, "rb") as fh:
+        while pezzo := fh.read(1 << 20):
+            h.update(pezzo)
+    return h.hexdigest()
+
+
+def stesso_contenuto_sul_disco(prima: dict | None, f: dict) -> bool:
+    ""
+
+
+    md5 = f.get("md5Checksum")
+    if not md5 or f.get("mimeType") in EXPORT_MAP:
+        return False
+    if not prima or not prima.get("downloaded") or not prima.get("local_path"):
+        return False
+    percorso = Path(prima["local_path"])
+    if not percorso.is_file():
+        return False
+    try:
+        return _md5_del_file(percorso) == md5
+    except OSError:
+        return False
+
+
+def voce_con_data_nuova(prima: dict, f: dict) -> dict:
+    ""
+
+    voce = dict(prima)
+    voce["modifiedTime"] = f.get("modifiedTime", "")
+    voce["md5Checksum"] = f.get("md5Checksum")
+    voce["name"] = f.get("name", voce.get("name"))
+    if f.get("size") is not None:
+        voce["size"] = int(f["size"])
+    return voce
 
 
 def _download_batch(
@@ -699,10 +982,57 @@ def _download_batch(
     ultimo_salvataggio = time.monotonic()
 
     invariati = 0
+
+    uguali_md5 = 0
+
+    richiesti = 0
+
+    impronte_prima: dict[str, str] = {}
     gia_fatti = 0
+    di_archivio = 0
     cartelle = _mappa_cartelle(files)
-    gruppo = _di_gruppo(account_name, batch_name)
+    del_gruppo = _di_gruppo(account_name, batch_name)
     visivi_gruppo = 0
+    opts = {"include_media": include_media, "max_size": max_size}
+
+    in_attesa: list = []
+
+    def dopo(f: dict, result: dict) -> None:
+        nonlocal downloaded, skipped, ultimo_salvataggio, richiesti
+        if riscaricato_uguale(impronte_prima.pop(f["id"], None), result):
+            richiesti += 1
+
+
+        try:
+            result["folder_path"] = get_file_path(service, f, _PATH_CACHE, cartelle)
+            result["folder_path_v"] = PERCORSO_V
+        except Exception:
+            result["folder_path"] = ""
+
+        result["account"] = account_name
+        index.append(result)
+
+        if result["downloaded"]:
+            downloaded += 1
+            log.info(f"  OK: {f['name']}")
+        else:
+            skipped += 1
+
+
+
+
+
+        if e_ora_di_salvare(ultimo_salvataggio, time.monotonic()):
+            _salva_indici(index, index_path)
+            ultimo_salvataggio = time.monotonic()
+
+    def esporta_le_attese() -> None:
+        for g, r in zip(
+            in_attesa, _esporta_insieme(service, in_attesa, output_dir, **opts), strict=True
+        ):
+            dopo(g, r)
+        in_attesa.clear()
+
     for i, f in enumerate(files):
         name = f["name"]
 
@@ -736,49 +1066,70 @@ def _download_batch(
             invariati += 1
             continue
 
-        if gruppo and f.get("mimeType") != _CARTELLA:
+        if stesso_contenuto_sul_disco(prima, f):
+
+
+            voce = voce_con_data_nuova(prima, f)
+
+
+
+
+            try:
+                voce["folder_path"] = get_file_path(service, f, _PATH_CACHE, cartelle)
+                voce["folder_path_v"] = PERCORSO_V
+
+            except Exception:  # noqa: BLE001
+                pass
+            index.append(voce)
+            invariati += 1
+            uguali_md5 += 1
+            continue
+
+        if del_gruppo and f.get("mimeType") != _CARTELLA:
             percorso = get_file_path(service, f, _PATH_CACHE, cartelle)
             if any(_cartella_visiva(parte) for parte in percorso.split("/")):
                 visivi_gruppo += 1
                 continue
 
+        if impronta := impronta_sul_disco(prima):
+            impronte_prima[f["id"]] = impronta
+
+        if _ESPORTAZIONI.insieme > 1 and _da_esportare(f):
+            in_attesa.append(f)
+            if len(in_attesa) >= _ESPORTAZIONI.insieme:
+                esporta_le_attese()
+            continue
+        if in_attesa:
+
+            esporta_le_attese()
+
         result = download_file(
-            service, f, output_dir, include_media=include_media, max_size=max_size
+            service,
+            f,
+            output_dir,
+            su_ritmo=_ESPORTAZIONI.segna_ritmo,
+            **opts,
         )
+        dopo(f, result)
 
-
-
-        try:
-            result["folder_path"] = get_file_path(service, f, _PATH_CACHE, cartelle)
-            result["folder_path_v"] = PERCORSO_V
-        except Exception:
-            result["folder_path"] = ""
-
-        result["account"] = account_name
-        index.append(result)
-
-        if result["downloaded"]:
-            downloaded += 1
-            log.info(f"  OK: {name}")
-        else:
-            skipped += 1
-
-
-
-
-
-        if time.monotonic() - ultimo_salvataggio >= 60:
-            _salva_indici(index, index_path)
-            ultimo_salvataggio = time.monotonic()
-
+    if in_attesa:
+        esporta_le_attese()
     _salva_indici(index, index_path)
+    _CONTI["davanti"] += total - gia_fatti - di_archivio
+    _CONTI["scaricati"] += downloaded
+    _CONTI["invariati"] += invariati
+    _CONTI["richiesti_di_nuovo"] += richiesti
     log.info(
         f"\n[{account_name}] Done: {downloaded} downloaded, {invariati} unchanged, "
         f"{skipped} skipped, {gia_fatti} already seen by another account"
     )
+    if uguali_md5:
+        log.info(
+            f"[{account_name}] {uguali_md5} files with the new date and the same md5 not downloaded again (among the unchanged)"
+        )
     if visivi_gruppo:
         log.info(
-            f"[{account_name}] {visivi_gruppo} group visual-material files not downloaded "
+            f"[{account_name}] {visivi_gruppo} files of visual material{_VISIVO_DI} not downloaded "
             "(photo/video folders)"
         )
     log.info(f"Index saved: {index_path}")
@@ -787,11 +1138,15 @@ def _download_batch(
 
 
 
+
+_ESEMPIO_ACCOUNT = "work, personal"
+
+
 def main():
     parser = argparse.ArgumentParser(description="Google Drive downloader — SBK")
     parser.add_argument(
         "--account",
-        help="Label of one account (e.g. work). Omit to run every account in emails/accounts.json.",
+        help=f"Label of one account (e.g. {_ESEMPIO_ACCOUNT}). Omit to run every account in emails/accounts.json.",
     )
     parser.add_argument(
         "--mode",
@@ -828,7 +1183,19 @@ def main():
     )
     # Older Italian name, kept as a hidden alias.
     parser.add_argument("--max-size-mb-grandi", type=int, dest="max_size_mb_grandi", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--esportazioni-insieme",
+        type=int,
+        default=1,
+        help="how many Google documents are exported together (1 = one at a time); at the first rate 403 it goes back to 1",
+    )
     args = parser.parse_args()
+    global _FABBRICA_SERVIZIO
+    _ESPORTAZIONI.insieme = max(1, args.esportazioni_insieme)
+
+
+
+    soglia = args.days
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -850,12 +1217,19 @@ def main():
         log.error("No account in emails/accounts.json")
         sys.exit(1)
     _carica_indice_prima()
+
+    _DRIVE_DA_RIPRENDERE.update(v.chiave for v in DR.leggi(FONTE, passo=PASSO))
+    if _DRIVE_DA_RIPRENDERE:
+        log.info(f"To resume from the previous run: {len(_DRIVE_DA_RIPRENDERE)} shared folders")
     falliti: list[str] = []
+
+    riusciti: list[str] = []
 
     for account_name in accounts:
         log.info(f"\n{'=' * 60}")
         log.info(f"Account: {account_name}")
         log.info(f"{'=' * 60}")
+        args.days = finestra_dell_account(soglia, account_name)
 
         atteso = known.get(account_name, "")
         service = build_service(account_name, atteso)
@@ -877,6 +1251,10 @@ def main():
             log.error(f"{account_name}: service belongs to {email}, expected {atteso}: skipped")
             falliti.append(account_name)
             continue
+
+
+        _SERVIZI_IN_PIU.clear()
+        _FABBRICA_SERVIZIO = lambda a=account_name, e=atteso: build_service(a, e)  # noqa: E731
 
         dl_opts = {
             "include_media": args.include_media,
@@ -902,16 +1280,145 @@ def main():
             run_shared_drives(service, args.days, args.dry_run, account_name, **dl_opts)
         elif args.mode == "shared-with-me":
             run_shared_with_me(service, args.days, args.dry_run, account_name, **dl_opts)
+        riusciti.append(account_name)
 
-    if _DRIVE_FALLITE:
-        log.error(
-            f"Shared Drives not read (will resume on the next run): {', '.join(_DRIVE_FALLITE)}"
+    if _ESPORTAZIONI.ritmo:
+        log.warning(
+            f"Google rate errors in the document exports: {_ESPORTAZIONI.ritmo}"
         )
-    if falliti or _DRIVE_FALLITE:
-        log.error(f"Accounts with errors (not marked): {', '.join(falliti) or '-'}")
-        sys.exit(1)
-    if not args.dry_run:
+    sys.exit(chiudi_il_giro(falliti, dry_run=args.dry_run, riusciti=riusciti))
+
+
+def marca_dell_account(account_name: str) -> str:
+    ""
+
+
+    return f"{FONTE}-{account_name}"
+
+
+def finestra_dell_account(soglia: int, account_name: str) -> int:
+    ""
+
+    ultimo = get_last_run(marca_dell_account(account_name)) or get_last_run(FONTE)
+    giorni = finestra_dal_giro_riuscito(soglia, ultimo)
+    if giorni != soglia:
+        print(
+            f"Window widened: {giorni} days instead of {soglia}, since the last successful Drive run "
+            f"for {account_name}",
+            flush=True,
+        )
+    return giorni
+
+
+def _voci_rimaste() -> list:
+    ""
+    return [
+        DR.Voce(
+            fonte=FONTE,
+            tipo=TIPO_CARTELLA,
+            chiave=drive_id,
+            passo=PASSO,
+            contesto={"account": account},
+            errore=parola,
+        )
+        for drive_id, (account, parola, _ritmo) in _DRIVE_RIMASTE.items()
+        if drive_id not in _DRIVE_LETTE
+    ]
+
+
+def _sparite() -> list[str]:
+    ""
+
+
+    if not _ACCOUNT_CON_ELENCO:
+        return []
+    out = []
+    for v in DR.leggi(FONTE, passo=PASSO):
+        if (
+            v.tipo != TIPO_CARTELLA
+            or v.chiave not in _DRIVE_DA_RIPRENDERE
+            or v.chiave in _DRIVE_VISTE
+        ):
+            continue
+        chi = v.contesto.get("account", "")
+        if chi and chi not in _ACCOUNT_CON_ELENCO:
+            continue
+        out.append(v.chiave)
+    return out
+
+
+def chiudi_il_giro(falliti: list[str], *, dry_run: bool, riusciti: list[str] = ()) -> int:
+    ""
+
+
+
+
+
+
+
+
+
+    rimaste = _voci_rimaste()
+    if not dry_run:
+        DR.chiudi(
+            FONTE,
+            [(TIPO_CARTELLA, d) for d in _DRIVE_DA_RIPRENDERE & _DRIVE_LETTE],
+            passo=PASSO,
+        )
+        DR.aggiungi(FONTE, rimaste)
+        sparite = [] if falliti else _sparite()
+        if sparite:
+            DR.togli(
+                FONTE, [(TIPO_CARTELLA, d) for d in sparite], passo=PASSO, perche=PERCHE_NON_SI_VEDE
+            )
+            log.warning(
+                f"No longer visible: {len(sparite)} "
+                f"{'cartella condivisa' if len(sparite) == 1 else 'cartelle condivise'} da riprendere, "
+                f"tolte dalle voci da riprendere"
+            )
+    di_ritmo = sum(1 for v in rimaste if _DRIVE_RIMASTE[v.chiave][2])
+    altre = len(rimaste) - di_ritmo
+    if di_ritmo:
+        log.warning(
+            f"Da riprendere per il ritmo di Google: {di_ritmo} "
+            f"{'cartella condivisa' if di_ritmo == 1 else 'cartelle condivise'}, si leggono per prime al prossimo giro"
+        )
+    if altre:
+        log.warning(
+            f"Da riprendere dopo un errore di Google: {altre} "
+            f"{'cartella condivisa' if altre == 1 else 'cartelle condivise'}, si riprovano al prossimo giro"
+        )
+    if not dry_run:
+        try:
+            import conto_lavoro
+
+            conto_lavoro.scrivi(
+                conto_lavoro.Conto(
+                    "file",
+                    fatti=_CONTI["scaricati"],
+                    davanti=_CONTI["davanti"],
+                    invariati=_CONTI["invariati"],
+                    da_riprendere=len(rimaste),
+                    richiesti_di_nuovo=_CONTI["richiesti_di_nuovo"],
+                )
+            )
+        except (ImportError, ValueError):
+            pass
+    nessun_elenco = bool(rimaste and not _ELENCHI_LETTI[0])
+    if not dry_run and not nessun_elenco:
+
+
+        for account_name in riusciti:
+            mark_last_run(marca_dell_account(account_name))
+    if falliti:
+        log.error(f"Accounts with errors (no Drive mark): {', '.join(falliti)}")
+        return 1
+    if nessun_elenco:
+        log.error("No Drive listing read: the step read nothing (no mark)")
+        return 1
+    if not dry_run:
         mark_last_run("gdrive")
+    return 0
 
 
 from pipeline_decorator import pipeline_step
@@ -919,7 +1426,12 @@ from pipeline_decorator import pipeline_step
 
 @pipeline_step(name="l0-gdrive-download", source="gdrive", stage="l0", mark_run=False)
 def run():
-    main()
+    try:
+        main()
+    except IndiceIllegibile as e:
+
+        log.error(f"⛔ {e}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

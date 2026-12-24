@@ -55,36 +55,6 @@ artifacts:
 
   # --- Additional entries ---
 
-  bankco-ledger:
-    path: finance/bankco-ledger.parquet
-    tier: 1
-    domain: finance
-    inventory_class: curated
-    rebuild_class: rebuildable
-    schema:
-      columns:
-        message_id: str
-        account: str
-        date: datetime
-        direction: str
-        amount: float
-        currency: str
-        counterparty: str
-        description: str
-        subject: str
-        source_domain: str
-    sanity:
-      min_rows: 1
-      max_drop_pct: 20.0
-      sentinels:
-        - column: message_id
-          min_non_null_pct: 99.0
-        - column: date
-          min_non_null_pct: 90.0
-        - column: amount
-          min_non_null_pct: 40.0
-      quota:
-        min_present: 2
 
   receipts-email:
     path: finance/receipts.parquet
@@ -116,69 +86,6 @@ artifacts:
       quota:
         min_present: 2
 
-  dataroomco-activity:
-    path: dealrooms/dataroomco-activity.parquet
-    tier: 1
-    domain: dealrooms
-    inventory_class: curated
-    rebuild_class: rebuildable
-    schema:
-      columns:
-        message_id: str
-        account: str
-        date: datetime
-        actor: str
-        action: str
-        room: str
-        document: str
-        subject: str
-        source_domain: str
-    sanity:
-      min_rows: 1
-      max_drop_pct: 20.0
-      sentinels:
-        - column: message_id
-          min_non_null_pct: 99.0
-        - column: action
-          min_non_null_pct: 95.0
-        - column: date
-          min_non_null_pct: 90.0
-      quota:
-        min_present: 2
 
-  partner-docs:
-    # Path relative to sbk_config.DATA_ROOT
-    path: partner/docs.parquet
-    tier: 1
-    domain: partner
-    # filtered L0 copies + document extraction: rebuildable by re-harvesting the source folder
-    inventory_class: derived
-    rebuild_class: rebuildable
-    schema:
-      columns:
-        path: str
-        filename: str
-        ext: str
-        size_bytes: int
-        sha256: str
-        mtime: str
-        title: str
-        text: str
-        num_lines: int
-        num_chars: int
-        harvested_at: str
-    sanity:
-      # 1 = a real harvest has at least one doc; a legitimately empty harvest
-      # (no raw, no prior artifact) is short-circuited to empty_confirmed
-      # BEFORE the guard, so min_rows does not block it.
-      min_rows: 1
-      max_drop_pct: 50.0
-      sentinels:
-        - column: path
-          min_non_null_pct: 100.0
-        - column: sha256
-          min_non_null_pct: 100.0
-        - column: filename
-          min_non_null_pct: 100.0
-      quota:
-        min_present: 2
+
+

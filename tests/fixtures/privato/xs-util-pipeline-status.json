@@ -1,0 +1,27 @@
+{
+ "SPREADSHEET_ID": "foglio_esempio_00000000000000000000000000000",
+ "LISTE_CRM": {
+  "L0.12": [
+   "Attio List Esempio Uno",
+   "list-esempio-uno.parquet"
+  ],
+  "L0.13": [
+   "Attio List Esempio Due",
+   "list-esempio-due.parquet"
+  ],
+  "L0.15": [
+   "Attio List Esempio Tre",
+   "list-esempio-tre.parquet"
+  ]
+ },
+ "LISTE_CRM_IN_PIU": {
+  "L0.14": [
+   "Attio List Sample Four",
+   "list-sample-four.parquet"
+  ],
+  "L0.16": [
+   "Attio List Sample Five",
+   "list-sample-five.parquet"
+  ]
+ }
+}

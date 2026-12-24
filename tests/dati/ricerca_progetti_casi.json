@@ -1,0 +1,93 @@
+{
+  "versione": 1,
+  "scritto": "Attese scritte prima del primo giro della ricerca, prima che esistesse una funzione da provare. Nomi, aziende e persone sono inventati.",
+  "come_si_legge": [
+    "indice ha la forma che il motore manda all'app: progetti con i, id, codice, nome, a_vista, stato, padre; fonti con p (la posizione del progetto in progetti), campo, etichetta, testo, forza, e tipo per le entità.",
+    "campo vale codice (un codice passato), nome_passato, alias, campo (una voce letta della scheda, etichetta col nome della voce), pagina (titolo e descrizione di una pagina legata, etichetta col titolo), cartella (nome della cartella senza la data), task, entita (scheda del KB legata, etichetta col nome).",
+    "(15/12/2026, G2) campo vale anche numero_prima, il numero del progetto nel registro di prima, a parte dal codice.",
+    "forza 1 per un legame forte, 0.6 per uno debole.",
+    "fuori_indice sono i progetti che il motore non mette mai nell'indice (un riservato e un suo figlio): servono a chi prova il costruttore dell'indice, e nessun caso li deve rendere.",
+    "Ogni caso ha q (la domanda come la scrive chi cerca). Con atteso ed entro il progetto atteso esce in una posizione da 1 a entro. Con campo il perché del progetto atteso nomina quel campo. Con mai nessuno di quei progetti esce. Con vuoto la ricerca non rende niente."
+  ],
+  "indice": {
+    "versione": 1,
+    "progetti": [
+      {"i": 0, "id": "caso000001", "codice": "PRJ-3", "nome": "Term sheet Esempiotti", "a_vista": true, "stato": "aperto", "padre": null},
+      {"i": 1, "id": "caso000002", "codice": "PRJ-4", "nome": "Report acquisizione di marzo", "a_vista": true, "stato": "aperto", "padre": null},
+      {"i": 2, "id": "caso000003", "codice": "ALT-7", "nome": "Motore dell'audit dei negozi", "a_vista": true, "stato": "aperto", "padre": null},
+      {"i": 3, "id": "caso000004", "codice": "PRJ-5", "nome": "Uscita dalla società di logistica", "a_vista": true, "stato": "aperto", "padre": null},
+      {"i": 4, "id": "caso000005", "codice": "PRJ-9", "nome": "Sito del vivaio", "a_vista": true, "stato": "aperto", "padre": null},
+      {"i": 5, "id": "caso000006", "codice": "ALT-8", "nome": "Capannone nuovo", "a_vista": true, "stato": "aperto", "padre": null},
+      {"i": 6, "id": "caso000007", "codice": "ALT-8.1", "nome": "Macchina del caffè dell'ufficio", "a_vista": true, "stato": "aperto", "padre": "caso000006"},
+      {"i": 7, "id": "caso000008", "codice": "PRJ-11", "nome": "Bando Smart Fabbrica", "a_vista": true, "stato": "aperto", "padre": null},
+      {"i": 8, "id": "caso000009", "codice": "PRJ-12", "nome": "Primo sito della cantina", "a_vista": false, "stato": "chiuso", "padre": null},
+      {"i": 9, "id": "caso000010", "codice": "PRJ-13", "nome": "Vivaio", "a_vista": true, "stato": "aperto", "padre": null}
+    ],
+    "fonti": [
+      {"p": 0, "campo": "nome_passato", "etichetta": null, "testo": "Term sheet Esempiotti (socio nella minuteria)", "forza": 1.0},
+      {"p": 0, "campo": "pagina", "etichetta": "Indice", "testo": "Indice . Il piano operativo con Due Cì Minuteria, i numeri e la quota", "forza": 0.6},
+      {"p": 0, "campo": "entita", "etichetta": "2C Minuteria", "testo": "2C Minuteria", "forza": 0.6, "tipo": "azienda"},
+      {"p": 0, "campo": "campo", "etichetta": "Dove si arriva", "testo": "Un accordo firmato con i numeri della quota", "forza": 1.0},
+      {"p": 1, "campo": "campo", "etichetta": "Dove si arriva", "testo": "Il report mensile per il consiglio", "forza": 1.0},
+      {"p": 2, "campo": "pagina", "etichetta": "Sesto giro", "testo": "Sesto giro . La mail di Due Cì sul preventivo del sesto giro", "forza": 0.6},
+      {"p": 2, "campo": "task", "etichetta": "Rileggere i punti del sesto giro", "testo": "Rileggere i punti del sesto giro", "forza": 1.0},
+      {"p": 3, "campo": "campo", "etichetta": "Dove si arriva", "testo": "Cedere la quota del socio e chiudere la partecipazione", "forza": 1.0},
+      {"p": 4, "campo": "nome_passato", "etichetta": null, "testo": "Sito del vivaio (piante da esterno)", "forza": 1.0},
+      {"p": 4, "campo": "alias", "etichetta": null, "testo": "Verdeoro", "forza": 1.0},
+      {"p": 4, "campo": "codice", "etichetta": null, "testo": "ALT-5", "forza": 1.0},
+      {"p": 4, "campo": "cartella", "etichetta": "catalogo-stagionale", "testo": "catalogo stagionale", "forza": 0.6},
+      {"p": 5, "campo": "numero_prima", "etichetta": null, "testo": "88", "forza": 1.0},
+      {"p": 6, "campo": "numero_prima", "etichetta": null, "testo": "88.1", "forza": 1.0},
+      {"p": 5, "campo": "task", "etichetta": "Chiamare il geometra per il capannone", "testo": "Chiamare il geometra per il capannone", "forza": 1.0},
+      {"p": 5, "campo": "task", "etichetta": "Verificare il preventivo del tetto", "testo": "Verificare il preventivo del tetto", "forza": 1.0},
+      {"p": 7, "campo": "pagina", "etichetta": "Domanda", "testo": "Domanda . Le carte per la domanda del bando", "forza": 0.6},
+      {"p": 8, "campo": "campo", "etichetta": "Quando è chiuso", "testo": "Il sito vecchio spento e il dominio passato al nuovo", "forza": 1.0}
+    ]
+  },
+  "fuori_indice": [
+    {"id": "caso000090", "nome": "Trattativa Fintolli", "riservato": true, "padre": null, "fonti": [
+      {"campo": "entita", "etichetta": "2C Minuteria", "testo": "2C Minuteria", "forza": 0.6, "tipo": "azienda"},
+      {"campo": "pagina", "etichetta": "Indice", "testo": "Indice . Il piano operativo con Due Cì Minuteria, i numeri e la quota", "forza": 0.6}
+    ]},
+    {"id": "caso000091", "nome": "Bozza per Fintolli", "riservato": false, "padre": "caso000090", "fonti": [
+      {"campo": "task", "etichetta": "Mandare la bozza a Fintolli", "testo": "Mandare la bozza a Fintolli", "forza": 1.0}
+    ]}
+  ],
+  "casi": [
+    {"q": "minuteria", "atteso": "caso000001", "entro": 1, "campo": "nome_passato", "mai": ["caso000090", "caso000091"], "nota": "la parola sta solo nel nome di nascita, nella pagina e nell'entità legata"},
+    {"q": "2c", "atteso": "caso000001", "entro": 2, "mai": ["caso000090", "caso000091"], "nota": "cifra e lettera, come la sigla dell'azienda"},
+    {"q": "dueci", "atteso": "caso000001", "entro": 2, "nota": "la sigla letta a parole e attaccata"},
+    {"q": "due ci", "atteso": "caso000001", "entro": 2, "nota": "la sigla letta a parole, due parole vicine"},
+    {"q": "Due Cì", "atteso": "caso000001", "entro": 2, "nota": "maiuscole e accento"},
+    {"q": "2 c", "atteso": "caso000001", "entro": 2, "nota": "cifra e lettera staccate"},
+    {"q": "minuteia", "atteso": "caso000001", "entro": 1, "nota": "una lettera mancante, l'esatto non trova niente"},
+    {"q": "minu", "atteso": "caso000001", "entro": 3, "nota": "battuta a quattro lettere"},
+    {"q": "minut", "atteso": "caso000001", "entro": 3, "nota": "battuta a cinque lettere"},
+    {"q": "minuteri", "atteso": "caso000001", "entro": 2, "nota": "battuta a otto lettere"},
+    {"q": "acquisizione", "atteso": "caso000002", "entro": 1, "mai": ["caso000004"], "nota": "la parola esatta nel nome viene prima del sinonimo; i sinonimi socio e quota in una voce lunga non contano"},
+    {"q": "acquisizione", "atteso": "caso000001", "entro": 2, "nota": "term sheet vicino ad acquisizione, nel nome"},
+    {"q": "acqu", "atteso": "caso000002", "entro": 2, "nota": "battuta a quattro lettere"},
+    {"q": "acquisition", "atteso": "caso000002", "entro": 2, "nota": "la stessa parola in inglese"},
+    {"q": "socio", "atteso": "caso000001", "entro": 2, "nota": "nel nome di nascita"},
+    {"q": "PRJ-3", "atteso": "caso000001", "entro": 1, "nota": "il codice come si scrive"},
+    {"q": "prj3", "atteso": "caso000001", "entro": 1, "nota": "il codice attaccato"},
+    {"q": "alt 5", "atteso": "caso000005", "entro": 1, "campo": "codice", "nota": "un codice passato"},
+    {"q": "verdeoro", "atteso": "caso000005", "entro": 1, "campo": "alias", "nota": "un alias"},
+    {"q": "esterno", "atteso": "caso000005", "entro": 1, "campo": "nome_passato", "nota": "una parola persa con la rinomina"},
+    {"q": "stagionale", "atteso": "caso000005", "entro": 1, "campo": "cartella", "nota": "il nome della cartella senza la data"},
+    {"q": "geometra", "atteso": "caso000006", "entro": 1, "campo": "task", "nota": "il titolo di una task"},
+    {"q": "capannone geometra", "atteso": "caso000006", "entro": 1, "nota": "due parole, una nel nome e una nella task"},
+    {"q": "caffe", "atteso": "caso000007", "entro": 1, "nota": "senza accento"},
+    {"q": "smartfabbrica", "atteso": "caso000008", "entro": 1, "nota": "due parole scritte attaccate"},
+    {"q": "cantina", "atteso": "caso000009", "entro": 1, "nota": "un progetto chiuso si trova lo stesso"},
+    {"q": "ve", "atteso": "caso000005", "entro": 1, "mai": ["caso000006"], "nota": "due lettere valgono solo su codice, nome e alias, mai sulla task Verificare"},
+    {"q": "fintolli", "vuoto": true, "mai": ["caso000090", "caso000091"], "nota": "la parola sta solo in un riservato e nel suo figlio"},
+    {"q": "zxqwv", "vuoto": true, "nota": "niente da nessuna parte"},
+    {"q": "vivaio", "atteso": "caso000010", "entro": 1, "nota": "(15/12/2026, iterazione F3) il nome uguale per intero alla domanda va primo, davanti a «Sito del vivaio» che a pari punti verrebbe prima per ordine di nome"},
+    {"q": "duec", "atteso": "caso000001", "entro": 2, "nota": "(15/12/2026, G2) la battuta a metà della sigla attaccata «dueci», che sta solo come «Due Cì» e «2C»: prima zero risultati"},
+    {"q": "minuteria shet esempiotti", "atteso": "caso000001", "entro": 1, "nota": "(15/12/2026, G2) più parole con una che non c'è da nessuna parte: i progetti con tutte le altre, prima zero risultati"},
+    {"q": "capannone zefiro", "atteso": "caso000006", "entro": 1, "nota": "(15/12/2026, G2) due parole, una che non c'è: vale l'altra"},
+    {"q": "88", "atteso": "caso000006", "entro": 1, "campo": "numero_prima", "nota": "(15/12/2026, G2) il numero di prima ha un campo suo e il numero uguale va prima del figlio 88.1"},
+    {"q": "88.1", "atteso": "caso000007", "entro": 1, "campo": "numero_prima", "nota": "(15/12/2026, G2) il numero di prima del figlio"}
+  ]
+}

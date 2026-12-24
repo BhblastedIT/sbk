@@ -3,6 +3,86 @@
 encryption self-check and verification of each archive; --list shows the backups, --dry-run the plan.
 """
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -21,13 +101,21 @@ import tarfile
 import tempfile
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from secrets_adapter import get_secret, set_secret
+from secrets_adapter import SegretoNonLeggibile, get_secret, set_secret
 
 from sbk_config import DATA_ROOT, acquire_pid_lock, release_pid_lock
+
+
+
+
+_MOTORE = str(Path(__file__).resolve().parent.parent / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
 
 log = logging.getLogger("sbk.backup")
 
@@ -67,7 +155,24 @@ IMPRONTA_ETICHETTA = b"sbk-backup-impronta-v1"
 SUFFISSO_PARZIALE = ".parziale"
 
 
+
+
+
 SOGLIA_CALO_ROTAZIONE = 0.10
+
+
+
+NOME_OK_CANCELLAZIONI = "cancellazioni-approvate.json"
+
+
+
+
+
+
+
+
+COMPRESSIONE_LIVELLO = {3: 1}
+COMPRESSIONE_DI_SEMPRE = 9
 
 
 
@@ -107,6 +212,15 @@ EXCLUDE_DIR_BASENAMES = frozenset(
         "pgdata",
         "dist",
         "__MACOSX",
+
+
+        ".build",
+        "DerivedData",
+        ".svelte-kit",
+        ".parcel-cache",
+        ".output",
+        ".astro",
+        "ModuleCache",
     }
 )
 
@@ -302,7 +416,13 @@ def _ensure_encryption_key(destination: Path | None = None) -> str:
 
 
 
-    key = get_secret(ENC_SERVICE, ENC_ACCOUNT)
+    try:
+        key = get_secret(ENC_SERVICE, ENC_ACCOUNT)
+    except SegretoNonLeggibile as e:
+
+
+
+        raise ChiaveNonDisponibile(str(e)) from e
     if key:
         attesa = _ultima_impronta(destination) if destination is not None else None
         if attesa and impronta_chiave(key) != attesa:
@@ -543,6 +663,7 @@ def _verify_encrypted_archive(
             if not chunk:
                 break
             sha.update(chunk)
+            _batti()
         if not reader.verify():
             return False, "HMAC verification failed"
         actual = sha.hexdigest()
@@ -579,10 +700,15 @@ _verify_archive = _verify_archive_gzip
 
 def _sha256_file(path: Path) -> str:
     ""
+
+
+
+
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
+            _batti()
     return h.hexdigest()
 
 
@@ -600,19 +726,34 @@ def _check_disk_guard(
     estimated_bytes: int,
     ratio: float,
     skip: bool = False,
+    liberabili: int = 0,
 ) -> tuple[bool, str]:
     ""
 
 
 
+
+
+
+
+
+
     gb = 1024**3
     usage = shutil.disk_usage(destination)
-    free = usage.free
+    free_vero = usage.free
+    liberabili = max(int(liberabili or 0), 0)
+    free = free_vero + liberabili
     total = usage.total
     needed_ratio = int(estimated_bytes * ratio)
     after_backup = free - estimated_bytes
 
     issues: list[str] = []
+    pavimento = _pavimento_vero(total)
+    if liberabili and free_vero - estimated_bytes < pavimento:
+        issues.append(
+            f"write: {free_vero / gb:.1f} GB really free, the write needs {estimated_bytes / gb:.1f} GB "
+            f"plus the floor of {pavimento / gb:.1f} GB before the rotation removes the archives with the yes"
+        )
     if after_backup < needed_ratio:
         issues.append(
             f"ratio: {free / gb:.1f} GB free, need {needed_ratio / gb:.1f} GB "
@@ -627,16 +768,23 @@ def _check_disk_guard(
         pct = after_backup / total * 100
         issues.append(f"percent: {pct:.1f}% would remain, min {MIN_FREE_PERCENT * 100:.0f}%")
 
+    contati = (
+        f" (counting {liberabili / gb:.1f} GB of archives with the yes that the rotation removes after the run, "
+        f"{free_vero / gb:.1f} GB really free)"
+        if liberabili
+        else ""
+    )
     if issues and not skip:
         return False, (
             "Insufficient free space. "
             + "; ".join(issues)
+            + contati
             + ". Pass --skip-space-check to override."
         )
     return True, (
         f"Free space OK: {free / gb:.1f} GB free, "
         f"~{estimated_bytes / gb:.1f} GB needed, "
-        f"{after_backup / gb:.1f} GB would remain"
+        f"{after_backup / gb:.1f} GB would remain" + contati
     )
 
 
@@ -655,17 +803,58 @@ def _spazio_richiesto(total: int, estimated_bytes: int, ratio: float) -> int:
     return estimated_bytes + floor
 
 
-def _motivo_spazio(destination: Path, estimated_bytes: int, ratio: float) -> str:
+def _pavimento_vero(total: int) -> int:
     ""
+
+
+    return max(MIN_FREE_ABS_BYTES, int(total * MIN_FREE_PERCENT))
+
+
+def _spazio_richiesto_col_si(
+    total: int, estimated_bytes: int, ratio: float, liberabili: int
+) -> int:
+    ""
+
+
+    need = _spazio_richiesto(total, estimated_bytes, ratio)
+    liberabili = max(int(liberabili or 0), 0)
+    if not liberabili:
+        return need
+    return max(need - liberabili, estimated_bytes + _pavimento_vero(total))
+
+
+
+
+CONTATI_DEL_TIPO = ", archives {tipo}"
+
+
+def _motivo_spazio(
+    destination: Path,
+    estimated_bytes: int,
+    ratio: float,
+    liberabili: int = 0,
+    tipo: str = "",
+) -> str:
+    ""
+
+
+
+
     gb = 1024**3
     try:
         usage = shutil.disk_usage(destination)
     except OSError:
         return f"not enough free disk (raw estimate {estimated_bytes / gb:.1f} GiB)"
-    need = _spazio_richiesto(usage.total, estimated_bytes, ratio)
+    need = _spazio_richiesto_col_si(usage.total, estimated_bytes, ratio, liberabili)
+    contati = (
+        f", counting {liberabili / gb:.1f} GiB of archives with the yes that the rotation removes"
+        + (CONTATI_DEL_TIPO.format(tipo=tipo) if tipo else "")
+        if liberabili
+        else ""
+    )
     return (
         f"not enough free disk: {usage.free / gb:.1f} GiB free, guard needs {need / gb:.1f} GiB "
-        f"(raw estimate {estimated_bytes / gb:.1f} GiB)"
+        f"(raw estimate {estimated_bytes / gb:.1f} GiB{contati})"
     )
 
 
@@ -861,6 +1050,12 @@ def _write_manifest(
         totals["vanished"] += st["vanished"]
         totals["unreadable"] += st.get("errors", 0)
         totals["symlinks"] += st["symlinks"]
+        if st.get("attesi"):
+            sources[st["prefix"]]["illeggibili_attesi"] = st["attesi"]
+
+
+
+    attesi = sum(st.get("attesi", 0) for st in all_stats)
 
     manifest = {
         "version": SCRIPT_VERSION,
@@ -876,6 +1071,8 @@ def _write_manifest(
         manifest["impronta_chiave"] = impronta
     if verificato is not None:
         manifest["verificato"] = verificato
+    if attesi:
+        manifest["illeggibili_attesi"] = {"file": attesi, "motivo": MOTIVO_ILLEGGIBILI_ATTESI}
     if extra:
         manifest.update(extra)
 
@@ -901,6 +1098,7 @@ def _tighten_permissions(destination: Path) -> None:
         "sbk-*.tar.gz",
         "sbk-*.tar.gz.enc",
         "sbk-*.manifest.json",
+        "sbk-*.prova.json",
     ):
         for f in destination.glob(pattern):
             try:
@@ -1000,8 +1198,19 @@ def do_backup(
 
     if livello is not None:
         if not dry_run and not acquire_pid_lock("sb-backup", logger=log):
-            log.warning("Another backup is running: exiting without doing anything (lock sb-backup)")
-            _esito("nothing", "another backup is running (lock sb-backup)")
+            log.warning(
+                F(
+                    "Un altro backup e' in corso: esco senza fare niente (lock sb-backup)",
+                    "Another backup is running: exiting without doing anything (lock sb-backup)",
+                )
+            )
+            _esito(
+                "nothing",
+                F(
+                    "un altro backup e' in corso (lock sb-backup)",
+                    "another backup is running (lock sb-backup)",
+                ),
+            )
             return None
         try:
             return _do_level_backup(
@@ -1056,8 +1265,19 @@ def do_backup(
     if not dry_run:
 
         if not acquire_pid_lock("sb-backup", logger=log):
-            log.warning("Another backup is running: exiting without doing anything (lock sb-backup)")
-            _esito("nothing", "another backup is running (lock sb-backup)")
+            log.warning(
+                F(
+                    "Un altro backup e' in corso: esco senza fare niente (lock sb-backup)",
+                    "Another backup is running: exiting without doing anything (lock sb-backup)",
+                )
+            )
+            _esito(
+                "nothing",
+                F(
+                    "un altro backup e' in corso (lock sb-backup)",
+                    "another backup is running (lock sb-backup)",
+                ),
+            )
             return None
         try:
             return _do_full_backup(
@@ -1101,6 +1321,7 @@ def _scrivi_cifrato(
     passphrase: str,
     riempi: Callable[[tarfile.TarFile], list[dict]],
     verify: bool,
+    compressione: int = COMPRESSIONE_DI_SEMPRE,
 ) -> tuple[Path, list[dict], str] | None:
     ""
 
@@ -1116,13 +1337,16 @@ def _scrivi_cifrato(
     precedente = signal.signal(signal.SIGTERM, _su_sigterm)
     writer = _EncryptingWriter(archive_path, passphrase)
     try:
-        with tarfile.open(mode="w|gz", fileobj=writer) as tar:
+        with tarfile.open(mode="w|gz", fileobj=writer, compresslevel=compressione) as tar:
             stats = riempi(tar)
         plaintext_sha = writer.finalize()
     except BaseException:
         writer.close()
         archive_path.unlink(missing_ok=True)
-        log.error("Backup interrupted: partial removed (%s)", archive_path.name)
+        log.error(
+            F("Backup interrotto: parziale tolto (%s)", "Backup interrupted: partial removed (%s)"),
+            archive_path.name,
+        )
         raise
     finally:
         signal.signal(signal.SIGTERM, precedente)
@@ -1210,7 +1434,10 @@ def _do_full_backup(
     vecchi_parziali = _parziali(destination)
     if vecchi_parziali:
         log.warning(
-            "Partials from interrupted runs in %s: %s (%.1f GiB), remove by hand",
+            F(
+                "Parziali di giri interrotti in %s: %s (%.1f GiB), da togliere a mano",
+                "Partials from interrupted runs in %s: %s (%.1f GiB), remove by hand",
+            ),
             destination,
             ", ".join(p.name for p in vecchi_parziali),
             sum(p.stat().st_size for p in vecchi_parziali) / gb,
@@ -1229,7 +1456,10 @@ def _do_full_backup(
         impronta = impronta_chiave(passphrase)
 
         log.info(
-            "Creating encrypted backup: %s (key fingerprint %s)",
+            F(
+                "Creating encrypted backup: %s (impronta chiave %s)",
+                "Creating encrypted backup: %s (key fingerprint %s)",
+            ),
             destination / archive_name,
             impronta,
         )
@@ -1249,7 +1479,10 @@ def _do_full_backup(
         archive_path = destination / archive_name
 
         log.info("Creating plaintext backup: %s", archive_path)
-        log.warning("Archive is NOT encrypted -- sensitive roots in cleartext")
+
+
+        avviso = "Archive is NOT encrypted -- sensitive roots in cleartext"
+        log.warning(avviso)
 
         with tarfile.open(str(archive_path), "w:gz") as tar:
             actual_stats = _add_all_sources(tar, sources, with_transcripts)
@@ -1303,7 +1536,22 @@ def _do_full_backup(
     )
     riepilogo = _riepilogo_ok(size_gb, total_files, total_unreadable, total_vanished)
     if not ruotato:
-        riepilogo += "; rotation skipped due to size drop (see log)"
+        riepilogo += F(
+            "; rotazione saltata per calo di dimensione (vedi log)",
+            "; rotation skipped due to size drop (see log)",
+        )
+    if total_unreadable:
+
+
+        _esito(
+            "failed",
+            riepilogo
+            + F(
+                f"; {total_unreadable} file illeggibili, vedi log",
+                f"; {total_unreadable} unreadable files, see log",
+            ),
+        )
+        return archive_path
     _esito("ok", riepilogo)
     return archive_path
 
@@ -1358,6 +1606,70 @@ REPO_NON_TRACCIATO_MAX = 50 * 1024**2
 PREFISSI_LIVELLO = {"memoria-claude": "claude-memory", "sessioni-claude": "transcripts"}
 
 
+ANCHE_A_MANO = False
+
+
+_GIRO_ROSSO = False
+USCITA_ROSSO = 3
+
+PREFISSO_CARTELLE = "cartelle-illeggibili"
+
+MOTIVO_ILLEGGIBILI_ATTESI = "permessi_che_nessuno_legge_in_un_banco_ricostruibile"
+
+
+
+BATTITO_OGNI = 2000
+BATTITO_MIN_S = 30.0
+
+
+
+
+MEMBRI_IN_MEMORIA = 10000
+
+
+def _svuota_membri(tar: tarfile.TarFile) -> None:
+    ""
+    if len(tar.members) >= MEMBRI_IN_MEMORIA:
+        tar.members.clear()
+
+
+_BATTITO_ULTIMO = [0.0]
+
+
+def _batti() -> None:
+    ""
+    adesso = time.monotonic()
+    if adesso - _BATTITO_ULTIMO[0] < BATTITO_MIN_S:
+        return
+    _BATTITO_ULTIMO[0] = adesso
+    try:
+        cartella = str(Path(__file__).resolve().parents[1] / "jobs")
+        if cartella not in sys.path:
+            sys.path.insert(0, cartella)
+        import jb_model
+
+        jb_model.batti("com.sbk.backup")
+
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _conta(conti: dict | None, radice: str | None) -> None:
+    if conti is not None and radice is not None:
+        conti[radice] = conti.get(radice, 0) + 1
+
+
+def _giudice():
+    ""
+
+    cartella = str(Path(__file__).resolve().parent)
+    if cartella not in sys.path:
+        sys.path.insert(0, cartella)
+    import sb_backup_giudice
+
+    return sb_backup_giudice
+
+
 def _sb_livelli():
     ""
     cartella = str(Path(__file__).resolve().parent)
@@ -1366,6 +1678,156 @@ def _sb_livelli():
     import sb_livelli
 
     return sb_livelli
+
+
+
+_CONTI_WORKTREE: dict | None = None
+_CONTI_DIARI: dict | None = None
+
+PREFISSO_WORKTREE = "repo-worktree"
+
+
+def _sb_backup_worktree():
+    ""
+    cartella = str(Path(__file__).resolve().parent)
+    if cartella not in sys.path:
+        sys.path.insert(0, cartella)
+    import sb_backup_worktree
+
+    return sb_backup_worktree
+
+
+
+PREFISSO_PROGETTI = "repo-progetti"
+
+
+BASE_PROGETTI: Path | None = None
+_CONTI_PROGETTI: dict | None = None
+
+
+def _base_progetti() -> Path:
+    return BASE_PROGETTI if BASE_PROGETTI is not None else REPO_DIR.parent
+
+
+def _sb_backup_progetti():
+    ""
+    cartella = str(Path(__file__).resolve().parent)
+    if cartella not in sys.path:
+        sys.path.insert(0, cartella)
+    import sb_backup_progetti
+
+    return sb_backup_progetti
+
+
+def _progetti(cartella_tmp: Path | None, righe: list | None = None) -> tuple[list, dict]:
+    ""
+    try:
+        bp = _sb_backup_progetti()
+        return bp.raccogli(
+            _base_progetti(),
+            cartella_tmp,
+            escludi=frozenset({REPO_DIR.name}),
+            escludi_dir=frozenset(_sb_livelli().DIR_ESCLUSE),
+            al_passo=_batti,
+            righe=righe,
+        )
+
+    except Exception as e:  # noqa: BLE001
+        log.error(
+            F("Repo dei progetti non copiati: %s", "Project repos not copied: %s"), type(e).__name__
+        )
+        return [], {"errore": type(e).__name__}
+
+
+def _aggiungi_progetti(tar: tarfile.TarFile, cartella_tmp: Path, stats: dict) -> dict:
+    ""
+
+    voci, conti = _progetti(cartella_tmp)
+    if voci:
+        _copia_progetti(tar, voci, conti, stats)
+
+
+
+    if any(
+        conti.get(k)
+        for k in ("bundle_non_riusciti", "non_letti", "errore", "stash_non_letti", "file_non_letti")
+    ):
+        log.warning(
+            F(
+                "Repo dei progetti rimasti fuori: %d bundle non riusciti, %d repo o copie non letti, %d voci dello stash "
+                "non lette, %d file non entrati%s: quello che manca non e' in questa copia",
+                "Project repos left out: %d bundles failed, %d repos or copies not read, %d stash entries "
+                "not read, %d files not added%s: what is missing is not in this copy",
+            ),
+            conti.get("bundle_non_riusciti", 0),
+            conti.get("non_letti", 0),
+            conti.get("stash_non_letti", 0),
+            conti.get("file_non_letti", 0),
+            F(f", errore {conti['errore']}", f", error {conti['errore']}")
+            if conti.get("errore")
+            else "",
+        )
+    return conti
+
+
+def _copia_progetti(tar: tarfile.TarFile, voci: list, conti: dict, stats: dict) -> None:
+    st = stats.setdefault(PREFISSO_PROGETTI, _stats_vuote(PREFISSO_PROGETTI, _base_progetti()))
+    for arcname, p in voci:
+        try:
+            tar.add(str(p), arcname=arcname, recursive=False)
+            st["files"] += 1
+            st["bytes"] += p.stat().st_size
+        except FileNotFoundError:
+            st["vanished"] += 1
+        except OSError:
+            conti["file_non_letti"] = conti.get("file_non_letti", 0) + 1
+    log.info(
+        F(
+            "  repo dei progetti: %d letti su %d, %d con bundle (%d commit), %d alberi con lavoro, %d non letti",
+            "  project repos: %d read of %d, %d with a bundle (%d commits), %d trees with work, %d not read",
+        ),
+        conti.get("letti", 0),
+        conti.get("repo", 0),
+        conti.get("con_bundle", 0),
+        conti.get("commit", 0),
+        conti.get("con_lavoro", 0),
+        conti.get("non_letti", 0),
+    )
+
+
+def _aggiungi_worktree(tar: tarfile.TarFile, cartella_tmp: Path, stats: dict) -> dict:
+    ""
+
+    try:
+        wt = _sb_backup_worktree()
+        voci, conti = wt.raccogli(REPO_DIR, cartella_tmp)
+
+    except Exception as e:  # noqa: BLE001
+        log.error(F("Worktree non copiati: %s", "Worktrees not copied: %s"), type(e).__name__)
+        return {"errore": type(e).__name__}
+    if not voci:
+        return conti
+    st = stats.setdefault(wt.PREFISSO, _stats_vuote(wt.PREFISSO, REPO_DIR))
+    for arcname, p in voci:
+        try:
+            tar.add(str(p), arcname=arcname, recursive=False)
+            st["files"] += 1
+            st["bytes"] += p.stat().st_size
+        except FileNotFoundError:
+            st["vanished"] += 1
+        except OSError:
+            conti["file_non_letti"] = conti.get("file_non_letti", 0) + 1
+    log.info(
+        F(
+            "  worktree: %d su %d con lavoro non committato, %d non letti, %d file oltre il tetto",
+            "  worktrees: %d of %d with uncommitted work, %d not read, %d files over the cap",
+        ),
+        conti.get("con_lavoro", 0),
+        conti.get("alberi", 0),
+        conti.get("non_letti", 0),
+        conti.get("oltre_il_tetto", 0),
+    )
+    return conti
 
 
 def _stats_vuote(prefix: str, root: Path) -> dict:
@@ -1382,16 +1844,52 @@ def _stats_vuote(prefix: str, root: Path) -> dict:
     }
 
 
-def _voci_livello(livello: int, per_drive: bool):
+def _voci_livello(livello: int, per_drive: bool, ora: float | None = None):
     ""
+
+
+
+
+
+
+
     lv = _sb_livelli()
     basi = {f.nome: f.base for f in lv.FUORI}
-    for sorgente, p, size, es in lv.elenco(livello, "drive" if per_drive else "disco"):
+    for n, (sorgente, p, size, es) in enumerate(
+        lv.elenco(
+            livello, "drive" if per_drive else "disco", ora, al_passo=_batti, a_mano=ANCHE_A_MANO
+        )
+    ):
+        if n % BATTITO_OGNI == 0:
+            _batti()
         if sorgente == "sbk-data":
             prefisso, base = "sbk-data", DATA_ROOT
         else:
             prefisso, base = PREFISSI_LIVELLO.get(sorgente, sorgente), basi[sorgente]
         yield prefisso, base, f"{prefisso}/{os.path.relpath(p, base)}", p, size, es.regola
+
+
+def radici_vuote_e_sparite(
+    stima: dict[str, int], viste: dict[str, int], coperte: dict[str, int]
+) -> tuple[list[str], list[str]]:
+    ""
+
+
+
+
+
+
+    negate = [str(c) for c in _sb_livelli().CARTELLE_ILLEGGIBILI]
+
+    def negata(r: str) -> bool:
+        base = str(DATA_ROOT / r)
+        return any(c == base or c.startswith(base + os.sep) for c in negate)
+
+    vuote = sorted(
+        r for r, n in stima.items() if n and not coperte.get(r) and (viste.get(r) or negata(r))
+    )
+    sparite = sorted(r for r, n in stima.items() if n and not viste.get(r) and not negata(r))
+    return vuote, sparite
 
 
 def _codice_repo(cartella_tmp: Path) -> tuple[list[tuple[str, Path]], int]:
@@ -1400,10 +1898,19 @@ def _codice_repo(cartella_tmp: Path) -> tuple[list[tuple[str, Path]], int]:
 
     out: list[tuple[str, Path]] = []
     if not (REPO_DIR / ".git").exists():
-        log.warning("SBK repo not found in %s: the code stays out of L1", REPO_DIR)
+        log.warning(
+            F(
+                "Repo SBK non trovato in %s: il codice resta fuori da L1",
+                "SBK repo not found in %s: the code stays out of L1",
+            ),
+            REPO_DIR,
+        )
         return out, 0
     git = ["git", "-C", str(REPO_DIR)]
     bundle = cartella_tmp / "sbk.bundle"
+
+
+    _batti()
     r = subprocess.run(
         [*git, "bundle", "create", str(bundle), "--all"],
         capture_output=True,
@@ -1413,16 +1920,31 @@ def _codice_repo(cartella_tmp: Path) -> tuple[list[tuple[str, Path]], int]:
     if r.returncode == 0 and bundle.exists():
         out.append(("repo-git/sbk.bundle", bundle))
     else:
-        log.error("git bundle failed: %s", (r.stderr or "").strip()[-300:])
+        log.error(
+            F("git bundle non riuscito: %s", "git bundle failed: %s"),
+            (r.stderr or "").strip()[-300:],
+        )
     patch = cartella_tmp / "non-committato.patch"
+
+
+
     with open(patch, "wb") as f:
         r = subprocess.run(
-            [*git, "diff", "--binary", "HEAD"], stdout=f, stderr=subprocess.PIPE, timeout=600
+            [*git, "diff-index", "-p", "--binary", "--no-renames", "HEAD"],
+            stdout=f,
+            stderr=subprocess.PIPE,
+            timeout=600,
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
     if r.returncode == 0:
         out.append(("repo-git/non-committato.patch", patch))
     else:
-        log.error("git diff failed: the uncommitted work stays out of L1")
+        log.error(
+            F(
+                "git diff non riuscito: il lavoro non committato resta fuori da L1",
+                "git diff failed: the uncommitted work stays out of L1",
+            )
+        )
     r = subprocess.run(
         [*git, "ls-files", "--others", "--exclude-standard", "-z"],
         capture_output=True,
@@ -1453,36 +1975,96 @@ def _aggiungi_livello(
     cartella_tmp: Path,
     per_regola: dict,
     per_radice: dict | None = None,
+    viste: dict | None = None,
+    ora: float | None = None,
 ) -> list[dict]:
     ""
 
 
+
+
+
+
+
+    global _CONTI_WORKTREE, _CONTI_DIARI, _CONTI_PROGETTI
+    _CONTI_WORKTREE = None
+    _CONTI_PROGETTI = None
     stats: dict[str, dict] = {}
-    for prefisso, base, arcname, p, size, regola in _voci_livello(livello, per_drive):
+    lv = _sb_livelli()
+    lv.CARTELLE_ILLEGGIBILI.clear()
+
+
+    try:
+        banchi = lv.banchi_ricostruibili()
+
+    except Exception:  # noqa: BLE001
+        banchi = ()
+    try:
+        diari = _sb_backup_worktree().ContaDiari(REPO_DIR)
+
+    except Exception:  # noqa: BLE001
+        diari = None
+    for prefisso, base, arcname, p, size, regola in _voci_livello(livello, per_drive, ora):
+        _svuota_membri(tar)
         st = stats.setdefault(prefisso, _stats_vuote(prefisso, base))
+        radice = arcname.split("/")[1] if prefisso == "sbk-data" else None
+        _conta(viste, radice)
+        lst = None
         try:
             lst = os.lstat(p)
             if stat_mod.S_ISLNK(lst.st_mode):
                 tar.add(str(p), arcname=arcname, recursive=False)
                 st["symlinks"] += 1
+                _conta(per_radice, radice)
                 continue
             if not stat_mod.S_ISREG(lst.st_mode):
+                _conta(per_radice, radice)
                 continue
             tar.add(str(p), arcname=arcname, recursive=False)
             st["files"] += 1
             st["bytes"] += lst.st_size
+            if diari is not None:
+                diari.vedi(p, lst.st_size)
             c = per_regola.setdefault(regola, [0, 0])
             c[0] += 1
             c[1] += lst.st_size
-            if per_radice is not None and prefisso == "sbk-data":
-                radice = arcname.split("/")[1]
-                per_radice[radice] = per_radice.get(radice, 0) + 1
+            _conta(per_radice, radice)
         except FileNotFoundError:
             st["vanished"] += 1
             log.warning("File vanished: %s", arcname)
         except OSError as e:
+            if (
+                banchi
+                and lst is not None
+                and lv.illeggibile_atteso(Path(p), lst.st_mode, banchi)
+            ):
+
+                st["attesi"] = st.get("attesi", 0) + 1
+                log.info(
+                    F(
+                        "Illeggibile atteso, fuori dall'archivio (permessi che nessuno puo' leggere, in un banco "
+                        "ricostruibile): %s",
+                        "Expected unreadable file, left out of the archive (permissions nobody can read, in a test bench "
+                        "that can be rebuilt): %s",
+                    ),
+                    arcname,
+                )
+                continue
             st["errors"] += 1
             log.warning("Cannot read %s: %s", arcname, type(e).__name__)
+
+    negate = sorted(set(lv.CARTELLE_ILLEGGIBILI))
+    if negate:
+        st = stats.setdefault(PREFISSO_CARTELLE, _stats_vuote(PREFISSO_CARTELLE, DATA_ROOT))
+        st["errors"] += len(negate)
+        for c in negate[:50]:
+            log.warning(
+                F(
+                    "Cartella illeggibile, fuori dall'archivio: %s",
+                    "Unreadable folder, left out of the archive: %s",
+                ),
+                c,
+            )
     if livello == 1:
         codice, troppo_grandi = _codice_repo(cartella_tmp)
         st = stats.setdefault("repo-git", _stats_vuote("repo-git", REPO_DIR))
@@ -1496,6 +2078,9 @@ def _aggiungi_livello(
                 st["vanished"] += 1
             except OSError:
                 st["errors"] += 1
+        _CONTI_WORKTREE = _aggiungi_worktree(tar, cartella_tmp, stats)
+        _CONTI_PROGETTI = _aggiungi_progetti(tar, cartella_tmp, stats)
+    _CONTI_DIARI = diari.conti() if diari is not None else None
     gb = 1024**3
     for st in stats.values():
         log.info(
@@ -1525,14 +2110,18 @@ def _do_level_backup(
     gb = 1024**3
     suffix = f"l{livello}" + ("-drive" if per_drive else "")
     log.info(
-        "Level %d %s: estimating files...",
+        F("Livello %d %s: stima dei file...", "Level %d %s: estimating files..."),
         livello,
-        "for the Drive (without disk-only)" if per_drive else "for the disk (the whole level)",
+        F("per il Drive (senza i solo-disco)", "for the Drive (without disk-only)")
+        if per_drive
+        else F("per il disco (tutto il livello)", "for the disk (the whole level)"),
     )
     stima_regole: dict[str, list[int]] = {}
     stima_radici: dict[str, int] = {}
     stima = 0
-    for pre, _base, arc, _p, size, regola in _voci_livello(livello, per_drive):
+
+    ora = time.time()
+    for pre, _base, arc, _p, size, regola in _voci_livello(livello, per_drive, ora):
         stima += size
         c = stima_regole.setdefault(regola, [0, 0])
         c[0] += 1
@@ -1540,33 +2129,127 @@ def _do_level_backup(
         if pre == "sbk-data":
             radice = arc.split("/")[1]
             stima_radici[radice] = stima_radici.get(radice, 0) + 1
+    righe_progetti: list[dict] = []
+    conti_progetti: dict = {}
     if livello == 1:
         stima += sum(f.stat().st_size for f in (REPO_DIR / ".git").rglob("*") if f.is_file())
-    ok, msg = _check_disk_guard(destination, stima, min_free_ratio, skip=skip_space_check)
+
+        _v, conti_progetti = _progetti(None, righe_progetti)
+        for k in ("byte_bundle", "byte_stash", "byte_patch", "byte"):
+            stima += int(conti_progetti.get(k) or 0)
+    archive_name = f"sbk-{suffix}-{ts}.tar.gz.enc"
+
+
+    col_si = _col_si_da_togliere(destination, suffix, keep, archive_name, verifica=verify)
+    liberabili = sum(b for _n, b in col_si)
+    if col_si:
+        log.info(
+            F(
+                "Il guardiano del disco conta come liberi %.1f GiB degli archivi col si' che la rotazione toglie dopo il "
+                "giro (%s)",
+                "The disk guard counts as free %.1f GiB of archives with the yes that the rotation removes after the "
+                "run (%s)",
+            ),
+            liberabili / gb,
+            ", ".join(n for n, _b in col_si),
+        )
+    ok, msg = _check_disk_guard(
+        destination, stima, min_free_ratio, skip=skip_space_check, liberabili=liberabili
+    )
 
     if dry_run:
         n = sum(c[0] for c in stima_regole.values())
-        log.info("[dry-run] level %d: %d files, %.1f GB raw", livello, n, stima / gb)
+        log.info(
+            F(
+                "[dry-run] livello %d: %d file, %.1f GB grezzi",
+                "[dry-run] level %d: %d files, %.1f GB raw",
+            ),
+            livello,
+            n,
+            stima / gb,
+        )
         for regola, (nf, b) in sorted(stima_regole.items(), key=lambda kv: -kv[1][1]):
-            log.info("[dry-run]   %8d file %8.2f GB  %s", nf, b / gb, regola)
+            log.info(
+                F("[dry-run]   %8d file %8.2f GB  %s", "[dry-run]   %8d files %8.2f GB  %s"),
+                nf,
+                b / gb,
+                regola,
+            )
+        per_motivo: dict[tuple[str, str, str], list[int]] = {}
+        for r in _sb_livelli().lasciano_del_livello(livello, per_drive):
+            come = (
+                F("entra da un altro livello", "and coming in from another level")
+                if r.get("entra")
+                else F("e esce", "and leaving the level")
+                if r["esce"]
+                else F("e resta", "and staying in the level")
+            )
+            c = per_motivo.setdefault((r["regola"], r["motivo"], come), [0, 0])
+            c[0] += r["file"]
+            c[1] += r["byte"]
+        for (regola, motivo, come), (nf, b) in sorted(per_motivo.items(), key=lambda kv: -kv[1][1]):
+            log.info(
+                F(
+                    "[dry-run]   lascia %s %8d file %8.2f GB  %s (%s)",
+                    "[dry-run]   changing rule %s %8d files %8.2f GB  %s (%s)",
+                ),
+                come,
+                nf,
+                b / gb,
+                regola,
+                motivo,
+            )
+        if livello == 1:
+            mib = 1024**2
+            for r in righe_progetti:
+                if r["tipo"] == "repo" and (r["commit"] or r["stash"]):
+                    log.info(
+                        F(
+                            "[dry-run]   repo dei progetti %-46s %-13s %6d commit %8.1f MiB, stash %d (%.1f MiB)",
+                            "[dry-run]   project repos %-46s %-13s %6d commits %8.1f MiB, stash %d (%.1f MiB)",
+                        ),
+                        r["nome"],
+                        r["modo"],
+                        r["commit"],
+                        r["byte"] / mib,
+                        r["stash"],
+                        r["byte_stash"] / mib,
+                    )
+                elif r["tipo"] == "albero":
+                    log.info(
+                        F(
+                            "[dry-run]   copia di lavoro %-60s patch %.1f MiB, non tracciati %.1f MiB, fuori %d",
+                            "[dry-run]   working copy %-60s patch %.1f MiB, untracked %.1f MiB, left out %d",
+                        ),
+                        r["nome"],
+                        r["byte_patch"] / mib,
+                        r["byte"] / mib,
+                        r["oltre"],
+                    )
+            log.info(
+                F("[dry-run]   repo dei progetti: %s", "[dry-run]   project repos: %s"),
+                json.dumps(conti_progetti, ensure_ascii=False, sort_keys=True),
+            )
         log.info("[dry-run] Disk guard: %s -- %s", "PASS" if ok else "FAIL", msg)
         _esito("nothing", "dry run")
         return None
     if not ok:
         log.error(msg)
-        _esito("failed", _motivo_spazio(destination, stima, min_free_ratio))
+        _esito("failed", _motivo_spazio(destination, stima, min_free_ratio, liberabili, suffix))
         return None
     log.info(msg)
 
     vecchi_parziali = _parziali(destination)
     if vecchi_parziali:
         log.warning(
-            "Partials from interrupted runs in %s: %s, remove by hand",
+            F(
+                "Parziali di giri interrotti in %s: %s, da togliere a mano",
+                "Partials from interrupted runs in %s: %s, remove by hand",
+            ),
             destination,
             ", ".join(p.name for p in vecchi_parziali),
         )
 
-    archive_name = f"sbk-{suffix}-{ts}.tar.gz.enc"
     try:
         passphrase = _ensure_encryption_key(destination)
     except ChiaveNonDisponibile as e:
@@ -1575,12 +2258,16 @@ def _do_level_backup(
         return None
     impronta = impronta_chiave(passphrase)
     log.info(
-        "Creating encrypted level backup: %s (key fingerprint %s)",
+        F(
+            "Creating encrypted level backup: %s (impronta chiave %s)",
+            "Creating encrypted level backup: %s (key fingerprint %s)",
+        ),
         destination / archive_name,
         impronta,
     )
     per_regola: dict[str, list[int]] = {}
     per_radice: dict[str, int] = {}
+    viste: dict[str, int] = {}
     with tempfile.TemporaryDirectory(
         prefix="sbk-codice-", suffix=SUFFISSO_PARZIALE, dir=destination
     ) as tmp:
@@ -1589,18 +2276,35 @@ def _do_level_backup(
             archive_name,
             passphrase,
             lambda tar: _aggiungi_livello(
-                tar, livello, per_drive, Path(tmp), per_regola, per_radice
+                tar, livello, per_drive, Path(tmp), per_regola, per_radice, viste, ora
             ),
             verify,
+            COMPRESSIONE_LIVELLO.get(livello, COMPRESSIONE_DI_SEMPRE),
         )
     if scritto is None:
         return None
     archive_path, actual_stats, archive_sha256 = scritto
+    vuote, sparite = radici_vuote_e_sparite(stima_radici, viste, per_radice)
 
-    vuote = sorted(r for r, n in stima_radici.items() if n and not per_radice.get(r))
+
     if vuote:
         log.error(
-            "Roots with L%d files in the live data and none in the archive: %s", livello, ", ".join(vuote)
+            F(
+                "Radici con file di L%d nel vivo e nessuno nell'archivio: %s",
+                "Roots with L%d files in the live data and none in the archive: %s",
+            ),
+            livello,
+            ", ".join(vuote),
+        )
+
+
+    if sparite:
+        log.warning(
+            F(
+                "Radici sparite dal vivo durante il giro (nella stima, non piu' nella copia): %s",
+                "Roots that vanished from the live data during the run (in the estimate, no longer in the copy): %s",
+            ),
+            ", ".join(sparite),
         )
 
     _tighten_permissions(destination)
@@ -1619,19 +2323,100 @@ def _do_level_backup(
             "livello": livello,
             "per_drive": per_drive,
 
-            "radici": {s["prefix"]: s["root"] for s in actual_stats if s["prefix"] != "repo-git"},
+            "anche_a_mano": ANCHE_A_MANO,
+
+            "compressione": COMPRESSIONE_LIVELLO.get(livello, COMPRESSIONE_DI_SEMPRE),
+
+            "radici": {
+                s["prefix"]: s["root"]
+                for s in actual_stats
+                if s["prefix"]
+                not in ("repo-git", PREFISSO_WORKTREE, PREFISSO_CARTELLE, PREFISSO_PROGETTI)
+            },
 
             "regole": {r: {"files": n, "bytes": b} for r, (n, b) in sorted(per_regola.items())},
+
+            "perimetro": _perimetro_del_giro(),
+
+
+            "lasciano": _sb_livelli().lasciano_del_livello(livello, per_drive),
             "radici_vuote": vuote,
+            "radici_sparite_nel_giro": sparite,
+
+            **(
+                {"worktree": _CONTI_WORKTREE}
+                if livello == 1 and _CONTI_WORKTREE is not None
+                else {}
+            ),
+
+            **(
+                {"progetti": _CONTI_PROGETTI}
+                if livello == 1 and _CONTI_PROGETTI is not None
+                else {}
+            ),
+            **({"diari": _CONTI_DIARI} if _CONTI_DIARI is not None else {}),
         },
     )
     log.info("Manifest: %s", manifest_path.name)
-    ruotato = _rotate_backups(
-        destination, suffix, keep, dry_run=False, encrypted=True, nuovo=archive_path
-    )
     total_files = sum(s["files"] for s in actual_stats)
     total_vanished = sum(s["vanished"] for s in actual_stats)
     total_unreadable = sum(s.get("errors", 0) for s in actual_stats)
+
+
+
+    global _GIRO_ROSSO
+    _GIRO_ROSSO = bool(vuote) or total_unreadable > 0
+
+
+
+
+    try:
+        buona = _giudice().copia_buona_dal_manifest(json.loads(manifest_path.read_text()))
+
+    except Exception as e:  # noqa: BLE001
+        log.warning(
+            F(
+                "Giudice delle copie non letto (%s): vale la regola di prima",
+                "No verdict from the copy judge (%s): the previous rule applies",
+            ),
+            type(e).__name__,
+        )
+        buona = not _GIRO_ROSSO
+    in_attesa: list[str] = []
+    ferma: dict = {}
+    tolti_col_si: list[dict] = []
+    if not buona:
+        log.error(
+            F(
+                "Rotazione SALTATA: la copia nuova non e' buona (cartella protetta vuota o non verificata), "
+                "gli archivi di prima restano",
+                "Rotation SKIPPED: the new copy is not good (empty protected folder or not verified), "
+                "the previous archives stay",
+            )
+        )
+        ruotato = True
+    else:
+        if _GIRO_ROSSO:
+            log.warning(
+                F(
+                    "Copia buona con una nota (illeggibili o radici vuote non protette): si ruota lo stesso",
+                    "Good copy with a note (unreadable files or empty roots that are not protected): rotating anyway",
+                )
+            )
+        ruotato = _rotate_backups(
+            destination,
+            suffix,
+            keep,
+            dry_run=False,
+            encrypted=True,
+            nuovo=archive_path,
+            giro_rosso=_GIRO_ROSSO,
+            in_attesa=in_attesa,
+            ferma=ferma,
+            tolti_col_si=tolti_col_si,
+        )
+        if in_attesa or ferma or tolti_col_si:
+            _segna_rotazione(manifest_path, in_attesa, ferma, tolti_col_si)
     size_gb = archive_path.stat().st_size / gb
     log.info(
         "Level backup complete: L%d, %d files, %.1f GB, %d vanished, %d unreadable, %.0fs",
@@ -1645,10 +2430,103 @@ def _do_level_backup(
     riepilogo = f"L{livello}: " + _riepilogo_ok(
         size_gb, total_files, total_unreadable, total_vanished
     )
-    if not ruotato:
-        riepilogo += "; rotation skipped due to size drop (see log)"
+    attesi = sum(s.get("attesi", 0) for s in actual_stats)
+    if attesi:
+        riepilogo += F(
+            f"; {attesi} file illeggibili attesi in un banco di prova ricostruibile, fuori dall'archivio senza nota",
+            f"; {attesi} expected unreadable files in a test bench that can be rebuilt, left out of the archive without a note",
+        )
+    if not ruotato and in_attesa:
+        riepilogo += F(
+            f"; rotazione ferma: {len(in_attesa)} archivi scritti prima del perimetro delle regole restano finche' non "
+            f"c'e' un si' per il loro nome in {_file_ok_cancellazioni()}",
+            f"; rotation stopped: {len(in_attesa)} archives written before the rules perimeter stay until there "
+            f"is a yes for their name in {_file_ok_cancellazioni()}",
+        )
+        if _GIRO_ROSSO:
+
+
+            nota = (
+                [F(f"{total_unreadable} file illeggibili", f"{total_unreadable} unreadable files")]
+                if total_unreadable
+                else []
+            )
+            nota += (
+                [F("cartelle vuote nell'archivio", "empty folders in the archive")] if vuote else []
+            )
+            riepilogo += F(
+                f", e anche col si' restano finche' il giro ha una nota ({', '.join(nota) or 'nota del giro'})",
+                f", and even with the yes they stay as long as the run has a note ({', '.join(nota) or 'run note'})",
+            )
+    if not ruotato and ferma and ferma.get("anche_col_si"):
+        riepilogo += F(
+            f"; rotazione ferma: {ferma['archivio']} resta anche col si' registrato perche' la copia nuova non basta "
+            f"({ferma['motivo']})",
+            f"; rotation stopped: {ferma['archivio']} stays even with the yes on record because the new copy is not enough "
+            f"({ferma['motivo']})",
+        )
+    elif not ruotato and ferma:
+        riepilogo += F(
+            f"; rotazione ferma: {ferma['archivio']} resta perche' la copia vecchia non torna coi conti "
+            f"({ferma['motivo']})",
+            f"; rotation stopped: {ferma['archivio']} stays because the old copy does not add up "
+            f"({ferma['motivo']})",
+        )
+    elif not ruotato and not in_attesa:
+        riepilogo += F(
+            "; rotazione saltata per calo di dimensione o perimetro nuovo non firmato (vedi log)",
+            "; rotation skipped due to a size drop or a new perimeter that is not signed (see log)",
+        )
+    if tolti_col_si:
+        riepilogo += F(
+            "; tolti col si' registrato, coi conti che non tornavano: ",
+            "; removed with the yes on record, with counts that did not add up: ",
+        ) + ", ".join(t["archivio"] for t in tolti_col_si)
+    if col_si:
+        restano = [n for n, _b in col_si if (destination / n).exists()]
+        riepilogo += F(
+            f"; il guardiano del disco ha contato come liberi {liberabili / gb:.1f} GiB degli archivi col si' che la "
+            f"rotazione toglie dopo il giro ({', '.join(n for n, _b in col_si)})",
+            f"; the disk guard counted as free {liberabili / gb:.1f} GiB of archives with the yes that the "
+            f"rotation removes after the run ({', '.join(n for n, _b in col_si)})",
+        )
+        if restano:
+            riepilogo += F(
+                f", ne restano {len(restano)} sul disco perche' la rotazione non li ha tolti ({', '.join(restano)})",
+                f", {len(restano)} of them are still on the disk because the rotation did not remove them ({', '.join(restano)})",
+            )
+            log.warning(
+                F(
+                    "Archivi col si' contati come liberi dal guardiano e rimasti sul disco (%s)",
+                    "Archives with the yes counted as free by the guard and still on the disk (%s)",
+                ),
+                ", ".join(restano),
+            )
+    if sparite:
+        riepilogo += F(
+            f"; radici sparite durante il giro: {', '.join(sparite)}",
+            f"; roots that vanished during the run: {', '.join(sparite)}",
+        )
     if vuote:
-        _esito("failed", riepilogo + f"; empty roots in the archive: {', '.join(vuote)}")
+        _esito(
+            "failed",
+            riepilogo
+            + F(
+                f"; radici vuote nell'archivio: {', '.join(vuote)}",
+                f"; empty roots in the archive: {', '.join(vuote)}",
+            ),
+        )
+        return archive_path
+    if total_unreadable:
+
+        _esito(
+            "failed",
+            riepilogo
+            + F(
+                f"; {total_unreadable} file illeggibili, vedi log",
+                f"; {total_unreadable} unreadable files, see log",
+            ),
+        )
         return archive_path
     _esito("ok", riepilogo)
     return archive_path
@@ -1669,7 +2547,12 @@ def _leggi_chiave_ripristino(chiave_da_stdin: bool) -> str | None:
     if sys.stdin.isatty():
         import getpass
 
-        return getpass.getpass("Backup key (not shown): ").strip() or None
+        return (
+            getpass.getpass(
+                F("Chiave del backup (non viene mostrata): ", "Backup key (not shown): ")
+            ).strip()
+            or None
+        )
     return sys.stdin.readline().strip() or None
 
 
@@ -1698,7 +2581,13 @@ def do_restore(
 
 
     if target_dir.exists() and any(target_dir.iterdir()):
-        log.error("The restore directory must be empty: %s", target_dir)
+        log.error(
+            F(
+                "La cartella di ripristino deve essere vuota: %s",
+                "The restore directory must be empty: %s",
+            ),
+            target_dir,
+        )
         return False
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1706,7 +2595,11 @@ def do_restore(
         magic = f.read(8)
 
     if magic[:5] == ENC_MAGIC + ENC_VERSION:
-        return _restore_sbkp_v2(archive_path, target_dir, chiave_da_stdin=chiave_da_stdin)
+        fatto = _restore_sbkp_v2(archive_path, target_dir, chiave_da_stdin=chiave_da_stdin)
+        if fatto:
+            _dici_worktree_ripristinati(target_dir)
+            _dici_progetti_ripristinati(target_dir)
+        return fatto
     if magic[:8] == LEGACY_OPENSSL_MAGIC:
         if not consenti_legacy:
             log.error("Old openssl-CBC archive, not authenticated: --allow-legacy is required")
@@ -1721,12 +2614,85 @@ def do_restore(
     return _restore_plaintext(archive_path, target_dir)
 
 
+def _dici_worktree_ripristinati(target_dir: Path) -> None:
+    ""
+
+
+    if not (target_dir / PREFISSO_WORKTREE).is_dir():
+        return
+
+    try:
+        wt = _sb_backup_worktree()
+        lettura = wt.leggi(target_dir)
+        in_ordine = wt.lettura_in_ordine(lettura)
+        riga = wt.riassunto_lettura(lettura)
+
+    except Exception as e:  # noqa: BLE001
+        log.warning(
+            F(
+                "Worktree nell'archivio: il lettore dell'indice non gira (%s)",
+                "Worktrees in the archive: the index reader does not run (%s)",
+            ),
+            type(e).__name__,
+        )
+        return
+    (log.info if in_ordine else log.warning)("%s", riga)
+    log.info(
+        F(
+            "Per rimetterli: python3 tools/infrastructure/sb_backup_worktree.py --leggi %s --percorsi",
+            "To restore them: python3 tools/infrastructure/sb_backup_worktree.py --leggi %s --percorsi",
+        ),
+        target_dir,
+    )
+
+
+def _dici_progetti_ripristinati(target_dir: Path) -> None:
+    ""
+
+
+    if not (target_dir / PREFISSO_PROGETTI).is_dir():
+        return
+    try:
+        lettura = _sb_backup_progetti().leggi(target_dir)
+        voci, commit = _sb_backup_progetti().mancanti(lettura)
+        errore = lettura.get("errore")
+
+    except Exception as e:  # noqa: BLE001
+        voci, commit, errore = 0, 0, type(e).__name__
+    if errore:
+        log.warning(
+            F(
+                "Repo degli altri progetti nell'archivio: l'indice non si legge (%s)",
+                "Repos of the other projects in the archive: the index cannot be read (%s)",
+            ),
+            errore,
+        )
+    elif voci:
+        log.warning(
+            F(
+                "Repo degli altri progetti nell'archivio: a %d repo o copie manca un pezzo, %d commit non sono nel backup",
+                "Repos of the other projects in the archive: %d repos or copies are missing a piece, %d commits are not in the backup",
+            ),
+            voci,
+            commit,
+        )
+    log.info(
+        F(
+            "Repo degli altri progetti nell'archivio. Per vedere che cosa c'e' e i comandi per rimetterli: "
+            "python3 tools/infrastructure/sb_backup_progetti.py --leggi %s",
+            "Repos of the other projects in the archive. To see what is there and the commands to restore them: "
+            "python3 tools/infrastructure/sb_backup_progetti.py --leggi %s",
+        ),
+        target_dir,
+    )
+
+
 def _hmac_valido(archive_path: Path, passphrase: str) -> bool:
     ""
     try:
         reader = _DecryptingReader(archive_path, passphrase)
     except Exception as e:  # noqa: BLE001
-        log.error("Archive not openable: %s", e)
+        log.error(F("Archivio non apribile: %s", "Archive not openable: %s"), e)
         return False
     try:
         while reader.read(4 * 1024 * 1024):
@@ -1743,6 +2709,7 @@ def _radici_dei_prefissi(manifest: dict) -> dict[str, Path]:
     try:
         for f in _sb_livelli().FUORI:
             radici.setdefault(PREFISSI_LIVELLO.get(f.nome, f.nome), f.base)
+
     except Exception:  # noqa: BLE001 -- without the levels registry only the usual prefixes are tried
         pass
     radici["repo-git/non-tracciati"] = REPO_DIR
@@ -1763,23 +2730,90 @@ def _vivo_di(arcname: str, radici: dict[str, Path]) -> Path | None:
     return None
 
 
+
+
+SUFFISSO_PROVA = ".prova.json"
+
+_ULTIMA_PROVA: dict = {}
+
+
+def _scrivi_prova(archive_path: Path, esito: str, conti: dict, diversi: int) -> None:
+    ""
+    dati = {
+        "quando": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "esito": esito,
+        "provati": int(conti.get("provati") or 0),
+        "diversi": int(diversi),
+    }
+    _ULTIMA_PROVA.clear()
+    _ULTIMA_PROVA.update(dati)
+    try:
+        dest = Path(str(archive_path) + SUFFISSO_PROVA)
+        tmp = dest.with_name(dest.name + ".tmp")
+        tmp.write_text(json.dumps(dati, ensure_ascii=False) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, dest)
+    except OSError as e:
+        log.warning(
+            F(
+                "Esito della prova non scritto accanto all'archivio: %s",
+                "Test result not written next to the archive: %s",
+            ),
+            type(e).__name__,
+        )
+
+
 def prova_campione(archive_path: Path, quanti: int = 500, *, chiave_da_stdin: bool = False) -> bool:
     ""
 
 
 
+
+
+
+
+
+    esito: str | None = None
+    conti: dict = {}
+    diversi: list[str] = []
+    try:
+        ok, esito = _prova_campione(archive_path, quanti, chiave_da_stdin, conti, diversi)
+        return ok
+    finally:
+        if esito is not None:
+            _scrivi_prova(archive_path, esito, conti, len(diversi))
+
+
+def _prova_campione(
+    archive_path: Path, quanti: int, chiave_da_stdin: bool, conti: dict, diversi: list[str]
+) -> tuple[bool, str]:
     import random
 
-    passphrase = _leggi_chiave_ripristino(chiave_da_stdin)
+    try:
+        passphrase = _leggi_chiave_ripristino(chiave_da_stdin)
+    except SegretoNonLeggibile as e:
+        log.error(
+            F(
+                "Chiave del backup non leggibile dal Portachiavi: %s",
+                "Backup key not readable from the Keychain: %s",
+            ),
+            type(e).__name__,
+        )
+        return False, "chiave_illeggibile"
     if not passphrase:
         log.error(
             "No key: Keychain empty. Use --key-from-stdin with your offline copy of the key."
         )
-        return False
+        return False, "chiave_illeggibile"
     attesa = _impronta_del_manifest(archive_path)
     if attesa and impronta_chiave(passphrase) != attesa:
-        log.error("The key has a different fingerprint from the manifest: wrong key")
-        return False
+        log.error(
+            F(
+                "La chiave ha impronta diversa da quella del manifest: chiave sbagliata",
+                "The key has a different fingerprint from the manifest: wrong key",
+            )
+        )
+        return False, "chiave_sbagliata"
     try:
         manifest = json.loads(Path(str(archive_path) + ".manifest.json").read_text())
     except (OSError, ValueError):
@@ -1794,20 +2828,23 @@ def prova_campione(archive_path: Path, quanti: int = 500, *, chiave_da_stdin: bo
     radici = _radici_dei_prefissi(manifest)
     scelta = random.Random(archive_path.name)
     p = min(1.0, quanti / totale)
-    conti = {
-        "membri": 0,
-        "provati": 0,
-        "uguali": 0,
-        "cambiati_dopo": 0,
-        "spariti": 0,
-        "generati": 0,
-    }
-    diversi: list[str] = []
+    conti.update(
+        {
+            "membri": 0,
+            "provati": 0,
+            "uguali": 0,
+            "cambiati_dopo": 0,
+            "spariti": 0,
+            "generati": 0,
+        }
+    )
     spariti: list[str] = []
     reader = _DecryptingReader(archive_path, passphrase)
     try:
         with tarfile.open(mode="r|gz", fileobj=reader) as tar:
             for m in tar:
+                _batti()
+                _svuota_membri(tar)
                 if not m.isfile():
                     continue
                 conti["membri"] += 1
@@ -1839,13 +2876,17 @@ def prova_campione(archive_path: Path, quanti: int = 500, *, chiave_da_stdin: bo
             pass
         autentico = reader.verify()
     except Exception as e:  # noqa: BLE001
-        log.error("Could not read the archive: %s", e)
-        return False
+        log.error(F("Lettura dell'archivio non riuscita: %s", "Could not read the archive: %s"), e)
+        return False, "archivio_rotto"
     finally:
         reader.close()
     log.info(
-        "Sample test of %s: %d members, %d tested, %d equal to live, %d changed after the backup, "
-        "%d gone from live, %d generated (bundle, patch), %d different; HMAC %s",
+        F(
+            "Prova a campione di %s: %d membri, %d provati, %d uguali al vivo, %d cambiati dopo il backup, "
+            "%d spariti dal vivo, %d generati (bundle, patch), %d diversi; HMAC %s",
+            "Sample test of %s: %d members, %d tested, %d equal to live, %d changed after the backup, "
+            "%d gone from live, %d generated (bundle, patch), %d different; HMAC %s",
+        ),
         archive_path.name,
         conti["membri"],
         conti["provati"],
@@ -1854,19 +2895,40 @@ def prova_campione(archive_path: Path, quanti: int = 500, *, chiave_da_stdin: bo
         conti["spariti"],
         conti["generati"],
         len(diversi),
-        "valid" if autentico else "NOT valid",
+        F("valido", "valid") if autentico else F("NON valido", "NOT valid"),
     )
     for d in diversi[:20]:
-        log.error("  different from live without being changed after: %s", d)
+        log.error(
+            F(
+                "  diverso dal vivo senza essere cambiato dopo: %s",
+                "  different from live without being changed after: %s",
+            ),
+            d,
+        )
     for d in spariti[:20]:
-        log.warning("  no longer in live (moved or removed after the backup): %s", d)
+        log.warning(
+            F(
+                "  non piu' nel vivo (spostato o tolto dopo il backup): %s",
+                "  no longer in live (moved or removed after the backup): %s",
+            ),
+            d,
+        )
     if manifest.get("totals") and conti["membri"] != int(manifest["totals"]["files"]):
         log.warning(
-            "The manifest says %s files, the archive contains %d",
+            F(
+                "Il manifest dice %s file, l'archivio ne contiene %d",
+                "The manifest says %s files, the archive contains %d",
+            ),
             manifest["totals"]["files"],
             conti["membri"],
         )
-    return autentico and not diversi and conti["provati"] > 0
+    if not autentico:
+        return False, "archivio_rotto"
+    if diversi:
+        return False, "diversa"
+    if conti["provati"] == 0:
+        return False, "non_provata"
+    return True, "riaperta"
 
 
 def _restore_sbkp_v2(
@@ -1885,15 +2947,29 @@ def _restore_sbkp_v2(
     attesa = _impronta_del_manifest(archive_path)
     if attesa and impronta_chiave(passphrase) != attesa:
         log.error(
-            "The key has fingerprint %s, the archive manifest %s: wrong key",
+            F(
+                "La chiave ha impronta %s, il manifest dell'archivio %s: chiave sbagliata",
+                "The key has fingerprint %s, the archive manifest %s: wrong key",
+            ),
             impronta_chiave(passphrase),
             attesa,
         )
         return False
 
-    log.info("Full authentication of %s before extracting...", archive_path.name)
+    log.info(
+        F(
+            "Autenticazione completa di %s prima di estrarre...",
+            "Full authentication of %s before extracting...",
+        ),
+        archive_path.name,
+    )
     if not _hmac_valido(archive_path, passphrase):
-        log.error("HMAC verification FAILED: nothing was extracted")
+        log.error(
+            F(
+                "HMAC verification FAILED: niente e' stato estratto",
+                "HMAC verification FAILED: nothing was extracted",
+            )
+        )
         return False
 
     log.info("Restoring SBKP v2: %s -> %s", archive_path.name, target_dir)
@@ -1901,7 +2977,12 @@ def _restore_sbkp_v2(
     try:
         with tarfile.open(mode="r|gz", fileobj=reader) as tar:
             tar.extractall(str(target_dir), filter="data")
-        log.info("Restore complete (authenticated before extraction)")
+        log.info(
+            F(
+                "Restore complete (autenticato prima dell'estrazione)",
+                "Restore complete (authenticated before extraction)",
+            )
+        )
         return True
     except Exception as e:
         log.error("Restore failed: %s", e)
@@ -1984,6 +3065,438 @@ def _byte_del_manifest(archive: Path) -> int | None:
         return None
 
 
+def _manifest_di(archive: Path) -> dict:
+    try:
+        m = json.loads(Path(str(archive) + ".manifest.json").read_text())
+        return m if isinstance(m, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _file_ok_cancellazioni() -> Path:
+    ""
+    return DATA_ROOT / "state" / "backup" / NOME_OK_CANCELLAZIONI
+
+
+def _ok_cancellazioni() -> dict:
+    ""
+
+    try:
+        d = json.loads(_file_ok_cancellazioni().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    voci = d.get("ok_owner") if isinstance(d, dict) else None
+    if not isinstance(voci, dict):
+        return {}
+    return {
+        str(nome): {"giorno": str(v["giorno"]).strip(), "dove": str(v["dove"]).strip()}
+        for nome, v in voci.items()
+        if isinstance(v, dict)
+        and str(v.get("giorno") or "").strip()
+        and str(v.get("dove") or "").strip()
+    }
+
+
+def _perimetro_del_giro() -> dict:
+    ""
+
+    p = dict(_sb_livelli().PERIMETRO)
+    ok = _ok_cancellazioni()
+    if ok:
+        p["ok_owner"] = ok
+    return p
+
+
+def _giorno_del_manifest(m: dict) -> str | None:
+    ""
+
+
+    try:
+        t = datetime.fromisoformat(str(m["timestamp"]))
+        durata = float(m.get("duration_seconds") or 0)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=UTC)
+    return (t - timedelta(seconds=max(durata, 0.0))).astimezone().strftime("%Y-%m-%d")
+
+
+def _versione_perimetro(m: dict) -> str | None:
+    ""
+
+    p = m.get("perimetro") if isinstance(m, dict) else None
+    v = p.get("versione") if isinstance(p, dict) else None
+    return str(v) if v else None
+
+
+def _si_per(nuovo: dict, nome: str) -> bool:
+    ""
+    p = nuovo.get("perimetro") if isinstance(nuovo, dict) else None
+    voci = p.get("ok_owner") if isinstance(p, dict) else None
+    ok = voci.get(nome) if isinstance(voci, dict) else None
+    return (
+        isinstance(ok, dict)
+        and bool(str(ok.get("giorno") or "").strip())
+        and bool(str(ok.get("dove") or "").strip())
+    )
+
+
+def _calo_firmato(
+    nuovo: dict, vecchio: dict, nome_vecchio: str = "", *, giro_rosso: bool = False
+) -> tuple[bool, str]:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    if giro_rosso:
+        return (
+            False,
+            F(
+                "il giro ha una nota (file illeggibili o cartelle vuote): un calo cosi' non si firma",
+                "the run has a note (unreadable files or empty folders): a drop like this is not signed",
+            ),
+        )
+    totali = nuovo.get("totals") if isinstance(nuovo.get("totals"), dict) else {}
+    if int(totali.get("unreadable") or 0) or nuovo.get("radici_vuote"):
+        return (
+            False,
+            F(
+                "il manifest nuovo ha file illeggibili o cartelle vuote: un calo cosi' non si firma",
+                "the new manifest has unreadable files or empty folders: a drop like this is not signed",
+            ),
+        )
+    p = nuovo.get("perimetro")
+    if not isinstance(p, dict) or not p.get("versione"):
+        return False, F(
+            "il manifest nuovo non porta il perimetro",
+            "the new manifest does not carry the perimeter",
+        )
+    versione_vecchio = _versione_perimetro(vecchio)
+    if versione_vecchio == p["versione"]:
+        return (
+            False,
+            F(
+                f"stesso perimetro ({p['versione']}): il calo non viene da un cambio di regole",
+                f"same perimeter ({p['versione']}): the drop does not come from a change of rules",
+            ),
+        )
+    if versione_vecchio != p.get("da"):
+        return False, (
+            F(
+                f"il perimetro {p['versione']} sa contare i cambi solo da {p.get('da') or 'prima del perimetro'}, "
+                f"il vecchio e' del {versione_vecchio or 'prima del perimetro'}",
+                f"the perimeter {p['versione']} can count the changes only from {p.get('da') or 'before the perimeter'}, "
+                f"the old one is from {versione_vecchio or 'before the perimeter'}",
+            )
+        )
+    if versione_vecchio is None:
+        if not _si_per(nuovo, nome_vecchio):
+            return False, (
+                f"{nome_vecchio or 'the old archive'} was written before the perimeter of the rules: it is removed "
+                f"only with a yes recorded for its name in {_file_ok_cancellazioni()} (ok_owner, with the day and where "
+                "it was said)"
+            )
+    rn, rv = nuovo.get("regole"), vecchio.get("regole")
+    if not isinstance(rn, dict) or not isinstance(rv, dict) or not rv:
+        return False, F(
+            "mancano i conti per regola in uno dei due manifest",
+            "the counts per rule are missing in one of the two manifests",
+        )
+    giorno = _giorno_del_manifest(vecchio)
+    if giorno is None:
+        return False, F(
+            "il manifest vecchio non dice quando e' stato scritto",
+            "the old manifest does not say when it was written",
+        )
+    motivi = {str(x) for x in p.get("motivi") or []}
+    usciti: dict[str, int] = {}
+    entrati: dict[str, int] = {}
+    entrati_da_fuori = 0
+    uscito = 0
+    senza_regola_nel_vecchio = 0
+    for r in nuovo.get("lasciano") or []:
+        if not isinstance(r, dict):
+            continue
+        b = int(r.get("byte") or 0)
+        regola, oggi = str(r.get("regola")), r.get("regola_oggi")
+        if r.get("entra"):
+
+            entrati[str(oggi)] = entrati.get(str(oggi), 0) + b
+            entrati_da_fuori += b
+            continue
+        if not r.get("esce"):
+            if not isinstance(oggi, str):
+                continue
+
+            entrati[oggi] = entrati.get(oggi, 0) + b
+        if r.get("motivo") not in motivi or not str(r.get("giorno") or "") < giorno:
+            continue
+        if regola not in rv:
+            senza_regola_nel_vecchio += b
+            continue
+        usciti[regola] = usciti.get(regola, 0) + b
+        if r.get("esce"):
+            uscito += b
+    if senza_regola_nel_vecchio:
+        log.warning(
+            F(
+                "Rotazione: %.1f GiB di righe che lasciano regole che %s non ha: il cammino ha ricostruito male la "
+                "regola di prima, quei byte non spiegano il calo",
+                "Rotation: %.1f GiB of rows leave rules that %s does not have: the walk reconstructed the "
+                "previous rule wrongly, those bytes do not explain the drop",
+            ),
+            senza_regola_nel_vecchio / 1024**3,
+            nome_vecchio or F("l'archivio vecchio", "the old archive"),
+        )
+
+
+        return False, (
+            F(
+                f"{senza_regola_nel_vecchio / 1024**3:.1f} GiB di righe lasciano regole che il vecchio non ha: il "
+                "cammino ha ricostruito male la regola di prima, i conti non si firmano",
+                f"{senza_regola_nel_vecchio / 1024**3:.1f} GiB of rows leave rules that the old one does not have: the "
+                "walk reconstructed the previous rule wrongly, the counts are not signed",
+            )
+        )
+    for regola, c in rv.items():
+        prima = int((c or {}).get("bytes") or 0)
+        dopo = (
+            int((rn.get(regola) or {}).get("bytes") or 0)
+            - entrati.get(regola, 0)
+            + usciti.get(regola, 0)
+        )
+        if prima and dopo < prima * (1 - SOGLIA_CALO_ROTAZIONE):
+            return False, (
+                F(
+                    f"la regola «{regola[:80]}» cala da {prima / 1024**3:.1f} a {dopo / 1024**3:.1f} GiB anche contando "
+                    f"i byte che il perimetro {p['versione']} le ha fatto lasciare e senza quelli che le sono entrati",
+                    f"the rule “{regola[:80]}” drops from {prima / 1024**3:.1f} to {dopo / 1024**3:.1f} GiB even counting "
+                    f"the bytes that the perimeter {p['versione']} made it leave and without those that entered it",
+                )
+            )
+    tot_prima = int(((vecchio.get("totals") or {}).get("bytes")) or 0)
+    tot_dopo = int(totali.get("bytes") or 0) - entrati_da_fuori + uscito
+    if tot_prima and tot_dopo < tot_prima * (1 - SOGLIA_CALO_ROTAZIONE):
+        return False, (
+            F(
+                f"il calo totale ({tot_prima / 1024**3:.1f} → {int(totali.get('bytes') or 0) / 1024**3:.1f} GiB) non si "
+                f"spiega coi {uscito / 1024**3:.1f} GiB che il perimetro {p['versione']} ha fatto uscire",
+                f"the total drop ({tot_prima / 1024**3:.1f} → {int(totali.get('bytes') or 0) / 1024**3:.1f} GiB) is not "
+                f"explained by the {uscito / 1024**3:.1f} GiB that the perimeter {p['versione']} moved out",
+            )
+        )
+    return True, F(
+        f"cambio firmato dal perimetro {p['versione']} ({', '.join(sorted(motivi))})",
+        f"change signed by the perimeter {p['versione']} ({', '.join(sorted(motivi))})",
+    )
+
+
+def _tolto_col_si(nuovo: dict, nome: str, *, giro_rosso: bool) -> bool:
+    ""
+
+
+
+    if giro_rosso or not isinstance(nuovo, dict) or not _si_per(nuovo, nome):
+        return False
+    totali = nuovo.get("totals") if isinstance(nuovo.get("totals"), dict) else {}
+    return (
+        nuovo.get("verificato") is not False
+        and not int(totali.get("unreadable") or 0)
+        and not nuovo.get("radici_vuote")
+    )
+
+
+
+META_COL_SI = 0.5
+
+
+
+ANCHE_COL_SI_PICCOLA = "piccola"
+ANCHE_COL_SI_RADICI = "radici_sparite"
+
+
+def _anche_col_si(nuovo: dict, vecchio: dict) -> str:
+    ""
+
+
+
+
+    if isinstance(nuovo, dict) and nuovo.get("radici_sparite_nel_giro"):
+        return ANCHE_COL_SI_RADICI
+    try:
+        b_nuovo = int(((nuovo or {}).get("totals") or {})["bytes"])
+    except (KeyError, TypeError, ValueError):
+        return ANCHE_COL_SI_PICCOLA
+    try:
+        b_vecchio = int(((vecchio or {}).get("totals") or {}).get("bytes") or 0)
+    except (TypeError, ValueError, AttributeError):
+        b_vecchio = 0
+    if b_vecchio and b_nuovo < b_vecchio * META_COL_SI:
+        return ANCHE_COL_SI_PICCOLA
+    return ""
+
+
+def _ultima_rotazione_ferma_altrove(destination: Path, nomi: set[str], si: dict) -> list[str]:
+    ""
+
+
+
+
+
+
+
+
+    def quando(n: str) -> tuple[datetime, str]:
+        try:
+            t = datetime.fromisoformat(str(_manifest_di(destination / n).get("timestamp")))
+            t = t if t.tzinfo else t.replace(tzinfo=UTC)
+        except (TypeError, ValueError):
+            t = datetime.min.replace(tzinfo=UTC)
+        return t, n
+
+    def girata(m: dict) -> bool:
+
+        try:
+            return bool(_giudice().copia_buona_dal_manifest(m))
+
+        except Exception:  # noqa: BLE001
+            return m.get("verificato") is not False
+
+    m: dict = {}
+    for n in sorted(nomi, key=quando, reverse=True):
+        m = _manifest_di(destination / n)
+        if girata(m):
+            break
+    else:
+        return []
+    ferma = m.get("rotazione_ferma")
+    tenuti = [str(ferma.get("archivio") or "")] if isinstance(ferma, dict) else []
+    attesa = m.get("rotazione_in_attesa")
+    tenuti += [str(n) for n in attesa] if isinstance(attesa, list) else []
+    fermi = {n for n in tenuti if n and n in nomi and n not in si}
+    if isinstance(ferma, dict) and ferma.get("anche_col_si"):
+
+        anche = str(ferma.get("archivio") or "")
+        if anche in nomi:
+            fermi.add(anche)
+    return sorted(fermi)
+
+
+def _col_si_da_togliere(
+    destination: Path, suffix: str, keep: int, nome_nuovo: str, *, verifica: bool = True
+) -> list[tuple[str, int]]:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+    if keep < 1 or not verifica:
+        return []
+    si = _ok_cancellazioni()
+    if not si:
+        return []
+    nomi = {
+        f.name
+        for f in destination.glob(f"sbk-{suffix}-2*.tar.gz.enc")
+        if not f.name.endswith(".manifest.json") and Path(str(f) + ".manifest.json").exists()
+    }
+    fermi = _ultima_rotazione_ferma_altrove(destination, nomi - {nome_nuovo}, si)
+    if fermi:
+        log.info(
+            F(
+                "Il guardiano del disco non conta gli archivi col si': l'ultima rotazione di %s e' ferma su %s, che non ha "
+                "il si' o resta anche col si'",
+                "The disk guard does not count the archives with the yes: the last rotation of %s is stopped on %s, which does not have "
+                "the yes or stays even with the yes",
+            ),
+            suffix,
+            ", ".join(fermi),
+        )
+        return []
+    ordinati = sorted(nomi | {nome_nuovo})
+    out: list[tuple[str, int]] = []
+    for n in ordinati[: max(len(ordinati) - keep, 0)]:
+        if n == nome_nuovo or n not in si:
+            continue
+        try:
+            out.append((n, (destination / n).stat().st_size))
+        except OSError:
+            continue
+    return out
+
+
+def _segna_rotazione(
+    manifest_path: Path,
+    nomi: list[str],
+    ferma: dict | None = None,
+    tolti_col_si: list[dict] | None = None,
+) -> None:
+    ""
+
+
+
+
+
+    try:
+        m = json.loads(manifest_path.read_text())
+        if nomi:
+            m["rotazione_in_attesa"] = sorted(set(nomi))
+        if ferma:
+            m["rotazione_ferma"] = {
+                "archivio": str(ferma.get("archivio") or ""),
+                "motivo": str(ferma.get("motivo") or ""),
+            }
+            if ferma.get("anche_col_si"):
+
+                m["rotazione_ferma"]["anche_col_si"] = str(ferma["anche_col_si"])
+        if tolti_col_si:
+            m["rotazione_col_si"] = [
+                {"archivio": str(t.get("archivio") or ""), "conti": str(t.get("conti") or "")}
+                for t in tolti_col_si
+            ]
+        tmp = manifest_path.with_name(manifest_path.name + ".tmp")
+        tmp.write_text(json.dumps(m, indent=2) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, manifest_path)
+    except (OSError, ValueError) as e:
+        log.warning(
+            F(
+                "Rotazione ferma non scritta nel manifest: %s",
+                "Stopped rotation not written in the manifest: %s",
+            ),
+            type(e).__name__,
+        )
+
+
 def _rotate_backups(
     destination: Path,
     suffix: str,
@@ -1992,6 +3505,10 @@ def _rotate_backups(
     dry_run: bool,
     encrypted: bool = True,
     nuovo: Path | None = None,
+    giro_rosso: bool = False,
+    in_attesa: list[str] | None = None,
+    ferma: dict | None = None,
+    tolti_col_si: list[dict] | None = None,
 ) -> bool:
     ""
 
@@ -1999,10 +3516,35 @@ def _rotate_backups(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     if encrypted:
-        pattern = f"sbk-{suffix}-*.tar.gz.enc"
+        pattern = f"sbk-{suffix}-2*.tar.gz.enc"
     else:
-        pattern = f"sbk-{suffix}-*.tar.gz"
+        pattern = f"sbk-{suffix}-2*.tar.gz"
 
     backups = sorted(
         f
@@ -2010,22 +3552,171 @@ def _rotate_backups(
         if not f.name.endswith(".manifest.json") and Path(str(f) + ".manifest.json").exists()
     )
 
+    if keep < 1:
+        log.error(
+            F(
+                "Rotazione SALTATA: keep %d toglierebbe anche l'archivio appena scritto",
+                "Rotation SKIPPED: keep %d would also remove the archive just written",
+            ),
+            keep,
+        )
+        return False
     if len(backups) <= keep:
         return True
 
     to_remove = backups[: len(backups) - keep]
+
+    col_si: list[dict] = []
     if nuovo is not None:
+
+        to_remove = [x for x in to_remove if x.name != nuovo.name]
         nuovo_b = _byte_del_manifest(nuovo)
-        altri = [b for b in (_byte_del_manifest(x) for x in to_remove) if b]
-        if nuovo_b is not None and altri and nuovo_b < max(altri) * (1 - SOGLIA_CALO_ROTAZIONE):
+        nuovo_m = _manifest_di(nuovo)
+        versione_nuovo = _versione_perimetro(nuovo_m)
+
+        di_livello = re.fullmatch(r"l\d(-drive)?", suffix) is not None or "livello" in nuovo_m
+        if not nuovo_m or (di_livello and versione_nuovo is None):
             log.error(
-                "Rotation SKIPPED: the new archive reads %.1f GiB, the one I would remove %.1f GiB "
-                "(drop over %d%%). Nothing was deleted.",
-                nuovo_b / 1024**3,
-                max(altri) / 1024**3,
-                int(SOGLIA_CALO_ROTAZIONE * 100),
+                F(
+                    "Rotazione SALTATA: il manifest di %s %s, non so con che cosa confrontare gli archivi di prima. "
+                    "Niente e' stato cancellato.",
+                    "Rotation SKIPPED: the manifest of %s %s, I do not know what to compare the previous archives with. "
+                    "Nothing was deleted.",
+                ),
+                nuovo.name,
+                F("non si legge", "cannot be read")
+                if not nuovo_m
+                else F("non porta il perimetro delle regole", "does not carry the rules perimeter"),
             )
             return False
+
+
+        for x in to_remove:
+            b = _byte_del_manifest(x)
+            x_m = _manifest_di(x)
+            cambio = _versione_perimetro(x_m) != versione_nuovo
+            calo = nuovo_b is not None and bool(b) and nuovo_b < b * (1 - SOGLIA_CALO_ROTAZIONE)
+            if not (cambio or calo):
+                continue
+            firmato, perche = _calo_firmato(nuovo_m, x_m, x.name, giro_rosso=giro_rosso)
+            if firmato:
+                log.warning(
+                    F(
+                        "Rotazione con %s: il nuovo archivio legge %.1f GiB, %s %.1f GiB; %s",
+                        "Rotation with %s: the new archive reads %.1f GiB, %s %.1f GiB; %s",
+                    ),
+                    F("calo", "a drop") if calo else F("perimetro nuovo", "a new perimeter"),
+                    (nuovo_b or 0) / 1024**3,
+                    x.name,
+                    (b or 0) / 1024**3,
+                    perche,
+                )
+                continue
+            anche = (
+                _anche_col_si(nuovo_m, x_m)
+                if _tolto_col_si(nuovo_m, x.name, giro_rosso=giro_rosso)
+                else ""
+            )
+            if anche:
+
+
+                perche_anche = (
+                    F(
+                        "cartelle sparite durante il giro della copia nuova",
+                        "folders vanished during the run of the new copy",
+                    )
+                    if anche == ANCHE_COL_SI_RADICI
+                    else F(
+                        f"la copia nuova legge meno del {int(META_COL_SI * 100)}% della vecchia",
+                        f"the new copy reads less than {int(META_COL_SI * 100)}% of the old one",
+                    )
+                )
+                if in_attesa is not None and versione_nuovo is not None:
+                    in_attesa.extend(
+                        y.name
+                        for y in to_remove
+                        if _versione_perimetro(_manifest_di(y)) is None
+                        and not _si_per(nuovo_m, y.name)
+                    )
+                if ferma is not None:
+                    ferma.update(
+                        archivio=x.name,
+                        motivo=F(
+                            f"col si', ma {perche_anche}; {perche}",
+                            f"with the yes, but {perche_anche}; {perche}",
+                        ),
+                        anche_col_si=anche,
+                    )
+                log.error(
+                    F(
+                        "Rotazione SALTATA anche col si' registrato per %s: %s (il nuovo archivio legge %.1f GiB, il "
+                        "vecchio %.1f GiB). Niente e' stato cancellato.",
+                        "Rotation SKIPPED even with the yes on record for %s: %s (the new archive reads %.1f GiB, the "
+                        "old one %.1f GiB). Nothing was deleted.",
+                    ),
+                    x.name,
+                    perche_anche,
+                    (nuovo_b or 0) / 1024**3,
+                    (b or 0) / 1024**3,
+                )
+                return False
+            if _tolto_col_si(nuovo_m, x.name, giro_rosso=giro_rosso):
+
+                log.warning(
+                    F(
+                        "Rotazione col si' registrato per %s: il nuovo archivio legge %.1f GiB, il vecchio %.1f GiB; "
+                        "i conti non tornano (%s), si toglie se nessun altro archivio ferma la rotazione",
+                        "Rotation with the yes on record for %s: the new archive reads %.1f GiB, the old one %.1f GiB; "
+                        "the counts do not add up (%s), it is removed if no other archive stops the rotation",
+                    ),
+                    x.name,
+                    (nuovo_b or 0) / 1024**3,
+                    (b or 0) / 1024**3,
+                    perche,
+                )
+                col_si.append({"archivio": x.name, "conti": perche})
+                continue
+            if in_attesa is not None and versione_nuovo is not None:
+                in_attesa.extend(
+                    y.name
+                    for y in to_remove
+                    if _versione_perimetro(_manifest_di(y)) is None and not _si_per(nuovo_m, y.name)
+                )
+            come = (
+                F(
+                    f"calo oltre il {int(SOGLIA_CALO_ROTAZIONE * 100)}%",
+                    f"drop over {int(SOGLIA_CALO_ROTAZIONE * 100)}%",
+                )
+                if calo
+                else F(
+                    "scritto con un altro perimetro delle regole",
+                    "written with a different rules perimeter",
+                )
+            )
+
+
+            aspetta_si = (
+                versione_nuovo is not None
+                and _versione_perimetro(x_m) is None
+                and not _si_per(nuovo_m, x.name)
+            )
+            if ferma is not None and not aspetta_si:
+                ferma.update(archivio=x.name, motivo=f"{come}; {perche}")
+            log.error(
+                F(
+                    "Rotazione SALTATA: il nuovo archivio legge %.1f GiB, quello che toglierei %.1f GiB "
+                    "(%s, %s). Niente e' stato cancellato.",
+                    "Rotation SKIPPED: the new archive reads %.1f GiB, the one I would remove %.1f GiB "
+                    "(%s, %s). Nothing was deleted.",
+                ),
+                (nuovo_b or 0) / 1024**3,
+                (b or 0) / 1024**3,
+                come,
+                perche,
+            )
+            return False
+    if tolti_col_si is not None:
+        tolti_col_si.extend(col_si)
     for old in to_remove:
         if dry_run:
             log.info("[dry-run] Would remove: %s", old.name)
@@ -2036,6 +3727,11 @@ def _rotate_backups(
             if manifest.exists():
                 manifest.unlink()
                 log.info("Removed old manifest: %s", manifest.name)
+
+            prova = Path(str(old) + SUFFISSO_PROVA)
+            if prova.exists():
+                prova.unlink()
+                log.info("Removed old restore test: %s", prova.name)
     return True
 
 
@@ -2083,6 +3779,19 @@ def list_backups(destination: Path) -> None:
 
 
 
+def _keep_valido(testo: str) -> int:
+    ""
+    n = int(testo)
+    if n < 1:
+        raise argparse.ArgumentTypeError(
+            F(
+                "--keep vuole almeno 1: con 0 si toglierebbe anche l'archivio nuovo",
+                "--keep needs at least 1: with 0 the new archive would be removed too",
+            )
+        )
+    return n
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="SBK Backup -- multi-source encrypted backup with rotation",
@@ -2105,7 +3814,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--keep",
-        type=int,
+        type=_keep_valido,
         default=DEFAULT_KEEP,
         help=f"Backups to retain (default: {DEFAULT_KEEP})",
     )
@@ -2199,6 +3908,14 @@ def main() -> None:
         action="store_true",
         help="with --level: leave out what is only on the disk (the roots marked disk-only)",
     )
+    parser.add_argument(
+        "--anche-a-mano",
+        action="store_true",
+        help=F(
+            "con --livello: anche le cartelle che il giro non apre (~/Downloads, cartella protetta da macOS); solo a mano",
+            "with --livello: also the folders the run does not open (~/Downloads, a folder protected by macOS); by hand only",
+        ),
+    )
 
     parser.add_argument("--encrypt", action="store_true", help=argparse.SUPPRESS)
     # Older Italian names, kept as hidden aliases.
@@ -2218,6 +3935,22 @@ def main() -> None:
         )
     if args.per_drive and args.livello is None:
         parser.error("--per-drive only applies with --level")
+    if args.anche_a_mano and args.livello is None:
+        parser.error(
+            F(
+                "--anche-a-mano vale solo con --livello",
+                "--anche-a-mano is valid only with --livello",
+            )
+        )
+    if args.anche_a_mano and os.environ.get("SB_BACKUP_GIRO") == "1":
+        parser.error(
+            F(
+                "--anche-a-mano si lancia a mano, mai dal giro",
+                "--anche-a-mano is run by hand, never from the scheduled run",
+            )
+        )
+    global ANCHE_A_MANO
+    ANCHE_A_MANO = args.anche_a_mano
 
     logging.basicConfig(
         level=logging.INFO,
@@ -2252,6 +3985,12 @@ def main() -> None:
 
     if args.prova:
         ok = prova_campione(args.prova, args.campione, chiave_da_stdin=args.chiave_da_stdin)
+
+
+        dettaglio = f"sample test of {Path(args.prova).name}"
+        if not ok and _ULTIMA_PROVA.get("esito"):
+            dettaglio += f": {_ULTIMA_PROVA['esito']}"
+        _esito("ok" if ok else "failed", dettaglio)
         sys.exit(0 if ok else 1)
 
     result = do_backup(
@@ -2270,8 +4009,31 @@ def main() -> None:
 
     if result:
         print(f"\nBackup saved: {result}")
+        if args.livello is not None and _GIRO_ROSSO:
+
+            sys.exit(USCITA_ROSSO)
     elif not args.dry_run and not args.list:
         sys.exit(1)
+
+
+
+_NON_GIRI = ("--restore", "--list", "--self-check", "--dry-run")
+
+
+def e_un_giro(argv: list[str], env: dict[str, str]) -> bool:
+    ""
+
+
+
+
+
+
+    nomi = {a.split("=", 1)[0] for a in argv}
+    if nomi & set(_NON_GIRI):
+        return False
+    if "--prova" in nomi:
+        return env.get("SB_BACKUP_GIRO") == "1"
+    return True
 
 
 if __name__ == "__main__":
@@ -2289,7 +4051,9 @@ if __name__ == "__main__":
         from jb_auto import aggancia as _aggancia
         from jb_auto import uscita as _uscita
 
-        _aggancia("com.sbk.backup")
+        if e_un_giro(_sys.argv[1:], dict(os.environ)):
+            _aggancia("com.sbk.backup")
+
     except Exception:  # noqa: BLE001 -- the ledger must not break the work
         pass
 

@@ -25,6 +25,8 @@ TABELLA_GRUPPI = WHATSAPP_DIR / "gruppi.parquet"
 
 CORREZIONI = DATA_ROOT / "system" / "rumore-correzioni.json"
 
+_TITOLARE = "the owner"
+
 
 TIPI_RUMORE = frozenset(
     {"notifica-servizio", "newsletter-commerciale", "social", "liste-forum", "interno-automatico"}
@@ -95,6 +97,17 @@ UNSUB_RE = re.compile(
     r"|d[ée]sabonner|d[ée]sinscri|abmelden|abbestellen|afmelden|uitschrijven|descadastr",
     re.IGNORECASE,
 )
+
+
+
+
+_UNSUB_MINUSCOLO = re.compile(UNSUB_RE.pattern)
+
+
+def testo_di_disiscrizione(s: str) -> bool:
+    ""
+    return _UNSUB_MINUSCOLO.search(s.lower()) is not None
+
 
 
 NOREPLY_LOCAL_RE = re.compile(
@@ -201,7 +214,7 @@ def di_massa(labels: str | None, body: str | None, list_unsubscribe: str | None 
     if not isinstance(body, str) or not body:
         return False
     s = body if len(body) <= 9000 else body[:3000] + body[-6000:]
-    return bool(UNSUB_RE.search(s))
+    return testo_di_disiscrizione(s)
 
 
 def classifica(r: dict, interni: set, sistemi=TICKET_SYSTEMS) -> str:
@@ -384,7 +397,7 @@ def tabella_mittenti(
             r["unsub"] += 1
         elif isinstance(body, str) and body:
             s = body if len(body) <= 9000 else body[:3000] + body[-6000:]
-            r["unsub"] += bool(UNSUB_RE.search(s))
+            r["unsub"] += testo_di_disiscrizione(s)
         if any(x in own for x in addrs_of(ta)):
             r["a_owner"] += 1
         if (acc, th) in owner_thread:
@@ -459,6 +472,7 @@ def regolazioni() -> dict:
         import impostazioni_pipeline
 
         return impostazioni_pipeline.leggi().get("rumore", {})
+
     except Exception:  # noqa: BLE001 - without the settings, it stays as it was
         return {}
 
@@ -496,7 +510,7 @@ def tipo_gruppo_finale(chiave: str, calcolato: str, corr: dict | None = None) ->
         return corr["whatsapp"][chiave], "manual correction"
     attesa = ((corr.get("in_attesa") or {}).get("whatsapp") or {}).get(chiave)
     if attesa and calcolato == "rumore":
-        return "dubbio", f"awaiting review: {attesa}"
+        return "dubbio", f"waiting for {_TITOLARE}: {attesa}"
     return calcolato, "rule"
 
 
@@ -546,7 +560,20 @@ def classifica_gruppo(
 if __name__ == "__main__":
     import argparse
 
-    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[0] / "secondbrain"))
+    from sb_lingua import F
+
+    argparse.ArgumentParser(
+        description=F(
+            __doc__, "The noise of email and WhatsApp groups: one rule, computed from the data."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    ).parse_args()
     tipi = tipi_mittenti()
     if not tipi:
         print(f"the table does not exist yet: {TABELLA_POSTA}")

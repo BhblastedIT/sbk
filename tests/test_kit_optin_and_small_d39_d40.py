@@ -326,16 +326,19 @@ def _verify(tmp: Path, argv: list[str]):
         + f"""
 REPLY = '{{"verdict": "KEPT", "confidence": 0.9, "evidence": "demo"}}'
 ct = _load("commitment_tracker_test", {str(MON / "commitment-tracker.py")!r})
-ct.load_commitments = lambda: [{{"commitment_id": "c-demo-1", "status": "BROKEN", "who": "Tara Vance",
-    "what": "send the demo order", "source_type": "email", "source_date": "2026-11-01"}}]
-ct.save_commitments = lambda c: None
-ct._find_subsequent_facts = lambda **kw: ["[email] Tara Vance sent the demo order"]
+# one overdue commitment as the knowledge base gives it, and one later fact about the same person; the state of the
+# commitments is the tracker's own file under the temporary data root
+ct.leggi_impegni = lambda **kw: {{"c-demo-1": {{"fact_id": "c-demo-1", "category": "commitment",
+    "subject": "Tara Vance", "counterparty": "Casey Demo", "object": "send the demo order",
+    "context": "demo context", "source_date": "2026-11-01", "_scadenza": "2026-11-10"}}}}
+ct.fatti_successivi = lambda candidati: {{fid: ["[email] Tara Vance sent the demo order"] for fid in candidati}}
 logging.basicConfig(level=logging.INFO)
 sys.argv = ["commitment-tracker.py", *{argv!r}]
 try:
-    ct.main(); rc = 0
+    rc = ct.main()
 except SystemExit as e:
     rc = e.code
+print("STATE " + json.dumps({{fid: v.get("stato") for fid, v in ct.leggi_stato().items()}}))
 _done(rc)
 """
     )
@@ -345,9 +348,11 @@ _done(rc)
 def test_commitment_verify_announces_and_dry_run_sends_nothing(tmp_path):
     res, out = _verify(tmp_path, ["--verify", "--dry-run"])
     assert res["calls"] == [] and "Nothing was sent to a model" in out, out[-3000:]
+    assert "candidates 1" in out and "STATE {}" in out, out[-3000:]
     res, out = _verify(tmp_path, ["--verify"])
-    assert len(res["calls"]) == 1, out[-3000:]
+    assert res["rc"] == 0 and len(res["calls"]) == 1, out[-3000:]
     assert re.search(r"Sending commitment c-demo-1 \(\d+ characters", out), out[-3000:]
+    assert "kept 1" in out and 'STATE {"c-demo-1": "mantenuto"}' in out, out[-3000:]
 
 
 # ── sbk brief names people from the book (D38) ───────────────────────────────────────────────────────────────

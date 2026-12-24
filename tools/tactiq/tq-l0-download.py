@@ -19,6 +19,7 @@ from pathlib import Path
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
+import dati_propri  # noqa: E402
 from pipeline_decorator import PermanentAPIError  # noqa: E402
 
 from sbk_config import TACTIQ_RAW_DIR, mark_last_run, safe_write_json  # noqa: E402
@@ -30,7 +31,7 @@ ERRORS_PATH = OUTPUT_DIR / "_errors.json"
 GRAPHQL_URL = "https://api2.tactiq.io/api/2/graphql"
 PAGE_SIZE = 20
 FIREBASE_API_KEY = os.environ.get(
-    "TACTIQ_FIREBASE_API_KEY", "YOUR_FIREBASE_API_KEY"
+    "TACTIQ_FIREBASE_API_KEY", dati_propri.carica("tq-l0-download", "FIREBASE_API_KEY", "")
 )
 
 
@@ -153,7 +154,7 @@ def get_firebase_token():
                                 }
                                 // Token expired — try to refresh using refreshToken
                                 if (stm.refreshToken) {
-                                    fetch('https://securetoken.googleapis.com/v1/token?key=YOUR_FIREBASE_API_KEY', {
+                                    fetch('https://securetoken.googleapis.com/v1/token?key=__FIREBASE_API_KEY__', {
                                         method: 'POST',
                                         headers: {'Content-Type': 'application/x-www-form-urlencoded'},
                                         body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(stm.refreshToken)
@@ -195,7 +196,7 @@ def get_firebase_token():
     })()
     """
 
-    js_sdk = js_sdk.replace("YOUR_FIREBASE_API_KEY", FIREBASE_API_KEY)
+    js_sdk = js_sdk.replace("__FIREBASE_API_KEY__", FIREBASE_API_KEY)
     result = async_chrome(js_sdk, timeout=20)
     if result and "token" in result:
         method = result.get("method", "unknown")
@@ -223,9 +224,17 @@ def _extract_refresh_token_from_chrome():
 
     for idb_dir in candidates:
         raw = b""
-        for f in sorted(idb_dir.iterdir()):
-            if f.is_file() and f.suffix in (".ldb", ".log"):
-                raw += f.read_bytes()
+
+
+        try:
+            for f in sorted(idb_dir.iterdir()):
+                if f.is_file() and f.suffix in (".ldb", ".log"):
+                    raw += f.read_bytes()
+        except PermissionError as e:
+            log.warning(
+                f"Tactiq: macOS does not let Chrome's data be read ({e.strerror}), trying the Keychain"
+            )
+            continue
         matches = re.findall(rb"refreshToken.{1,10}?(AMf-[A-Za-z0-9_-]{100,500})", raw)
         if matches:
             token = matches[-1].decode("utf-8", errors="ignore")
@@ -246,13 +255,38 @@ def _extract_refresh_token_from_chrome():
 PORTACHIAVI_TACTIQ = ("sbk-tactiq", "refresh-token")
 
 
+def _perche_non_letto(e: Exception) -> str:
+    ""
+
+    try:
+        import secrets_adapter
+
+        classe = getattr(secrets_adapter, "SegretoNonLeggibile", None)
+    except Exception:  # noqa: BLE001 - the secrets module not loading is already the error to report
+        classe = None
+    return str(e) if classe is not None and isinstance(e, classe) else type(e).__name__
+
+
 def _salva_nel_portachiavi(refresh_token: str) -> None:
+
+
+
+
     try:
         from secrets_adapter import get_secret, set_secret
 
-        if get_secret(*PORTACHIAVI_TACTIQ) != refresh_token:
-            set_secret(*PORTACHIAVI_TACTIQ, refresh_token)
-            log.info("Tactiq: access copy updated in the Keychain")
+        attuale = get_secret(*PORTACHIAVI_TACTIQ)
+    except Exception as e:  # noqa: BLE001
+        log.warning(
+            "Tactiq: la copia dell'accesso nel Portachiavi non si legge, quindi non si riscrive "
+            f"({_perche_non_letto(e)})"
+        )
+        return
+    if attuale == refresh_token:
+        return
+    try:
+        set_secret(*PORTACHIAVI_TACTIQ, refresh_token)
+        log.info("Tactiq: access copy updated in the Keychain")
     except Exception as e:  # noqa: BLE001
         log.warning(
             f"Tactiq: cannot write the access copy to the Keychain ({type(e).__name__})"
@@ -265,7 +299,7 @@ def _dal_portachiavi() -> str | None:
 
         return get_secret(*PORTACHIAVI_TACTIQ)
     except Exception as e:  # noqa: BLE001
-        log.warning(f"Tactiq: cannot read the Keychain ({type(e).__name__})")
+        log.warning(f"Tactiq: the Keychain can't be read ({_perche_non_letto(e)})")
         return None
 
 

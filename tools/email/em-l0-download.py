@@ -41,7 +41,7 @@ if str(_TOOLS_DIR) not in sys.path:
 _PROJECT_ROOT = _TOOLS_DIR.parent
 load_dotenv(_PROJECT_ROOT / ".env", override=True)
 
-from secrets_adapter import get_secret  # noqa: E402
+from secrets_adapter import SegretoNonLeggibile, get_secret  # noqa: E402
 
 from sbk_config import (  # noqa: E402
     EMAILS_DIR,
@@ -96,6 +96,15 @@ def load_accounts() -> dict:
     return {}
 
 
+
+
+_RIMEDIO_TOKEN_IN_CHIARO = ""
+
+
+
+_ESEMPIO_CASELLA = "work"
+
+
 def build_creds(account_name: str) -> Credentials:
     ""
 
@@ -115,7 +124,13 @@ def build_creds(account_name: str) -> Credentials:
     acc = accounts[account_name]
 
 
-    refresh_token = get_secret("sbk-gmail", account_name)
+
+
+    try:
+        refresh_token = get_secret("sbk-gmail", account_name)
+    except SegretoNonLeggibile as e:
+        log.warning(e.riga_ripiego())
+        refresh_token = None
     if refresh_token:
         log.debug(f"Using refresh_token from Keychain for '{account_name}'")
     elif acc.get("refresh_token"):
@@ -155,7 +170,7 @@ def new_service(account_name: str):
 
 
 
-EXCLUDE_SPAM = "-in:spam"
+FUORI_SPAM = "-in:spam"
 
 
 def list_all_ids(service, query: str) -> list:
@@ -168,7 +183,7 @@ def list_all_ids(service, query: str) -> list:
             "userId": "me",
             "maxResults": PAGE_SIZE,
             "includeSpamTrash": True,
-            "q": " ".join(x for x in (query, EXCLUDE_SPAM) if x),
+            "q": " ".join(x for x in (query, FUORI_SPAM) if x),
         }
         if page_token:
             params["pageToken"] = page_token
@@ -344,6 +359,11 @@ def parse_message(raw: dict) -> dict:
 
 
 
+class SegnoIllegibile(RuntimeError):
+    ""
+
+
+
 def load_done_ids(account_dir: Path) -> set:
     ""
     done = set()
@@ -354,10 +374,10 @@ def load_done_ids(account_dir: Path) -> set:
         try:
             done.update(pd.read_parquet(main_pq, columns=["id"])["id"].tolist())
         except Exception as e:
-            log.warning(
-                "Corrupted Parquet (will re-download affected messages): %s: %s", main_pq, e
-            )
-            corrupted_files.append(str(main_pq))
+            raise SegnoIllegibile(
+                f"{main_pq} can't be read ({type(e).__name__}): the mailbox stops instead of downloading it all again; "
+                "once the file is repaired, the next run picks up again"
+            ) from e
 
     chunks_dir = account_dir / "chunks"
     if chunks_dir.exists():
@@ -651,7 +671,7 @@ def download(account_name: str, ids: list, done: set, account_dir: Path, num_wor
 
 def main():
     parser = argparse.ArgumentParser(description="Gmail bulk downloader — SBK")
-    parser.add_argument("--account", help="Label of one mailbox (e.g. work)")
+    parser.add_argument("--account", help=f"Label of one mailbox (e.g. {_ESEMPIO_CASELLA})")
     parser.add_argument(
         "--all", action="store_true", help="Every mailbox signed in (emails/accounts.json)"
     )
@@ -759,11 +779,11 @@ def _download_account(args, account, account_dir, since, since_label, num_worker
 
 
 
-    expected = (load_accounts().get(account) or {}).get("email", "").lower()
-    if expected and profile["emailAddress"].lower() != expected:
+    attesa = (load_accounts().get(account) or {}).get("email", "").lower()
+    if attesa and profile["emailAddress"].lower() != attesa:
         log.error(
             f"Token for {profile['emailAddress']} stored under account '{account}' "
-            f"(expected {expected}): stopping, nothing is written"
+            f"(expected {attesa}): stopping, nothing is written"
         )
         sys.exit(2)
 
@@ -777,7 +797,11 @@ def _download_account(args, account, account_dir, since, since_label, num_worker
         return
 
 
-    done = load_done_ids(account_dir)
+    try:
+        done = load_done_ids(account_dir)
+    except SegnoIllegibile as e:
+        log.error("⛔ %s", e)
+        sys.exit(1)
     download(account, ids, done, account_dir, num_workers)
 
 

@@ -18,19 +18,19 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 import pandas as pd
 from pipeline_decorator import PermanentAPIError
 
 from sbk_config import (
     ATTIO_DIR,
-    DATA_ROOT,
     DOCUSIGN_DIR,
     ENRICHED_DIR,
     KNOWLEDGE_RELATIONSHIPS_DIR,
     OWN_EMAILS,
-    OWN_NAMES_NORMALIZED,
     PERSONIO_DIR,
     RQ_DIR,
+    safe_write_json,
     safe_write_parquet,
 )
 
@@ -39,6 +39,9 @@ log = logging.getLogger("rq-03")
 
 
 _EMAIL_OWNER = {e.strip().lower() for e in OWN_EMAILS}
+
+
+_PEZZI_OWNER = dati_propri.carica("sb_plaud", "OWNER", "").split() or ["\x00"]
 
 
 
@@ -85,76 +88,10 @@ def _load_contacts_merged() -> pd.DataFrame:
     return pd.read_parquet(merged_file)
 
 
-def _load_email_messages() -> pd.DataFrame:
-    ""
-    email_file = DATA_ROOT / "emails" / "filtered-messages.parquet"
-    if not email_file.exists():
-        return pd.DataFrame()
-    cols = ["from_addr", "to_addr", "date", "subject", "snippet"]
-
-
-    import pyarrow.parquet as pq
-
-    available_cols = pq.ParquetFile(email_file).schema.names
-    use_cols = [c for c in cols if c in available_cols]
-    if not use_cols:
-        return pd.DataFrame()
-    return pd.read_parquet(email_file, columns=use_cols)
-
-
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 
 
-def _build_email_index(
-    email_df: pd.DataFrame,
-    max_samples: int = 10,
-) -> dict[str, list[dict]]:
-    ""
 
-
-
-
-
-
-    if email_df.empty:
-        return {}
-
-    df = email_df
-    if "date" in df.columns:
-        df = df.sort_values("date", ascending=False)
-
-    n = len(df)
-
-    def _col(name: str):
-        return df[name].astype(str).tolist() if name in df.columns else [""] * n
-
-    from_arr = _col("from_addr")
-    to_arr = _col("to_addr")
-    date_arr = _col("date")
-    subj_arr = _col("subject")
-
-    index: dict[str, list[dict]] = {}
-    for fa, ta, dt, subj in zip(from_arr, to_arr, date_arr, subj_arr):
-        addrs = set()
-        for field in (fa, ta):
-            if field:
-                addrs.update(m.group(0).lower() for m in _EMAIL_RE.finditer(field))
-        if not addrs:
-            continue
-        sample = {"date": dt[:10], "channel": "email", "summary": subj[:200]}
-        for addr in addrs:
-            lst = index.setdefault(addr, [])
-            if len(lst) < max_samples:
-                lst.append(sample)
-
-    return index
-
-
-def _build_interaction_samples(person_email: str, email_index: dict[str, list[dict]]) -> list[dict]:
-    ""
-    if not person_email:
-        return []
-    return email_index.get(person_email.lower(), [])
 
 
 def _intero(valore) -> int | None:
@@ -195,6 +132,7 @@ def _find_owner_in_personio(personio_index: dict[str, dict]) -> tuple[str | None
 
 
 
+
     for email, emp in personio_index.items():
         if str(email).strip().lower() in _EMAIL_OWNER:
             return emp.get("team"), emp.get("supervisor")
@@ -202,8 +140,10 @@ def _find_owner_in_personio(personio_index: dict[str, dict]) -> tuple[str | None
 
 
     for emp in personio_index.values():
-        full = f"{emp.get('first_name', '')} {emp.get('last_name', '')}"
-        if " ".join(full.lower().split()) in OWN_NAMES_NORMALIZED:
+        if (
+            str(emp.get("first_name", "")).strip().lower() == _PEZZI_OWNER[0]
+            and str(emp.get("last_name", "")).strip().lower() == _PEZZI_OWNER[-1]
+        ):
             return emp.get("team"), emp.get("supervisor")
 
 
@@ -363,7 +303,8 @@ def main():
         return
 
     contacts_df = _load_contacts_merged()
-    email_df = _load_email_messages()
+
+
     personio_index = load_personio_index(PERSONIO_DIR)
     personio_enrichment = extract_personio_enrichment(PERSONIO_DIR)
     attio_investors = load_attio_investors(ATTIO_DIR)
@@ -376,11 +317,10 @@ def main():
     owner_team, owner_supervisor = _find_owner_in_personio(personio_index)
 
     log.info(
-        "Data loaded: %d scores, %d contacts, %d emails, %d personio, %d investors, "
+        "Data loaded: %d scores, %d contacts, %d personio, %d investors, "
         "%d investor domains, %d docusign, %d golden, %d bridge",
         len(scores_df),
         len(contacts_df),
-        len(email_df),
         len(personio_index),
         len(attio_investors),
         len(investor_domains),
@@ -391,7 +331,6 @@ def main():
 
 
     contacts_by_email, contacts_by_pid = _build_contacts_index(contacts_df)
-    email_index = _build_email_index(email_df)
 
     rows = [
         row
@@ -415,11 +354,9 @@ def main():
         person = str(row["person"])
         score = float(row.get("score", 1.0))
         meta = metas[person]
-        samples = _build_interaction_samples(meta["email"], email_index)
         result = classify_relationship(
             person_email=meta["email"],
             person_name=meta["name"],
-            composite_score=score,
             personio_index=personio_index,
 
 
@@ -427,15 +364,9 @@ def main():
 
             personio_enrichment=personio_enrichment,
             attio_investors=attio_investors,
-            interaction_samples=samples,
-            person_role=meta["role"],
-            person_company=meta["company"],
-            total_interactions=float(row.get("weighted_sum", 0.0)),
             channels=meta["channels"],
-            reciprocity=float(row.get("dim_reciprocity", 0.0)),
             owner_team=owner_team,
             owner_supervisor=owner_supervisor,
-            rules_only=True,
             docusign_types=docusign_types,
             investor_domains=investor_domains,
             golden_overrides=golden_overrides,
@@ -545,8 +476,16 @@ def main():
         if detail_file.exists():
             try:
                 detail = json.loads(detail_file.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - si conta e si dice, la scheda resta com'e'
+                log.warning(
+                    "relationship record unreadable, not rewriting it: %s (%s)", detail_file.name, e
+                )
+                continue
+            if not isinstance(detail, dict):
+                log.warning(
+                    "relationship record is not an object, not rewriting it: %s", detail_file.name
+                )
+                continue
 
         detail["relationship_type"] = r["type"]
         detail["type_confidence"] = r["confidence"]
@@ -555,7 +494,7 @@ def main():
         detail["type_model"] = r.get("model_used")
         detail["type_last_classified"] = datetime.now(UTC).isoformat()
 
-        detail_file.write_text(json.dumps(detail, indent=2), encoding="utf-8")
+        safe_write_json(detail_file, detail)
         updated += 1
 
     log.info("Updated %d relationship detail JSONs", updated)

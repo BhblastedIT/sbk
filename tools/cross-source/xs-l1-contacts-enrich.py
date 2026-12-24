@@ -40,8 +40,17 @@ log = logging.getLogger("contacts-enrich")
 
 _BUSINESS_PATTERNS = re.compile(
     r"\b("
-    # generic business keywords; extend from user config if needed
-    r"restaurant|hotel|pharmacy|clinic|shop\b|store\b|bank\b|taxi"
+    r"sushi|ristorante|restaurant|pizzeria|trattoria|osteria|bar\b|pub\b|"
+    r"hotel|albergo|b&b|hostel|resort|"
+    r"farmacia|pharmacy|clinica|clinic|ospedale|hospital|studio medico|"
+    r"taxi|autonoleggio|rent.?a.?car|"
+    r"palestra|gym|spa\b|salon|parrucchiere|barbiere|"
+    r"supermercato|supermarket|market\b|negozio|shop\b|store\b|"
+    r"banca|bank\b|assicurazione|insurance|"
+    r"idraulico|plumber|elettricista|electrician|"
+    r"lavanderia|laundry|dry.?clean|"
+    r"dentist|veterinar|ottic[ao]|"
+    r"fiorista|florist|gelateria|pasticceria|bakery|macelleria"
     r")\b",
     re.IGNORECASE,
 )

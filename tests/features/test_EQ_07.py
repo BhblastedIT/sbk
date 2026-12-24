@@ -15,6 +15,7 @@ from pathlib import Path
 
 from knowledge_schema import SOURCE_RELIABILITY, compute_confidence
 from plaud_quality import (
+    CHIAVE_SEGMENTI_TITOLARE,
     build_quality_index,
     compute_transcript_quality,
     get_quality_score,
@@ -62,16 +63,16 @@ def _make_result(
         "speaker_map": {},
         "segments": [],
         "stats": {
-            "owner_segments": owner_segments,
+            CHIAVE_SEGMENTI_TITOLARE: owner_segments,
             "other_segments": other_segments,
             "uncertain_segments": uncertain_segments,
             "avg_confidence": avg_confidence,
-            "owner_chars": owner_segments * 100,
+            "titolare_chars": owner_segments * 100,
             "other_chars": other_segments * 100,
             "uncertain_chars": uncertain_segments * 100,
             "needs_review": uncertain_segments > total_segments * 0.3,
         },
-        "owner_extract": "test text",
+        "titolare_extract": "test text",
     }
 
 
@@ -82,7 +83,7 @@ class TestQualityScoring:
     def test_high_quality_transcript(self):
         ""
         result = _make_result(
-            named_speakers=["Owner", "Nomesei"],
+            named_speakers=["Titolare", "Nomesei"],
             generic_speakers=[],
             avg_confidence=0.85,
             calendar_event="Call con Nomesei",
@@ -127,7 +128,7 @@ class TestQualityScoring:
     def test_three_speakers_penalty(self):
         ""
         result = _make_result(
-            speakers_plaud=["Owner", "Person A", "Person B"],
+            speakers_plaud=["Titolare", "Person A", "Person B"],
         )
         q = compute_transcript_quality(result)
         assert q.diarization_score == 0.85

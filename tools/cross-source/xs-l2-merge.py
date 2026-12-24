@@ -23,6 +23,7 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 import plugin_intake  # noqa: E402
+import dati_propri  # noqa: E402
 import rumore  # noqa: E402
 from text_utils import (  # noqa: E402
     normalize_email,
@@ -271,6 +272,10 @@ def is_exchange_artifact(email: str) -> bool:
     )
 
 
+
+_PEZZI_OWNER = dati_propri.carica("sb_plaud", "OWNER", "").split() or ["\x00"]
+
+
 def is_noise(email: str) -> bool:
     ""
 
@@ -297,6 +302,8 @@ def is_noise(email: str) -> bool:
     domain = email.split("@")[1] if "@" in email else ""
 
 
+    if _PEZZI_OWNER[0] in local and _PEZZI_OWNER[-1] in local:
+        return True
 
 
 
@@ -3350,7 +3357,10 @@ def apply_entity_resolution(merged):
 
     if "organization" in aggregated.columns:
         aggregated["org_potentially_stale"] = False
-        internal_brands: set[str] = set()  # load from user config
+
+        internal_brands = set(
+            dati_propri.carica("xs-l2-merge", "MARCHI_INTERNI", [], facoltativa=True)
+        )
         for idx, row in aggregated.iterrows():
             org = str(row.get("organization", ""))
             primary_domain = str(row.get("domain", ""))
@@ -4097,7 +4107,10 @@ def main():
         log.info(f"Multi-source (5+): {(merged['source_count'] >= 5).sum()}")
         log.info(f"Max sources: {merged['source_count'].max()}")
         log.info(f"Entity-resolved: {(merged['person_id'].astype(str).str.len() > 0).sum()}")
-        log.info(f"Internal (org): {merged['is_internal'].sum()}")
+
+
+        sigla_interni = dati_propri.carica("xs-l2-merge", "SIGLA_INTERNI", "org", facoltativa=True)
+        log.info(f"Internal ({sigla_interni}): {merged['is_internal'].sum()}")
         log.info(f"Automated (score=0): {merged['is_automated'].sum()}")
         log.info(f"With phone: {(merged['phone_primary'].astype(str).str.len() > 2).sum()}")
         log.info(f"With LinkedIn URL: {(merged['linkedin_url'].astype(str).str.len() > 5).sum()}")
@@ -4146,8 +4159,7 @@ def main():
 
 
         log.info("\n--- Key people check ---")
-        key_people: list[str] = []  # load from user config
-        for name_check in key_people:
+        for name_check in dati_propri.carica("xs-l2-merge", "NOMI_DI_CONTROLLO", []):
             matches = merged[merged["name"].str.contains(name_check, case=False, na=False)]
             for _, m in matches.head(3).iterrows():
                 src_list = [label for label, flag in all_flags if m.get(flag)]

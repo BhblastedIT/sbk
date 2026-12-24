@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuilds _speaker_analysis.json from all the Plaud L0 recordings: which speakers are named and how much each one covers."""
+""
 
 
 
@@ -56,7 +56,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 
-from sbk_config import OWNER_SPEAKER_LABELS, PLAUD_DIR, safe_write_json  # noqa: E402
+import dati_propri  # noqa: E402
+
+from sbk_config import PLAUD_DIR, safe_write_json  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("pl-analyze-speakers")
@@ -65,8 +67,14 @@ OUT_FILE = PLAUD_DIR / "_speaker_analysis.json"
 
 
 
-# Your names and speaker labels, from sbk.config.json (owner, own_names).
-OWNER_NAMES = set(OWNER_SPEAKER_LABELS)
+
+
+OWNER_NAMES = set(dati_propri.carica("pl_context_emit", "OWNER_NAMES", []))
+
+
+CHIAVE_PRESENZA_TITOLARE = dati_propri.carica(
+    "pl-analyze-speakers", "CHIAVE_PRESENZA_TITOLARE", "owner_present", facoltativa=True
+)
 
 
 _GENERIC = re.compile(r"^Speaker \d+$")
@@ -127,7 +135,7 @@ def analizza_uno(path: Path) -> dict:
     duration_min = round(dur_ms / 60000, 3)
 
     coverage = (seg_named / n) if n else 0.0
-    owner_present = any(name.lower() in OWNER_NAMES for name in named)
+    owner = any(name.lower() in OWNER_NAMES for name in named)
     has_original = bool(original)
 
 
@@ -150,7 +158,7 @@ def analizza_uno(path: Path) -> dict:
         "duration_min": duration_min,
         "category": category,
         "speaker_transitions": transitions,
-        "owner_present": owner_present,
+        CHIAVE_PRESENZA_TITOLARE: owner,
         "has_original_speaker": has_original,
         "named_speakers": named,
         "generic_speakers": generic,
@@ -185,7 +193,20 @@ def costruisci() -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+
+
+    import sys as _sys_aiuto
+    from pathlib import Path as _Path_aiuto
+
+    _sys_aiuto.path.append(str(_Path_aiuto(__file__).resolve().parents[1] / "secondbrain"))
+    from sb_lingua import F
+
+    ap = argparse.ArgumentParser(
+        description=F(
+            __doc__.split("\n")[0],
+            "Rebuilds _speaker_analysis.json from all the Plaud L0 recordings.",
+        )
+    )
     ap.add_argument("--dry-run", action="store_true", help="categorise and count, write nothing")
     ap.add_argument(
         "--verify", action="store_true", help="compare with the existing file, write nothing"

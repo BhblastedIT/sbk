@@ -36,5 +36,7 @@ else
 
     echo "$(date '+%Y-%m-%d %H:%M:%S') L3 cleanup job FAILED exit=$rc, see compact-cron.log" > "$NOTIFY"
 
-    osascript -e 'display notification "L3 cleanup job failed" with title "SBK L3"' 2>/dev/null || true
+    # Best-effort notice through the shared notifier (xs_l3_common.notify_macos), which falls
+    # back to osascript by itself; it may not show from launchd, the .notify file stays.
+    uv run python3 -c 'import sys; sys.path[:0] = ["tools", "tools/cross-source"]; from xs_l3_common import notify_macos; notify_macos("SBK L3", "L3 cleanup job failed", subtitle="Pipeline SBK")' >/dev/null 2>&1 || true
 fi

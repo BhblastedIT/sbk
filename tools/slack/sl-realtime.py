@@ -96,6 +96,21 @@ def _update_slack_state(**kwargs) -> None:
 
 
 
+def _voce_slack(conto: str) -> str | None:
+    ""
+
+
+
+
+    from secrets_adapter import SegretoNonLeggibile, get_secret
+
+    try:
+        return get_secret("sbk-slack", conto)
+    except SegretoNonLeggibile as e:
+        log.warning(e.riga_ripiego())
+        return None
+
+
 def _get_app_level_token() -> str | None:
     ""
 
@@ -104,9 +119,7 @@ def _get_app_level_token() -> str | None:
         return token
 
 
-    from secrets_adapter import get_secret
-
-    token = get_secret("sbk-slack", "app-level-token")
+    token = _voce_slack("app-level-token")
     if token and token.startswith("xapp-"):
         return token
 
@@ -115,9 +128,7 @@ def _get_app_level_token() -> str | None:
 
 def _get_web_token() -> str | None:
     """Your user token (xoxp-): Keychain sbk-slack/user-token, then the env variables."""
-    from secrets_adapter import get_secret
-
-    token = get_secret("sbk-slack", "user-token")
+    token = _voce_slack("user-token")
     if token and token.startswith("xoxp-"):
         return token
 

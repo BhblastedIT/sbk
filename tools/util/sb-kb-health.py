@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""How far the knowledge layer can be trusted, measured on a sample of entities (or all of them with --full)."""
+""
+
+
 
 
 
@@ -70,6 +72,13 @@ if str(PROJECT / "tools") not in sys.path:
     sys.path.insert(0, str(PROJECT / "tools"))
 
 import sbk_config as cfg  # noqa: E402
+
+
+
+_MOTORE = str(PROJECT / "tools" / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
 
 KB = cfg.DATA_ROOT / "knowledge"
 ENTITIES = KB / "entities"
@@ -371,7 +380,17 @@ def _stampa(m: dict) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+
+
+
+
+    ap = argparse.ArgumentParser(
+        description=F(
+            __doc__
+            or "Quanto ci si può fidare del Knowledge Layer, misurato su un campione di entità (o su tutte con --full).",
+            "How far the knowledge layer can be trusted, measured on a sample of entities (or all of them with --full).",
+        )
+    )
     ap.add_argument("--full", action="store_true", help="all entities, not a sample")
     ap.add_argument("--json", action="store_true", help="output JSON")
     ap.add_argument("--salva", action="store_true", help="appends the measurement to the history")

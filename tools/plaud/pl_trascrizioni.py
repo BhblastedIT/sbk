@@ -28,6 +28,10 @@ from typing import Protocol
 SOGLIA_SECONDI = 40
 
 
+
+LUNGA_S = 3 * 3600
+
+
 MINUTI_GIORNO = 1200
 
 IN_VOLO = 3
@@ -154,6 +158,8 @@ def candidati(
         if r.get("has_transcript") or r.get("is_trash"):
             continue
         if float(r.get("duration_sec") or 0) < soglia_s:
+            continue
+        if float(r.get("duration_sec") or 0) >= LUNGA_S:
             continue
         voce = coda.get(r["id"]) or {}
         stato = voce.get("stato")

@@ -29,7 +29,15 @@ load_dotenv()
 
 
 
-CLICKUP_API_KEY = os.environ.get("CLICKUP_API_KEY")
+_TOOLS_DIR = Path(__file__).resolve().parent.parent
+if str(_TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TOOLS_DIR))
+
+from secrets_adapter import VOCI_DI_SEMPRE, chiave_con_ripiego  # noqa: E402
+
+
+
+CLICKUP_API_KEY = chiave_con_ripiego("CLICKUP_API_KEY", VOCI_DI_SEMPRE["CLICKUP_API_KEY"])
 
 
 def _richiedi_token() -> None:
@@ -40,10 +48,6 @@ def _richiedi_token() -> None:
             "(set -a && source .env && set +a), see docs/CONNECTING.md#clickup. Nothing downloaded."
         )
 
-
-_TOOLS_DIR = Path(__file__).resolve().parent.parent
-if str(_TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_DIR))
 
 from sbk_config import CLICKUP_TEAMS, DATA_ROOT, mark_last_run  # noqa: E402
 
@@ -85,6 +89,14 @@ META_DIR = BACKUP_DIR / "_meta"
 MANIFEST_PATH = META_DIR / "manifest.json"
 EDIT_TRACKER_PATH = META_DIR / "edit-tracker.json"
 RUN_HISTORY_PATH = META_DIR / "run-history.jsonl"
+
+
+FILE_CURSORE = "cursore-team.json"
+
+
+MARGINE_CURSORE_MS = 2 * 3600 * 1000
+
+STRUTTURA_OGNI_GIORNI = 7
 
 
 
@@ -1050,7 +1062,7 @@ def completa_i_vecchi(dry_run: bool = False) -> dict[str, int]:
             conti["spariti" if task is SPARITO else "negati"] += 1
             spariti[tid] = {
                 "quando": adesso,
-                "esito": "404" if task is SPARITO else "outside access",
+                "esito": "404" if task is SPARITO else "out of access",
                 "file": [p.relative_to(BACKUP_DIR).as_posix() for p in percorsi],
             }
             save_json(META_DIR / TASK_SPARITI_FILE, spariti)
@@ -1252,6 +1264,130 @@ def backup_tasks_in_list(
     if tutte_fatte and not _rete_persa.is_set():
         _segna_fatto("liste", list_id)
     return backed_up
+
+
+def _percorso_cursore() -> Path:
+    return META_DIR / FILE_CURSORE
+
+
+def leggi_cursore() -> dict | None:
+    ""
+    try:
+        d = json.loads(_percorso_cursore().read_text(encoding="utf-8"))
+        int(d["dal_ms"])
+        datetime.fromisoformat(str(d["struttura_il"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def scrivi_cursore(dal_ms: int, struttura_il: str) -> None:
+    save_json(
+        _percorso_cursore(),
+        {
+            "schema": 1,
+            "dal_ms": int(dal_ms),
+            "dal": datetime.fromtimestamp(dal_ms / 1000, UTC).isoformat(timespec="seconds"),
+            "struttura_il": struttura_il,
+            "scritto_il": datetime.now(UTC).isoformat(timespec="seconds"),
+        },
+    )
+
+
+def scegli_modo(incremental: bool, space_filter: set[str] | None, cursore: dict | None) -> str:
+    ""
+
+
+
+    if not incremental or space_filter or cursore is None:
+        return "camminata"
+    struttura = datetime.fromisoformat(str(cursore["struttura_il"]))
+    if struttura.tzinfo is None:
+        struttura = struttura.replace(tzinfo=UTC)
+    if (datetime.now(UTC) - struttura).total_seconds() > STRUTTURA_OGNI_GIORNI * 86400:
+        return "camminata"
+    if any(_da_rifare_prima[t] for t in _TIPI_DA_RIFARE):
+        return "camminata"
+    return "veloce"
+
+
+def task_cambiate_dal(dal_ms: int, esito: dict) -> list[dict]:
+    ""
+
+
+
+    tutte: list[dict] = []
+    visti: set[str] = set()
+    for archiviati in ("false", "true"):
+        page = 0
+        while True:
+            data = api_get(
+                f"/team/{TEAM_ID}/task",
+                params={
+                    "date_updated_gt": str(int(dal_ms)),
+                    "include_closed": "true",
+                    "subtasks": "true",
+                    "archived": archiviati,
+                    "order_by": "updated",
+                    "reverse": "true",
+                    "page": str(page),
+                },
+            )
+            if not data or "tasks" not in data:
+                esito["completo"] = False
+                break
+            tasks = data["tasks"]
+            tutte.extend(t for t in tasks if t.get("id") not in visti)
+            visti.update(t.get("id") for t in tasks)
+            if len(tasks) < TASKS_PAGE_SIZE:
+                break
+            page += 1
+    return tutte
+
+
+def giro_veloce(edit_tracker: dict, cursore: dict, dry_run: bool) -> dict:
+    ""
+
+
+    inizio_ms = int(time.time() * 1000)
+    esito = {"completo": True, "intere": True, "inizio_ms": inizio_ms, "task": 0}
+    tasks = task_cambiate_dal(int(cursore["dal_ms"]) - MARGINE_CURSORE_MS, esito)
+    esito["task"] = len(tasks)
+    log.info("Quick run: %d tasks changed since the cursor (margin %d hours)", len(tasks), 2)
+    for task in tasks:
+        tid = str(task.get("id") or "")
+        if not tid:
+            continue
+        date_updated = str(task.get("date_updated", ""))
+        sid = str((task.get("space") or {}).get("id") or "")
+        list_dir = BACKUP_DIR / Path(percorso_di_oggi(task)).parent.parent
+        tasks_dir = list_dir / "tasks"
+        _inc("tasks_total")
+        if task.get("parent"):
+            _inc("subtasks")
+        if edit_tracker.get(tid) == date_updated and not da_completare(tasks_dir / f"{tid}.json"):
+            _inc("tasks_skipped_unchanged")
+            continue
+        if dry_run:
+            continue
+        if _rete_persa.is_set():
+            _segna_da_rifare("task", tid, sid, list_dir)
+            esito["intere"] = False
+            continue
+        dettagli = backup_task_details(task, tasks_dir)
+        if dettagli.get("_non_salvato"):
+            _segna_da_rifare("task", tid, sid, list_dir)
+            esito["intere"] = False
+            continue
+        _inc("tasks_downloaded")
+        if not dettagli.get("_completo", True):
+            _inc("tasks_incompleti")
+            esito["intere"] = False
+            continue
+        edit_tracker[tid] = date_updated
+        save_edit_tracker(edit_tracker)
+        _segna_fatto("task", tid)
+    return esito
 
 
 def _avanzamento(
@@ -1488,6 +1624,7 @@ def append_run_history():
     entry = {
         "timestamp": stats["start_time"],
         "mode": stats["mode"],
+        "modo_clickup": stats.get("modo_clickup"),
         "duration_secs": stats["duration_secs"],
         "tasks_downloaded": stats["tasks_downloaded"],
         "tasks_skipped": stats["tasks_skipped_unchanged"],
@@ -1599,6 +1736,8 @@ def _tutti_i_team(scelta: str) -> int:
     ]
     peggiore = 0
 
+    lavoro = {"fatti": 0, "davanti": 0, "invariati": 0, "da_riprendere": 0}
+
 
     speso = _speso_dal_padre()
     for tid in team_ids:
@@ -1615,6 +1754,8 @@ def _tutti_i_team(scelta: str) -> int:
         try:
             rc = subprocess.run([sys.executable, __file__, *argv], env=env).returncode
             speso += _leggi_conto(conto)
+            for k, v in _leggi_lavoro(conto).items():
+                lavoro[k] = lavoro.get(k, 0) + v
         finally:
             conto.unlink(missing_ok=True)
         log.info(
@@ -1625,7 +1766,20 @@ def _tutti_i_team(scelta: str) -> int:
             RETE_TETTO_S,
         )
         peggiore = max(peggiore, rc)
+    _scrivi_lavoro(lavoro)
     return peggiore
+
+
+def _leggi_lavoro(conto: Path) -> dict:
+    ""
+    try:
+        d = json.loads(conto.read_text(encoding="utf-8")).get("lavoro") or {}
+        return {
+            k: max(int(d.get(k) or 0), 0)
+            for k in ("fatti", "davanti", "invariati", "da_riprendere")
+        }
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
 
 
 def _speso_dal_padre() -> float:
@@ -1645,15 +1799,56 @@ def _leggi_conto(conto: Path) -> float:
         return 0.0
 
 
+def _lavoro_del_giro() -> dict:
+    ""
+    return {
+        "fatti": int(stats.get("tasks_downloaded") or 0),
+        "davanti": int(stats.get("tasks_total") or 0),
+        "invariati": int(stats.get("tasks_skipped_unchanged") or 0),
+        "da_riprendere": sum((stats.get("da_rifare") or {}).values()),
+    }
+
+
+def _scrivi_lavoro(lavoro: dict) -> None:
+    try:
+        import conto_lavoro
+
+        conto_lavoro.scrivi(conto_lavoro.Conto("task", **lavoro))
+    except (ImportError, ValueError, OSError) as e:
+        log.warning("work count not written (%s)", type(e).__name__)
+
+
 def _scrivi_conto() -> None:
     ""
     conto = os.environ.get(ENV_RETE_CONTO)
     if not conto:
+        if stats.get("start_time"):
+            _scrivi_lavoro(_lavoro_del_giro())
         return
     try:
-        Path(conto).write_text(json.dumps({"speso_s": round(_rete["speso"], 1)}), encoding="utf-8")
+        Path(conto).write_text(
+            json.dumps({"speso_s": round(_rete["speso"], 1), "lavoro": _lavoro_del_giro()}),
+            encoding="utf-8",
+        )
     except OSError as e:
         log.warning("network count not written (%s)", e)
+
+
+def _avanza_il_cursore(
+    modo: str, veloce: dict | None, cursore: dict | None, space_filter, inizio_ms: int
+) -> None:
+    ""
+
+
+    if _rete_persa.is_set() or stats["errors"]:
+        return
+    if modo == "veloce" and veloce and cursore:
+        if veloce["completo"] and veloce["intere"]:
+            scrivi_cursore(veloce["inizio_ms"], str(cursore["struttura_il"]))
+        return
+    if modo == "camminata" and not space_filter:
+        if not any((stats.get("da_rifare") or {}).values()):
+            scrivi_cursore(inizio_ms, datetime.now(UTC).isoformat(timespec="seconds"))
 
 
 def main():
@@ -1747,12 +1942,28 @@ def _main():
         backup_members()
 
 
-    spaces = backup_spaces(space_filter)
-    if not spaces and _rete_persa.is_set():
+    cursore = leggi_cursore()
+    modo = scegli_modo(args.incremental, space_filter, cursore)
+    stats["modo_clickup"] = modo
+    veloce: dict | None = None
+    inizio_camminata_ms = int(time.time() * 1000)
+    if modo == "veloce":
+        veloce = giro_veloce(edit_tracker, cursore, args.dry_run)
+        if not veloce["completo"] and not _rete_persa.is_set():
+
+            log.warning("Quick run half done (missing pages): walking everything")
+            modo = stats["modo_clickup"] = "camminata"
+            stats["veloce_ripiegato"] = True
+            veloce = None
+    log.info("ClickUp run mode: %s", modo)
+
+
+    spaces = backup_spaces(space_filter) if modo == "camminata" else []
+    if modo == "camminata" and not spaces and _rete_persa.is_set():
 
         _chiudi_senza_rete(set(), args.dry_run)
         sys.exit(1)
-    if not spaces:
+    if modo == "camminata" and not spaces:
         log.error("No spaces found. Check API key and team ID.")
         sys.exit(1)
 
@@ -1809,6 +2020,7 @@ def _main():
     if not args.dry_run:
         save_edit_tracker(edit_tracker, force=True)
         _chiudi_senza_rete({s["id"] for s in spaces}, args.dry_run)
+        _avanza_il_cursore(modo, veloce, cursore, space_filter, inizio_camminata_ms)
         save_manifest()
         append_run_history()
 

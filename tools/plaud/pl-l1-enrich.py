@@ -13,21 +13,37 @@ from pathlib import Path
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
-from sbk_config import (
-    OWN_EMAILS,
-    OWNER_SPEAKER_LABELS,
-    PLAUD_DIR,
-    PLAUD_PROCESSED_DIR,
-    mark_last_run,
-    owner_name_regex,
-    safe_write_json,
-)
+import dati_propri
+
+from sbk_config import PLAUD_DIR, PLAUD_PROCESSED_DIR, mark_last_run, safe_write_json
 
 RAW_DIR = PLAUD_DIR
 PROC_DIR = PLAUD_PROCESSED_DIR  # Created when the script runs, not at import, so --help writes nothing.
 
 
 _WATERMARK_FILE = PROC_DIR / "_file_watermarks.json"
+
+
+
+
+CHIAVE_SEGMENTI_TITOLARE = dati_propri.carica(
+    "pl-l1-enrich", "CHIAVE_SEGMENTI_TITOLARE", "owner_segments", facoltativa=True
+)
+CHIAVE_CARATTERI_TITOLARE = dati_propri.carica(
+    "pl-l1-enrich", "CHIAVE_CARATTERI_TITOLARE", "owner_chars", facoltativa=True
+)
+CHIAVE_ESTRATTO_TITOLARE = dati_propri.carica(
+    "pl-l1-enrich", "CHIAVE_ESTRATTO_TITOLARE", "owner_extract", facoltativa=True
+)
+FONTE_NOMINATO_TITOLARE = dati_propri.carica(
+    "pl-l1-enrich", "FONTE_NOMINATO_TITOLARE", "named_owner", facoltativa=True
+)
+_CHIAVE_SOPRANNOME = dati_propri.carica("pl-l1-enrich", "SOPRANNOME", "owner", facoltativa=True)
+
+
+_MOTIVO_AZIENDA_PROPRIA = dati_propri.carica(
+    "pl-l1-enrich", "MOTIVO_AZIENDA_PROPRIA", "refers to the company as own", facoltativa=True
+)
 
 
 def _load_watermarks() -> dict[str, float]:
@@ -45,6 +61,15 @@ def _save_watermarks(watermarks: dict[str, float]):
     safe_write_json(_WATERMARK_FILE, watermarks)
 
 
+def _plaud_quality():
+    ""
+    if str(_TOOLS_DIR / "cross-source") not in sys.path:
+        sys.path.insert(0, str(_TOOLS_DIR / "cross-source"))
+    import plaud_quality
+
+    return plaud_quality
+
+
 def _risultati_precedenti(percorso: Path) -> dict[str, dict]:
     ""
     try:
@@ -57,26 +82,46 @@ def _risultati_precedenti(percorso: Path) -> dict[str, dict]:
 
 
 
-# Your names and speaker labels, from sbk.config.json (owner, own_names).
-OWNER_NAMES = set(OWNER_SPEAKER_LABELS)
 
 
-# Your email addresses, from sbk.config.json (own_emails).
-OWNER_EMAILS: set[str] = set(OWN_EMAILS)
+OWNER_NAMES = set(dati_propri.carica("pl_context_emit", "OWNER_NAMES", []))
+
+
+
+OWNER_EMAILS = set(dati_propri.carica("pl-l1-enrich", "OWNER_EMAILS", []))
 
 
 # map a nickname/handle to a display name; load from user config
-KNOWN_PEOPLE: dict[str, str] = {}
+KNOWN_PEOPLE = dati_propri.carica("pl-l1-enrich", "KNOWN_PEOPLE", {})
 
 
 # map an email address to a display name; load from user config
-EMAIL_TO_NAME: dict[str, str] = {}
+EMAIL_TO_NAME = dati_propri.carica("pl-l1-enrich", "EMAIL_TO_NAME", {})
 
 
-# Phrases that signal the owner is speaking about their own company, and the
-# owner's recurring turns of phrase. Load from user config; empty by default.
-OWNER_COMPANY_PHRASES: list[str] = []
-OWNER_IDENTITY_PHRASES: list[str] = []
+
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
+
+
+_NOME_OWNER_BATTESIMO = (dati_propri.carica("sb_plaud", "OWNER", "") or "\x00").split()[0]
+
+
+_ETICHETTA_TITOLARE = (dati_propri.carica("sb_plaud", "OWNER", "") or "owner").split()[0]
+
+
+
+_VOCATIVI_TITOLARE = [
+    v for v in dati_propri.carica("pl_context_emit", "VOCATIVI", [], facoltativa=True) if v
+]
+_PRESENTAZIONI_TITOLARE = [
+    v for v in dati_propri.carica("pl_context_emit", "PRESENTAZIONI", [], facoltativa=True) if v
+]
+
+
+
+_FRASI_DEL_TITOLARE = [
+    f for f in dati_propri.carica("pl-l1-enrich", "FRASI_DEL_TITOLARE", [], facoltativa=True) if f
+]
 
 
 def is_owner(name):
@@ -124,7 +169,8 @@ def detect_addressing(content):
     text = content.lower()
 
     addressing_patterns = [
-        rf"\b{owner_name_regex()}\b",
+        rf"\b{re.escape(_NOME_OWNER_BATTESIMO)}\b",
+        *(rf"\b{re.escape(v)}\b" for v in _VOCATIVI_TITOLARE),
         r"la tua azienda",
         r"il tuo progetto",
         r"il tuo team",
@@ -142,7 +188,16 @@ def detect_addressing(content):
     for pat in addressing_patterns:
         if re.search(pat, text):
 
-            if re.search(rf"\b(?:io|mi chiamo|sono|i'm|this is)\s+{owner_name_regex()}\b", text):
+            if any(
+                p in text
+                for p in [
+                    f"io {_NOME_OWNER_BATTESIMO}",
+                    *(f"mi chiamo {v}" for v in _PRESENTAZIONI_TITOLARE),
+                    f"sono {_NOME_OWNER_BATTESIMO}",
+                    f"i'm {_NOME_OWNER_BATTESIMO}",
+                    f"this is {_NOME_OWNER_BATTESIMO}",
+                ]
+            ):
                 return False
             return True
     return False
@@ -155,11 +210,31 @@ def detect_owner_identity(content):
     reasons = []
 
 
-    if any(p in text for p in OWNER_COMPANY_PHRASES):
+    if any(
+        p in text
+        for p in [
+            "la nostra azienda",
+            "il nostro team",
+            "i nostri clienti",
+            "il nostro fatturato",
+            "la nostra piattaforma",
+            "la mia azienda",
+        ]
+    ):
         score += 0.7
-        reasons.append("refers to own company")
+        reasons.append(_MOTIVO_AZIENDA_PROPRIA)
 
-    for phrase in OWNER_IDENTITY_PHRASES:
+    owner_phrases = [
+        # Your own phrases only (your own data): SBK writes nobody's habits in the code.
+        *dati_propri.carica(
+            "pl-l1-enrich", "FRASI_DI_CASA", []
+        ),
+        *_FRASI_DEL_TITOLARE,
+        "ho parlato con",
+        "ho chiesto a",
+        "gli ho detto",
+    ]
+    for phrase in owner_phrases:
         if phrase in text:
             score += 0.5
             reasons.append(f"uses phrase: '{phrase}'")
@@ -194,7 +269,7 @@ def detect_other_identity(content):
 
     if detect_addressing(content):
         score += 0.8
-        reasons.append("addresses you by name")
+        reasons.append(f"addresses {_NOME_TITOLARE} by name")
 
     return score, reasons
 
@@ -221,7 +296,7 @@ def pass1_plaud_labels(segments, file_info):
 
             if orig and orig.startswith("Speaker "):
                 speaker_map[orig] = {
-                    "identity": "owner",
+                    "identity": _ETICHETTA_TITOLARE,
                     "confidence": PLAUD_LABEL_CONF,
                     "source": "plaud_label",
                     "unverified": True,
@@ -243,7 +318,7 @@ def pass1_plaud_labels(segments, file_info):
             sp = seg.get("speaker") or seg.get("original_speaker", "")
             if sp:
                 speaker_map[sp] = {
-                    "identity": "owner",
+                    "identity": _ETICHETTA_TITOLARE,
                     "confidence": 0.95,
                     "source": "monologue",
                 }
@@ -254,6 +329,11 @@ def pass1_plaud_labels(segments, file_info):
 def pass2_calendar(speaker_map, segments, file_info, cal_match):
     ""
     if not cal_match or not cal_match.get("attendees"):
+        return speaker_map
+
+
+
+    if str(cal_match.get("match_confidence") or "").lower() == "low":
         return speaker_map
 
     others = extract_non_owner_attendees(cal_match.get("attendees", []))
@@ -268,7 +348,7 @@ def pass2_calendar(speaker_map, segments, file_info, cal_match):
             all_generic.add(sp)
 
     unmapped_generic = [sp for sp in sorted(all_generic) if sp not in speaker_map]
-    owner_ids = [sp for sp, info in speaker_map.items() if info["identity"] == "owner"]
+    owner_ids = [sp for sp, info in speaker_map.items() if info["identity"] == _ETICHETTA_TITOLARE]
 
 
     if not owner_ids and unmapped_generic:
@@ -283,7 +363,7 @@ def pass2_calendar(speaker_map, segments, file_info, cal_match):
         if freq:
             likely_owner = freq.most_common(1)[0][0]
             speaker_map[likely_owner] = {
-                "identity": "owner",
+                "identity": _ETICHETTA_TITOLARE,
                 "confidence": 0.65,
                 "source": "calendar_heuristic",
             }
@@ -321,9 +401,9 @@ def pass3_contextual(speaker_map, segments, file_info):
         lookup = orig if orig else speaker
         if is_owner(speaker) and lookup not in speaker_map:
             speaker_map[lookup] = {
-                "identity": "owner",
+                "identity": _ETICHETTA_TITOLARE,
                 "confidence": PLAUD_LABEL_CONF,
-                "source": "named_owner",
+                "source": FONTE_NOMINATO_TITOLARE,
                 "unverified": True,
             }
 
@@ -361,7 +441,7 @@ def pass3_contextual(speaker_map, segments, file_info):
     for sp, score in speaker_is_owner_clues.items():
         if sp not in speaker_map and score >= 1.0:
             speaker_map[sp] = {
-                "identity": "owner",
+                "identity": _ETICHETTA_TITOLARE,
                 "confidence": min(0.7, 0.4 + score * 0.1),
                 "source": "content_clues",
             }
@@ -379,13 +459,13 @@ def pass3_contextual(speaker_map, segments, file_info):
         mapped_0 = speaker_map.get(sp_list[0])
         mapped_1 = speaker_map.get(sp_list[1])
 
-        if mapped_0 and mapped_0["identity"] == "owner" and not mapped_1:
+        if mapped_0 and mapped_0["identity"] == _ETICHETTA_TITOLARE and not mapped_1:
             speaker_map[sp_list[1]] = {
                 "identity": "other",
                 "confidence": 0.7,
                 "source": "complement_rule",
             }
-        elif mapped_1 and mapped_1["identity"] == "owner" and not mapped_0:
+        elif mapped_1 and mapped_1["identity"] == _ETICHETTA_TITOLARE and not mapped_0:
             speaker_map[sp_list[0]] = {
                 "identity": "other",
                 "confidence": 0.7,
@@ -394,20 +474,20 @@ def pass3_contextual(speaker_map, segments, file_info):
         elif mapped_0 and mapped_0["identity"] == "other" and not mapped_1:
 
             speaker_map[sp_list[1]] = {
-                "identity": "owner",
+                "identity": _ETICHETTA_TITOLARE,
                 "confidence": 0.6,
                 "source": "complement_rule",
             }
         elif mapped_1 and mapped_1["identity"] == "other" and not mapped_0:
             speaker_map[sp_list[0]] = {
-                "identity": "owner",
+                "identity": _ETICHETTA_TITOLARE,
                 "confidence": 0.6,
                 "source": "complement_rule",
             }
 
 
 
-    owner_mapped = any(v["identity"] == "owner" for v in speaker_map.values())
+    owner_mapped = any(v["identity"] == _ETICHETTA_TITOLARE for v in speaker_map.values())
     if not owner_mapped:
         freq = Counter()
         for seg in segments:
@@ -420,7 +500,7 @@ def pass3_contextual(speaker_map, segments, file_info):
         if freq:
             likely_owner = freq.most_common(1)[0][0]
             speaker_map[likely_owner] = {
-                "identity": "owner",
+                "identity": _ETICHETTA_TITOLARE,
                 "confidence": 0.5,
                 "source": "recorder_heuristic",
             }
@@ -446,12 +526,12 @@ def pass4_apply(segments, speaker_map, file_info):
         if is_owner(speaker):
 
 
-            attribution = "owner"
+            attribution = _ETICHETTA_TITOLARE
             confidence = PLAUD_LABEL_CONF
         elif mapped:
             identity = mapped["identity"]
-            if identity == "owner":
-                attribution = "owner"
+            if identity == _ETICHETTA_TITOLARE:
+                attribution = _ETICHETTA_TITOLARE
                 confidence = mapped["confidence"]
             elif identity == "other":
                 attribution = "other"
@@ -469,7 +549,7 @@ def pass4_apply(segments, speaker_map, file_info):
             other_score, other_reasons = detect_other_identity(content)
 
             if owner_score > other_score + 0.3:
-                attribution = "owner"
+                attribution = _ETICHETTA_TITOLARE
                 confidence = min(0.55, 0.3 + owner_score * 0.1)
             elif other_score > owner_score + 0.3:
                 attribution = "other"
@@ -480,7 +560,7 @@ def pass4_apply(segments, speaker_map, file_info):
 
 
         if file_info["category"] == "monologue":
-            attribution = "owner"
+            attribution = _ETICHETTA_TITOLARE
             confidence = 0.95
 
         entry = {
@@ -495,7 +575,7 @@ def pass4_apply(segments, speaker_map, file_info):
         }
 
 
-        if mapped and mapped["identity"] not in ("owner", "other"):
+        if mapped and mapped["identity"] not in (_ETICHETTA_TITOLARE, "other"):
             entry["resolved_name"] = mapped["identity"]
         if mapped and mapped.get("candidates"):
             entry["possible_speakers"] = mapped["candidates"]
@@ -507,24 +587,66 @@ def pass4_apply(segments, speaker_map, file_info):
     return processed
 
 
-def find_calendar_match(filename, file_info, calendar_data):
+def id_del_grezzo(json_path):
     ""
-    cal_match = None
+
+    try:
+        with Path(json_path).with_suffix(".txt").open(errors="ignore") as h:
+            testa = h.read(400)
+    except OSError:
+        return ""
+    m = re.search(r"# ID:\s*(\S+)", testa)
+    return m.group(1) if m else ""
+
+
+def find_calendar_match(filename, file_info, calendar_data, plaud_id=""):
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
     clean_title = filename.replace(".json", "")
-    file_date = filename[:10]
+    per_nome = []
+    for m in calendar_data.get("matches", []) or []:
+        if not isinstance(m, dict):
+            continue
+        mid = str(m.get("plaud_id") or "")
+        if plaud_id and mid:
+            if mid == plaud_id:
+                return m
+            continue
+        plaud_fn = str(m.get("plaud_filename") or "")
+        if not clean_title or not plaud_fn:
+            continue
+        if plaud_fn == clean_title or (not mid and clean_title[:30] in plaud_fn[:30]):
+            per_nome.append(m)
+    uguali = [m for m in per_nome if str(m.get("plaud_filename") or "") == clean_title]
+    if len(uguali) == 1:
+        return uguali[0]
+    if len(per_nome) == 1:
+        return per_nome[0]
+    return None
 
-    for m in calendar_data.get("matches", []):
-        plaud_fn = m.get("plaud_filename", "")
 
-        if clean_title[:30] in plaud_fn[:30]:
-            cal_match = m
-            break
+def _abbinamento_cambiato(f, precedenti, calendar_data):
+    ""
 
-        if file_date == m.get("plaud_date", ""):
-            if not cal_match or m.get("match_confidence") == "high":
-                cal_match = m
-
-    return cal_match
+    m = find_calendar_match(
+        f["filename"], f, calendar_data, plaud_id=id_del_grezzo(RAW_DIR / f["filename"])
+    )
+    vecchio = (precedenti.get(f["filename"]) or {}).get("calendar_match") or {}
+    return ((m or {}).get("calendar_event") or None, (m or {}).get("match_confidence") or None) != (
+        vecchio.get("event") or None,
+        vecchio.get("confidence") or None,
+    )
 
 
 def process_file(file_info, calendar_data):
@@ -536,7 +658,9 @@ def process_file(file_info, calendar_data):
         segments = json.load(f)
 
 
-    cal_match = find_calendar_match(filename, file_info, calendar_data)
+    cal_match = find_calendar_match(
+        filename, file_info, calendar_data, plaud_id=id_del_grezzo(json_path)
+    )
 
     cal_info = {
         "event": cal_match.get("calendar_event", "") if cal_match else None,
@@ -592,7 +716,7 @@ def process_file(file_info, calendar_data):
     uncertain_text = []
 
     for s in processed_segments:
-        if s["attribution"] == "owner" and s["confidence"] >= 0.6:
+        if s["attribution"] == _ETICHETTA_TITOLARE and s["confidence"] >= 0.6:
             owner_text.append(s["content"])
         elif s["attribution"] == "other" and s["confidence"] >= 0.6:
             other_text.append(s["content"])
@@ -619,16 +743,16 @@ def process_file(file_info, calendar_data):
         },
         "segments": processed_segments,
         "stats": {
-            "owner_segments": attr_counts.get("owner", 0),
+            CHIAVE_SEGMENTI_TITOLARE: attr_counts.get(_ETICHETTA_TITOLARE, 0),
             "other_segments": attr_counts.get("other", 0),
             "uncertain_segments": attr_counts.get("uncertain", 0),
             "avg_confidence": round(avg_conf, 2),
-            "owner_chars": sum(len(t) for t in owner_text),
+            CHIAVE_CARATTERI_TITOLARE: sum(len(t) for t in owner_text),
             "other_chars": sum(len(t) for t in other_text),
             "uncertain_chars": sum(len(t) for t in uncertain_text),
             "needs_review": attr_counts.get("uncertain", 0) > len(processed_segments) * 0.3,
         },
-        "owner_extract": "\n\n".join(owner_text[:50]),
+        CHIAVE_ESTRATTO_TITOLARE: "\n\n".join(owner_text[:50]),
     }
 
     return result
@@ -676,6 +800,13 @@ def main():
     precedenti = _risultati_precedenti(output_path) if args.incremental else {}
 
 
+
+
+
+    incrocio = RAW_DIR / "_calendar_crossref.json"
+    calendar_data = json.loads(incrocio.read_text()) if incrocio.exists() else None
+
+
     current_wm = {}
     if args.incremental:
         saved_wm = _load_watermarks()
@@ -689,12 +820,18 @@ def main():
             if f["filename"] not in saved_wm
             or current_wm.get(f["filename"], 0) > saved_wm.get(f["filename"], 0)
             or f["filename"] not in precedenti
+            or (calendar_data is not None and _abbinamento_cambiato(f, precedenti, calendar_data))
         ]
 
 
         spariti = [fn for fn in precedenti if fn not in set(ordine)]
         if not changed_files and not spariti:
             print("Incremental: no new/changed files — skipping")
+
+
+            if not args.dry_run and output_path.name == "_full_results_v2.json":
+                if _plaud_quality().indice_se_vecchio(PROC_DIR):
+                    print("Incremental: quality index redone from the results already written")
             mark_last_run("pl-l1")
             return
         if spariti:
@@ -704,8 +841,9 @@ def main():
         print(f"Incremental: {len(changed_files)}/{len(test_files)} files changed")
         test_files = changed_files
 
-    with open(RAW_DIR / "_calendar_crossref.json") as f:
-        calendar_data = json.load(f)
+    if calendar_data is None:
+        with open(incrocio) as f:
+            calendar_data = json.load(f)
 
     print(f"Processing {len(test_files)} files...")
     print()
@@ -724,7 +862,7 @@ def main():
             sm = result["speaker_map"]
             sm_summary = " ".join(f"{k}={v['identity'][:8]}" for k, v in sm.items())[:40]
             print(
-                f"S:{stats['owner_segments']:3} O:{stats['other_segments']:3} "
+                f"S:{stats[CHIAVE_SEGMENTI_TITOLARE]:3} O:{stats['other_segments']:3} "
                 f"U:{stats['uncertain_segments']:3} conf:{stats['avg_confidence']:.2f} "
                 f"map:[{sm_summary}]" + (" REVIEW" if stats["needs_review"] else " OK")
             )
@@ -750,19 +888,23 @@ def main():
         safe_write_json(output_path, results)
 
 
+        if output_path.name == "_full_results_v2.json":
+            _plaud_quality().indice_da_risultati(results, output_path.parent)
+
+
     print()
     print("=" * 60)
     print("SUMMARY V2 vs V1")
     print("=" * 60)
 
-    total_owner = sum(r["stats"]["owner_segments"] for r in results)
+    total_owner = sum(r["stats"][CHIAVE_SEGMENTI_TITOLARE] for r in results)
     total_other = sum(r["stats"]["other_segments"] for r in results)
     total_uncertain = sum(r["stats"]["uncertain_segments"] for r in results)
     total_all = total_owner + total_other + total_uncertain
     needs_review = sum(1 for r in results if r["stats"]["needs_review"])
 
     print(f"  Segments totali: {total_all}")
-    print(f"    You:     {total_owner} ({total_owner / total_all * 100:.0f}%)")
+    print(f"    {_NOME_TITOLARE}:  {total_owner} ({total_owner / total_all * 100:.0f}%)")
     print(f"    Other:      {total_other} ({total_other / total_all * 100:.0f}%)")
     print(f"    Uncertain:  {total_uncertain} ({total_uncertain / total_all * 100:.0f}%)")
     print(f"  Files needing review: {needs_review}/{len(results)}")
@@ -774,8 +916,15 @@ def main():
     for r in results:
         c = r["category"]
         if c not in cats:
-            cats[c] = {"owner": 0, "other": 0, "uncertain": 0, "total": 0, "files": 0, "review": 0}
-        cats[c]["owner"] += r["stats"]["owner_segments"]
+            cats[c] = {
+                _CHIAVE_SOPRANNOME: 0,
+                "other": 0,
+                "uncertain": 0,
+                "total": 0,
+                "files": 0,
+                "review": 0,
+            }
+        cats[c][_CHIAVE_SOPRANNOME] += r["stats"][CHIAVE_SEGMENTI_TITOLARE]
         cats[c]["other"] += r["stats"]["other_segments"]
         cats[c]["uncertain"] += r["stats"]["uncertain_segments"]
         cats[c]["total"] += r["total_segments"]
@@ -787,11 +936,11 @@ def main():
     for cat, data in sorted(cats.items()):
         t = data["total"]
         if t > 0:
-            pct_resolved = (data["owner"] + data["other"]) / t * 100
+            pct_resolved = (data[_CHIAVE_SOPRANNOME] + data["other"]) / t * 100
         else:
             pct_resolved = 0
         print(
-            f"    {cat:25} S:{data['owner']:4} O:{data['other']:4} U:{data['uncertain']:4} "
+            f"    {cat:25} S:{data[_CHIAVE_SOPRANNOME]:4} O:{data['other']:4} U:{data['uncertain']:4} "
             f"resolved:{pct_resolved:.0f}% review:{data['review']}/{data['files']}"
         )
 

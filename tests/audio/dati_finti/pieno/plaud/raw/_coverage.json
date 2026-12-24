@@ -1,0 +1,24 @@
+{
+ "generato": "2026-11-29T14:00:00",
+ "nell_elenco": 7,
+ "totale_dichiarato": 7,
+ "con_trascrizione": 6,
+ "senza_trascrizione": 1,
+ "sul_disco_aggiornate": 5,
+ "scaricate_in_questo_giro": 1,
+ "riscaricate": 0,
+ "in_errore": 0,
+ "errori": [],
+ "fallite_su_plaud": 1,
+ "fallite_su_plaud_elenco": [
+  {
+   "id": "a1000000000000000000000000000007",
+   "task_status": 2,
+   "durata_s": 900.0
+  }
+ ],
+ "doppioni_messi_da_parte": 0,
+ "doppioni_messi_da_parte_in_tutto": 0,
+ "giro_completo": true,
+ "trascrizioni_chieste": null
+}

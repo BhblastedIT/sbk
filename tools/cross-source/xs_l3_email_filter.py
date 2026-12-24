@@ -14,6 +14,8 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
+
 from sbk_config import (
     EMAILS_DIR,
     ENRICHED_DIR,
@@ -30,27 +32,23 @@ log = logging.getLogger("sbk-email-filter")
 
 
 
-NOISE_DOMAINS: set[str] = CONFIG_NOISE_DOMAINS | {
+NOISE_DOMAINS: set[str] = (
+    CONFIG_NOISE_DOMAINS
+    | {
 
-    "support.example",
-    "hr-vendor-2.example",
-    "reply.hr-tool.example",
-    "esign-vendor.example",
-    "support.facebook.com",
-    "facebookmail.com",
-    "ats-vendor.example",
-    "email.meetup.com",
-    "hr-vendor.example",
-    "order.eventbrite.com",
-    "mail.beehiiv.com",
-    "trustpilot.com",
-    "ghost.io",
-    "ads-vendor.example",
-    "dashlane.com",
-    "accounts.google.com",
-    "ecommerce-vendor.example",
-    "notes-vendor.example",
-}
+        "support.facebook.com",
+        "facebookmail.com",
+        "email.meetup.com",
+        "order.eventbrite.com",
+        "mail.beehiiv.com",
+        "trustpilot.com",
+        "billing.meta.com",
+        "dashlane.com",
+        "accounts.google.com",
+        "mail.notion.so",
+    }
+    | set(dati_propri.carica("xs_l3_email_filter", "DOMINI_SERVIZI_PROPRI", []))
+)
 
 
 
@@ -231,7 +229,8 @@ def _rumore_del_mittente(from_addr: str) -> bool:
     ""
     try:
         import rumore
-    except ImportError:  # pragma: no cover - fuori dal repo
+
+    except ImportError:  # pragma: no cover
         return False
     return rumore.e_rumore(rumore.addr_of(from_addr) or from_addr)
 
@@ -240,7 +239,8 @@ def _rapporto_del_mittente(from_addr: str) -> bool:
     ""
     try:
         import rumore
-    except ImportError:  # pragma: no cover - fuori dal repo
+
+    except ImportError:  # pragma: no cover
         return False
     return rumore.e_rapporto(rumore.addr_of(from_addr) or from_addr)
 

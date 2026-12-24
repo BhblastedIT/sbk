@@ -17,7 +17,6 @@ from pathlib import Path
 
 import pandas as pd
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 
 
@@ -42,7 +41,6 @@ from sbk_config import (
     NLP_DIR,
     OWN_NAMES_NORMALIZED,
     OWN_ORG_NAMES,
-    OWNER_SPEAKER_LABELS,
     PLAUD_DIR,
     RELATIONSHIP_FACTS_FILE,
     SHADOW_FILTERS_FILE,
@@ -50,6 +48,7 @@ from sbk_config import (
     TACTIQ_DIR,
     attio_transcript_path,
     is_bot_or_service,
+    safe_write_parquet,
 )
 
 log = logging.getLogger("sbk-l3-shadow")
@@ -111,7 +110,13 @@ FAMOUS_PEOPLE: set[str] = {
 
 
 
-OWN_NAMES: set[str] = set(OWNER_SPEAKER_LABELS) | OWN_NAMES_NORMALIZED
+
+import dati_propri  # noqa: E402
+
+
+OWN_NAMES: set[str] = (
+    set(dati_propri.carica("xs-l3-shadow-extract", "OWN_NAMES", [])) | OWN_NAMES_NORMALIZED
+)
 
 
 
@@ -204,8 +209,6 @@ COMMON_NOUNS: set[str] = {
     "supplier",
     "buyer",
     "seller",
-    "agency",
-    "apex",
 
     "father",
     "mother",
@@ -325,9 +328,12 @@ _RELATIONSHIP_PREFIX_PATTERN = re.compile(
 _KNOWN_COMPANIES_CACHE: set[str] | None = None
 
 
-# Your own organisations ("organisations" in sbk.config.json) and the counterparties in
-# shadow-filters.json "company_map", used to filter the shadow extractor. Empty by default.
-_ORG_ECOSYSTEM: set[str] = set(OWN_ORG_NAMES)
+
+
+
+_ORG_ECOSYSTEM: set[str] = set(dati_propri.carica("xs-l3-shadow-extract", "AZIENDE_TERZI", []))
+
+_MARCHI_NEI_NOMI: tuple[str, ...] = ()
 
 
 if SHADOW_FILTERS_FILE.exists():
@@ -549,7 +555,7 @@ def is_noise_name(name: str) -> bool:
         return True
 
 
-    for brand in (*sorted(OWN_ORG_NAMES), "agency"):
+    for brand in _MARCHI_NEI_NOMI:
         if brand in n and n != brand:
             return True
 
@@ -670,10 +676,15 @@ def filter_known_contacts(
 
 
 
-    from rapidfuzz import fuzz
+    from rapidfuzz import fuzz, process
 
 
     known_multi = [n for n in known_names if 1 < len(n.split()) <= 3]
+
+
+
+
+    known_multi_chiavi = [" ".join(sorted(n.split())) for n in known_multi]
 
     removed_exact = 0
     removed_nickname = 0
@@ -722,9 +733,15 @@ def filter_known_contacts(
 
         if 2 <= len(parts) <= 3:
             matched = False
-            for known in known_multi:
-                score = fuzz.token_sort_ratio(cn, known)
-                if score >= 90:
+            candidati = process.extract(
+                " ".join(sorted(parts)),
+                known_multi_chiavi,
+                scorer=fuzz.ratio,
+                score_cutoff=89,
+                limit=None,
+            )
+            for _, _, pos in candidati:
+                if fuzz.token_sort_ratio(cn, known_multi[pos]) >= 90:
                     matched = True
                     break
             if matched:
@@ -791,7 +808,7 @@ def fuzzy_cluster_names(names: list[str], threshold: int = 85) -> dict[str, str]
 
 
 
-    from rapidfuzz import fuzz
+    from rapidfuzz import fuzz, process
 
 
 
@@ -800,20 +817,37 @@ def fuzzy_cluster_names(names: list[str], threshold: int = 85) -> dict[str, str]
 
     sorted_names = sorted(names)
 
+
+
+
+
+
+
+
+
+    rappresentanti: dict[bool, list[str]] = {False: [], True: []}
+    gruppi_dei_rappresentanti: dict[bool, list[int]] = {False: [], True: []}
+    taglio = max(threshold - 1, 0)
+
     for name in sorted_names:
         matched_cluster = -1
         best_score = 0
         name_is_abbrev = _is_abbreviated(name)
+        chiave = " ".join(sorted(name.split()))
 
-
-        for idx, cluster in enumerate(clusters):
-            rep = cluster[0]
-
-            rep_is_abbrev = _is_abbreviated(rep)
-            if name_is_abbrev != rep_is_abbrev:
-                continue
-            score = fuzz.token_sort_ratio(name, rep)
-            if score >= threshold and score > best_score:
+        candidati = process.extract(
+            chiave,
+            rappresentanti[name_is_abbrev],
+            scorer=fuzz.ratio,
+            score_cutoff=taglio,
+            limit=None,
+        )
+        for _, _, pos in candidati:
+            idx = gruppi_dei_rappresentanti[name_is_abbrev][pos]
+            score = fuzz.token_sort_ratio(name, clusters[idx][0])
+            if score >= threshold and (
+                score > best_score or (score == best_score and idx < matched_cluster)
+            ):
                 best_score = score
                 matched_cluster = idx
 
@@ -823,6 +857,8 @@ def fuzzy_cluster_names(names: list[str], threshold: int = 85) -> dict[str, str]
         else:
 
             name_to_cluster[name] = len(clusters)
+            rappresentanti[name_is_abbrev].append(chiave)
+            gruppi_dei_rappresentanti[name_is_abbrev].append(len(clusters))
             clusters.append([name])
 
 
@@ -1550,12 +1586,37 @@ def save_shadows(shadows: list[dict]) -> Path:
             arrays[col_name] = pa.array([str(v) if v is not None else "" for v in values])
 
     table = pa.table(arrays, schema=SHADOW_SCHEMA)
-    pq.write_table(table, SHADOW_CONTACTS_FILE)
+
+    safe_write_parquet(table, SHADOW_CONTACTS_FILE)
     log.info(f"Saved {len(shadows)} shadow contacts to {SHADOW_CONTACTS_FILE}")
     return SHADOW_CONTACTS_FILE
 
 
 
+
+
+def riga_tempo(fase: str, secondi: float) -> str:
+    ""
+
+    return f"[tempo] {fase}: {secondi:.2f} s"
+
+
+class _Tempo:
+    ""
+
+    def __init__(self, fase: str) -> None:
+        self.fase = fase
+
+    def __enter__(self) -> _Tempo:
+        import time
+
+        self._t0 = time.monotonic()
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        import time
+
+        log.info(riga_tempo(self.fase, time.monotonic() - self._t0))
 
 
 def run(
@@ -1599,12 +1660,14 @@ def run(
 
     ingressi = _ingressi()
     log.info(f"Loading relationship facts from {RELATIONSHIP_FACTS_FILE}")
-    df = pd.read_parquet(RELATIONSHIP_FACTS_FILE)
+    with _Tempo("reading the relationships"):
+        df = pd.read_parquet(RELATIONSHIP_FACTS_FILE)
     log.info(f"Loaded {len(df)} facts")
 
 
     log.info("Extracting shadow candidates...")
-    candidates = extract_shadow_candidates(df)
+    with _Tempo("candidati"):
+        candidates = extract_shadow_candidates(df)
     log.info(f"Found {len(candidates)} candidate mentions")
 
     if candidates.empty:
@@ -1613,7 +1676,8 @@ def run(
 
 
     log.info("Filtering noise names...")
-    candidates = filter_noise(candidates)
+    with _Tempo("noise filter"):
+        candidates = filter_noise(candidates)
 
     if candidates.empty:
         log.info("All candidates filtered as noise")
@@ -1621,13 +1685,15 @@ def run(
 
 
     log.info("Aggregating shadow contacts with fuzzy dedup...")
-    shadows = aggregate_shadows(candidates)
+    with _Tempo("aggregazione e doppioni"):
+        shadows = aggregate_shadows(candidates)
     log.info(f"Aggregated into {len(shadows)} unique shadow contacts")
 
 
     log.info("Loading known contacts for cross-reference...")
-    known_names, known_first_to_full = load_known_names()
-    shadows = filter_known_contacts(shadows, known_names, known_first_to_full)
+    with _Tempo("already known contacts"):
+        known_names, known_first_to_full = load_known_names()
+        shadows = filter_known_contacts(shadows, known_names, known_first_to_full)
 
 
     before_mentions = len(shadows)
@@ -1651,7 +1717,8 @@ def run(
 
 
     if shadows:
-        save_shadows(shadows)
+        with _Tempo("salvataggio"):
+            save_shadows(shadows)
     else:
         log.info("No shadows to save after filtering")
 

@@ -3,6 +3,10 @@
 transcript per memo; the language comes from voice_memos.language.
 """
 
+
+
+
+
 import argparse
 import json
 import logging
@@ -32,6 +36,13 @@ from sbk_config import (
 
 
 
+_MOTORE = str(_TOOLS_DIR / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
+
+
+
 VOICE_DIR = VOICE_MEMOS_DIR
 TRANSCRIPTS_DIR = VOICE_MEMOS_TRANSCRIPTS_DIR
 WHISPER_MODEL = str(Path.home() / "whisper-models" / "ggml-large-v3-turbo.bin")
@@ -55,7 +66,7 @@ def get_duration(path: str) -> float:
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vm_nomi import slugify  # noqa: E402
+from vm_nomi import da_trascrivere, slugify  # noqa: E402
 
 
 def transcribe_one(m4a_path: str) -> dict:
@@ -157,6 +168,118 @@ def transcribe_one(m4a_path: str) -> dict:
     }
 
 
+
+
+
+
+
+MASSIMO_SISTEMA = 10
+
+
+FINO_A_S = 6600.0
+
+
+
+PEGGIORE_PER_PEZZO_S = 900.0 + 300.0
+
+
+def memo_di_sistema_da_trascrivere(radice: Path) -> tuple[list[dict], int]:
+    ""
+
+
+    from audio import au_trascrivi
+    from audio.lettori import memo
+
+    sistema, _ = memo.leggi_sistema(radice)
+    try:
+        gemelli = set(memo.gemelli_del_dato(radice, sistema).values())
+
+    except Exception:  # noqa: BLE001
+        gemelli = set()
+    out, senza_audio = [], 0
+    for e in sistema:
+        if str(e.get("id")) in gemelli:
+            continue
+        cid = f"voicememos:{e['_slug']}"
+        if au_trascrivi.trascrizione_memo(cid, radice).is_file():
+            continue
+        if not memo.audio_intero(e):
+            senza_audio += 1
+            continue
+        out.append({**e, "_cattura": cid})
+    out.sort(key=lambda e: str(e.get("inizio") or ""), reverse=True)
+    return out, senza_audio
+
+
+def _trascrivi_col_gesto(cattura_id: str, radice: Path) -> dict:
+    ""
+
+    from audio import au_trascrivi
+
+    return au_trascrivi.trascrivi(cattura_id, radice=radice, intervallo_s=0, tentativi=1)
+
+
+def trascrivi_sistema(
+    radice: Path,
+    *,
+    massimo: int = MASSIMO_SISTEMA,
+    fino_a_s: float = FINO_A_S,
+    inizio: float | None = None,
+    trascrivi=None,
+    adesso=time.monotonic,
+) -> dict:
+    ""
+
+
+
+
+
+
+
+
+
+
+    inizio = adesso() if inizio is None else inizio
+    trascrivi = trascrivi or _trascrivi_col_gesto
+    coda, senza_audio = memo_di_sistema_da_trascrivere(radice)
+    conti = {
+        "fatti": 0,
+        "rimasti": len(coda),
+        "senza_audio": senza_audio,
+        "non_riusciti": 0,
+        "troppo_lunghi": 0,
+        "fermo": "",
+    }
+    from audio import au_trascrivi
+
+    cominciati = 0
+    for e in coda:
+        if cominciati >= max(0, massimo):
+            break
+        peggiore = len(au_trascrivi.pezzi(e.get("durata_s"))) * PEGGIORE_PER_PEZZO_S
+        if peggiore > fino_a_s:
+            conti["troppo_lunghi"] += 1
+            continue
+        if adesso() - inizio + peggiore > fino_a_s:
+            conti["fermo"] = "tempo"
+            continue
+        cominciati += 1
+        esito = trascrivi(e["_cattura"], radice)
+        stato = (esito or {}).get("stato")
+        if stato == "pronta":
+            conti["fatti"] += 1
+            conti["rimasti"] -= 1
+            continue
+        motivo = (esito or {}).get("motivo")
+        if motivo in ("memoria", "ricetta"):
+            conti["fermo"] = motivo
+            break
+        if stato == "non_riuscita":
+
+            conti["non_riusciti"] += 1
+    return conti
+
+
 def main():
     parser = argparse.ArgumentParser(description="Voice Memos Transcriber — SBK")
     parser.add_argument(
@@ -167,7 +290,20 @@ def main():
         "(sbk_resources.cpu_workers()). Each worker loads a Whisper model, "
         "so too many in parallel can exhaust memory.",
     )
+    parser.add_argument(
+        "--massimo-sistema",
+        type=int,
+        default=MASSIMO_SISTEMA,
+        help=f"system memos to transcribe in this run, from the most recent ({MASSIMO_SISTEMA})",
+    )
+    parser.add_argument(
+        "--fino-a",
+        type=float,
+        default=FINO_A_S,
+        help=f"after this many seconds it does not start a new memo ({int(FINO_A_S)})",
+    )
     args = parser.parse_args()
+    inizio = time.monotonic()
 
     logging.basicConfig(
         level=logging.INFO,
@@ -179,26 +315,105 @@ def main():
     TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
 
     m4a_files = sorted(VOICE_DIR.glob("*.m4a"))
-    if not m4a_files:
-        log.warning("No .m4a files found in %s", VOICE_DIR)
-        return
+    radice = VOICE_DIR.parent
+    try:
+        coda_sistema, _ = memo_di_sistema_da_trascrivere(radice)
 
-    if args.workers is None:
+    except Exception as e:  # noqa: BLE001
+        log.warning("system memos not read: %s", type(e).__name__)
+        coda_sistema = []
+
+
+
+
+
+    if da_trascrivere(VOICE_DIR, TRANSCRIPTS_DIR) or coda_sistema:
+        try:
+            from sbk_resources import SEG_ADMIT_MAX, pressure
+
+            sotto_pressione = pressure().seg_ratio >= SEG_ADMIT_MAX
+        except Exception:  # noqa: BLE001
+            sotto_pressione = False
+        if sotto_pressione:
+            print(
+                "skipped: the Mac has no free memory for Whisper right now, the memos are transcribed at the next run",
+                flush=True,
+            )
+            sys.exit(75)
+
+    if m4a_files:
+        trascrivi_copie_a_mano(m4a_files, args.workers, log)
+    else:
+        log.warning("No .m4a files found in %s", VOICE_DIR)
+
+    if not coda_sistema:
+        return
+    try:
+        conti = trascrivi_sistema(
+            radice, massimo=args.massimo_sistema, fino_a_s=args.fino_a, inizio=inizio
+        )
+
+    except Exception as e:  # noqa: BLE001
+        log.warning("system memos not transcribed: %s", type(e).__name__)
+        conti = {
+            "fatti": 0,
+            "rimasti": len(coda_sistema),
+            "senza_audio": 0,
+            "non_riusciti": 0,
+            "troppo_lunghi": 0,
+            "fermo": "errore",
+        }
+    print(
+        f"memo di sistema: {conti['fatti']} trascritti, {conti['rimasti']} da trascrivere, "
+        f"{conti['non_riusciti']} non riusciti, {conti['senza_audio']} con l'audio solo nella app"
+        + (
+            F(
+                ", {n} troppo lunghi per un giro (si trascrivono col gesto «Trascrivi»)",
+                ", {n} too long for one run (they are transcribed with the «Transcribe» action)",
+            ).format(n=conti["troppo_lunghi"])
+            if conti.get("troppo_lunghi")
+            else ""
+        )
+        + (f" (fermo: {conti['fermo']})" if conti["fermo"] else ""),
+        flush=True,
+    )
+    if conti["rimasti"]:
+
+
+
+        n = conti["rimasti"]
+        cosa = (
+            F("un memo vocale da trascrivere", "one voice memo to transcribe")
+            if n == 1
+            else F("{n} memo vocali da trascrivere", "{n} voice memos to transcribe").format(n=n)
+        )
+        print(F("rimandato al giro dopo:", "postponed to the next run:"), cosa, flush=True)
+    if conti["fermo"] == "memoria" and not conti["fatti"]:
+        print(
+            "skipped: the Mac has no free memory for Whisper right now, the memos are transcribed at the next run",
+            flush=True,
+        )
+        sys.exit(75)
+
+
+def trascrivi_copie_a_mano(m4a_files: list[Path], workers: int | None, log) -> None:
+    ""
+    if workers is None:
         try:
             from sbk_resources import budget, cpu_workers
 
-            args.workers = cpu_workers()
-            log.info("Workers computed from available memory: %d (%s)", args.workers, budget())
+            workers = cpu_workers()
+            log.info("Workers computed from available memory: %d (%s)", workers, budget())
         except ImportError:
-            args.workers = 2
+            workers = 2
             log.warning("sbk_resources not available: using 2 workers (conservative)")
 
-    log.info(f"Found {len(m4a_files)} voice memos — launching {args.workers} parallel workers")
+    log.info(f"Found {len(m4a_files)} voice memos — launching {workers} parallel workers")
 
     rows = []
     t0 = time.time()
 
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+    with ProcessPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(transcribe_one, str(m4a)): m4a.stem for m4a in m4a_files}
         for future in as_completed(futures):
             name = futures[future]

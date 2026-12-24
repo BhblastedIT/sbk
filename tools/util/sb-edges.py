@@ -795,6 +795,7 @@ def main() -> int:
             )
             return risorse.EXIT_BUSY
         tetto = b.job_bytes
+
     except Exception as exc:  # noqa: BLE001 — without a budget we continue, declaring it
         print(f"budget unavailable ({exc}): continuing without a cap", file=sys.stderr)
         risorse, tetto = None, None

@@ -23,6 +23,12 @@ if str(_TOOLS_DIR) not in sys.path:
 
 from sbk_config import DATA_ROOT
 
+
+
+if str(_TOOLS_DIR / "secondbrain") not in sys.path:
+    sys.path.append(str(_TOOLS_DIR / "secondbrain"))
+from sb_lingua import F  # noqa: E402
+
 log = logging.getLogger("sbk-pipeline-dlq")
 
 
@@ -358,8 +364,20 @@ if __name__ == "__main__":
     parser.add_argument("--list", action="store_true", help="List all failures")
     parser.add_argument("--list-all", action="store_true", help="List all including resolved")
     parser.add_argument("--pending", action="store_true", help="List pending retries")
-    parser.add_argument("--resolve", metavar="ID", help="Manually resolve a failure (with --nota)")
-    parser.add_argument("--nota", help="who closes and why: required with --resolve")
+    parser.add_argument(
+        "--resolve",
+        metavar="ID",
+        help=F(
+            "Manually resolve a failure (con --nota)", "Manually resolve a failure (with --nota)"
+        ),
+    )
+    parser.add_argument(
+        "--nota",
+        help=F(
+            "chi chiude e perche': obbligatoria con --resolve",
+            "who is closing it and why (required with --resolve)",
+        ),
+    )
     parser.add_argument("--clear", action="store_true", help="Clear resolved entries")
     parser.add_argument("--test-add", action="store_true", help="Add a test failure")
     args = parser.parse_args()
@@ -375,7 +393,14 @@ if __name__ == "__main__":
                 f" | {f['script_name']} | {f.get('error_type', '')}"
                 f" | {str(f.get('error_message', ''))[:120]}"
                 + (f" | run {f['run']}" if f.get("run") else "")
-                + (f" | closed: {f['resolution_note'][:80]}" if f.get("resolution_note") else "")
+                + (
+                    F(
+                        f" | chiusa: {f['resolution_note'][:80]}",
+                        f" | closed: {f['resolution_note'][:80]}",
+                    )
+                    if f.get("resolution_note")
+                    else ""
+                )
             )
     elif args.pending:
         pending = get_pending_retries()
@@ -385,7 +410,12 @@ if __name__ == "__main__":
             print(f"  {f['id']} | {f['script_name']} | retry={f['retry_count']}/{f['max_retries']}")
     elif args.resolve:
         if not args.nota:
-            parser.error("--resolve needs --nota: who closes the entry and why")
+            parser.error(
+                F(
+                    "--resolve vuole --nota: chi chiude la voce e perche'",
+                    "--resolve needs --nota: who closes the entry and why",
+                )
+            )
         ok = mark_resolved(args.resolve, note=args.nota)
         print(f"Resolved: {ok}")
     elif args.clear:

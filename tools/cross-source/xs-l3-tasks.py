@@ -27,6 +27,7 @@ from dotenv import load_dotenv
 
 load_dotenv(_PROJECT_ROOT / ".env", override=True)
 
+import dati_propri  # noqa: E402
 import pandas as pd
 from xs_l3_common import SBKData
 
@@ -37,8 +38,6 @@ from sbk_config import (
     NLP_DIR,
     OWN_EMAILS,
     TASKS_DIR,
-    is_own_name,
-    is_owner_speaker,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -297,6 +296,13 @@ def collect_slack_threads(target_date: date) -> list[dict]:
     return items
 
 
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "xs-l3-tasks", "NOME_DI_BATTESIMO", "\x00", facoltativa=True
+)
+
+
 def collect_action_items(target_date: date) -> list[dict]:
     ""
     path = NLP_DIR / "action-items.parquet"
@@ -337,7 +343,7 @@ def collect_action_items(target_date: date) -> list[dict]:
         assignee_lower = assignee.lower()
         if (
             assignee_lower
-            and not is_owner_speaker(assignee_lower)
+            and _NOME_DI_BATTESIMO not in assignee_lower
             and assignee_lower not in ("", "nan", "none")
         ):
             continue
@@ -376,6 +382,10 @@ def collect_action_items(target_date: date) -> list[dict]:
             break
 
     return items
+
+
+
+_PEZZI_OWNER = dati_propri.carica("sb_plaud", "OWNER", "").split() or ["\x00"]
 
 
 def collect_decay_reconnect(target_date: date) -> list[dict]:
@@ -427,7 +437,7 @@ def collect_decay_reconnect(target_date: date) -> list[dict]:
                 continue
 
 
-        if is_own_name(name) or is_owner_speaker(name):
+        if _PEZZI_OWNER[-1] in name.lower().split():
             continue
 
         days = info.get("days_since", info.get("days_since_contact", 0))

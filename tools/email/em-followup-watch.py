@@ -17,15 +17,6 @@
 
 
 
-
-
-
-
-
-
-
-
-
 from __future__ import annotations
 
 import argparse
@@ -88,9 +79,10 @@ def _newest(svc, query: str) -> dict | None:
 
 def _notify(svc, mailbox: str, notify: str, label: str, sent, days: int) -> str:
     waited = (dt.datetime.now() - sent["when"]).days
+    day, hour = f"{sent['when']:%d/%m/%Y}", f"{sent['when']:%H:%M}"
     body = (
         f"No reply from {label}.\n\n"
-        f"Mail sent on {sent['when']:%Y-%m-%d at %H:%M} with subject \"{sent['subject']}\".\n"
+        f"Mail sent on {day} at {hour} with subject «{sent['subject']}».\n"
         f"{waited} days have passed (threshold: {days}).\n\n"
         "This message is only an automated reminder.\n"
     )
@@ -104,7 +96,7 @@ def _notify(svc, mailbox: str, notify: str, label: str, sent, days: int) -> str:
     return f"notice sent to {notify}"
 
 
-def _report_outcome(outcome: str, detail: str = "") -> None:
+def _esito(outcome: str, detail: str = "") -> None:
     """Report the run outcome to the optional job-registry hook (never raises)."""
 
     try:
@@ -136,7 +128,7 @@ def main() -> int:
     sent = _newest(svc, f"in:sent to:{a.to}")
     if not sent:
         print(json.dumps({"status": "no mail sent to " + a.to}, ensure_ascii=False))
-        _report_outcome("nothing", f"no mail sent to {label} yet")
+        _esito("nothing", f"no mail sent to {label} yet")
         return 0
 
     after = int(sent["when"].timestamp())
@@ -157,13 +149,16 @@ def main() -> int:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     marker = STATE_DIR / (a.to.replace("@", "_at_") + ".json")
     try:
-        previous = json.loads(marker.read_text()) if marker.exists() else {}
+        prima = json.loads(marker.read_text()) if marker.exists() else {}
     except ValueError:
-        previous = {}
+        prima = {}
 
 
 
-    already_notified = bool(previous.get("notified")) and previous.get("sent") == state["sent"]
+    # A marker written before the English keys says avvisato / inviata / avvisato_il: both forms are read.
+    gia_avvisato = bool(prima.get("notified", prima.get("avvisato"))) and prima.get(
+        "sent", prima.get("inviata")
+    ) == state["sent"]
 
     if a.status:
         print(json.dumps(state, ensure_ascii=False, indent=1))
@@ -173,10 +168,10 @@ def main() -> int:
         state["action"] = "none: replied"
     elif waited < a.days:
         state["action"] = f"none: {a.days - waited} days to go"
-    elif already_notified:
+    elif gia_avvisato:
         state["action"] = "none: notice already sent"
         state["notified"] = True
-        state["notified_at"] = previous.get("notified_at")
+        state["notified_at"] = prima.get("notified_at", prima.get("avvisato_il"))
     elif a.dry_run:
         state["action"] = f"would send the notice to {notify}"
     else:
@@ -184,13 +179,16 @@ def main() -> int:
         state["notified"] = True
         state["notified_at"] = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
 
+
+    mandato_ora = not (reply or waited < a.days or gia_avvisato or a.dry_run)
+
     if not a.dry_run:
         marker.write_text(json.dumps(state, ensure_ascii=False, indent=1))
     print(json.dumps(state, ensure_ascii=False, indent=1))
-    if state.get("notified") and not str(state["action"]).startswith("none"):
-        _report_outcome("ok", f"{label}: {state['action']}")
+    if state.get("notified") and mandato_ora:
+        _esito("ok", f"{label}: {state['action']}")
     else:
-        _report_outcome("nothing", f"{label}: {state['action']}")
+        _esito("nothing", f"{label}: {state['action']}")
     return 0
 
 
@@ -209,7 +207,10 @@ if __name__ == "__main__":
         from jb_auto import aggancia as _aggancia
         from jb_auto import uscita as _uscita
 
-        _aggancia("com.sbk.followup-watch")
+
+        _etichetta = "com.sbk.followup-watch"
+        _aggancia(_etichetta)
+
     except Exception:  # noqa: BLE001 -- the registry must never break the job
         pass
 

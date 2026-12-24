@@ -17,7 +17,14 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
-from xs_l3_common import get_excluded_attio_meeting_ids, get_excluded_tactiq_meeting_ids
+import dati_propri  # noqa: E402
+from xs_l3_common import (
+    STATI_CHE_TOLGONO,
+    get_excluded_attio_meeting_ids,
+    get_excluded_tactiq_meeting_ids,
+    scelte_della_zona,
+    taglia_in_parte,
+)
 
 from sbk_config import (
     ATTIO_TRANSCRIPTS_DIR,
@@ -25,26 +32,69 @@ from sbk_config import (
     PLAUD_PROCESSED_DIR,
     TACTIQ_DIR,
     attio_transcript_files,
-    is_owner_speaker,
     mark_last_run,
     safe_write_json,
 )
 
 
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
 
-PLAUD_CORPUS_PATH = PLAUD_PROCESSED_DIR / "owner-speech-corpus.json"
-TACTIQ_CORPUS_PATH = TACTIQ_DIR / "owner-speech-corpus-tactiq.json"
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
+
+
+
+
+FILE_CORPUS_PLAUD = dati_propri.carica(
+    "xs-l2-analyze-speech", "FILE_CORPUS_PLAUD", "owner-speech-corpus.json", facoltativa=True
+)
+FILE_CORPUS_TACTIQ = dati_propri.carica(
+    "xs-l2-analyze-speech",
+    "FILE_CORPUS_TACTIQ",
+    "owner-speech-corpus-tactiq.json",
+    facoltativa=True,
+)
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "xs-l2-analyze-speech", "NOME_DI_BATTESIMO", "\x00", facoltativa=True
+)
+CATEGORIA_SOLO_TITOLARE = dati_propri.carica(
+    "xs-l2-analyze-speech", "CATEGORIA_SOLO_TITOLARE", "owner_only_multi", facoltativa=True
+)
+
+
+
+
+_PAROLE_DEL_TITOLARE = dati_propri.carica(
+    "xs-l2-analyze-speech", "PAROLE_DEL_TITOLARE", {}, facoltativa=True
+)
+
+
+def _parole_del_titolare(gruppo):
+    ""
+    voci = _PAROLE_DEL_TITOLARE.get(gruppo) if isinstance(_PAROLE_DEL_TITOLARE, dict) else None
+    return [v for v in voci if isinstance(v, str) and v] if isinstance(voci, list) else []
+
+
+def _alternative(voci):
+    ""
+    return voci[0] if len(voci) == 1 else "(?:" + "|".join(voci) + ")"
+
+
+
+
+PLAUD_CORPUS_PATH = PLAUD_PROCESSED_DIR / FILE_CORPUS_PLAUD
+TACTIQ_CORPUS_PATH = TACTIQ_DIR / FILE_CORPUS_TACTIQ
 ATTIO_TRANSCRIPTS_PATH = ATTIO_TRANSCRIPTS_DIR
 CORPUS_PATH = PLAUD_CORPUS_PATH
 OUTPUT_PATH = ENRICHED_DIR / "speech-analysis.json"
 
 
+OWNER_SPEAKER_NAMES = {_NOME_PROPRIETARIO, _NOME_DI_BATTESIMO}
 
 
 CATEGORY_PRIORITY = {
     "monologue": 0,
     "clean_multi": 1,
-    "owner_only_multi": 2,
+    CATEGORIA_SOLO_TITOLARE: 2,
     "partial_id": 3,
     "attio_call": 1,
     "tactiq_meeting": 1,
@@ -557,7 +607,7 @@ DECISION_PATTERNS = [
     r"(?:decidiamo|procediamo|chiudiamo)",
     r"il piano [eè]",
     r"la strategia [eè]",
-    r"(?:si|no),?\s*procediamo",
+    r"(?:si|no),?\s*" + _alternative([*_parole_del_titolare("decisione"), "procediamo"]),
     r"io (?:voglio|vorrei) che",
     r"(?:punto|focus|priorit[aà])\s+(?:[eè]|numero uno|principale)",
     r"la direzione [eè]",
@@ -645,6 +695,7 @@ def is_imperative(sentence):
         "andiamo",
         "andate",
         "vai",
+        *_parole_del_titolare("imperativi"),
         "procediamo",
         "ricorda",
         "ricordati",
@@ -789,7 +840,7 @@ def extract_golden_phrases(segments, min_words=8, max_words=40):
 
         r"(?:chi|quando|dove) .{10,} [eè] .{5,}",
 
-        r"(?:noi|io) (?:facciamo|andiamo)",
+        r"(?:noi|io) " + _alternative(["facciamo", "andiamo", *_parole_del_titolare("azione")]),
 
         r"(\w{4,})\W+\1",
 
@@ -817,7 +868,7 @@ def extract_golden_phrases(segments, min_words=8, max_words=40):
                 score += 1
 
 
-            strong_verbs: list[str] = []  # load from user config
+            strong_verbs = _parole_del_titolare("verbi_forti")
             for v in strong_verbs:
                 if v in lower:
                     score += 1
@@ -981,7 +1032,7 @@ def load_attio_transcripts(transcripts_dir):
                 speaker = speaker.get("name") or speaker.get("displayName") or ""
             if not isinstance(speaker, str):
                 speaker = str(speaker) if speaker else ""
-            if is_owner_speaker(speaker):
+            if speaker in OWNER_SPEAKER_NAMES:
                 if current_start is None:
                     current_start = seg.get("start", 0)
                 current_text_parts.append(seg.get("text", ""))
@@ -1018,6 +1069,9 @@ def load_attio_transcripts(transcripts_dir):
             normalized.append(
                 {
                     "source_file": data.get("meeting_id", f.stem),
+
+
+                    "file": f.stem,
                     "title": data.get("meeting_title", ""),
                     "category": "attio_call",
                     "duration_min": round(
@@ -1037,6 +1091,101 @@ def load_attio_transcripts(transcripts_dir):
 
 
 
+def escludi_doppioni(tactiq_corpus, attio_corpus, zona):
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    if zona is None:
+        if tactiq_corpus:
+            excluded_tactiq = get_excluded_tactiq_meeting_ids()
+            if excluded_tactiq:
+                before = len(tactiq_corpus)
+                tactiq_corpus = [
+                    t for t in tactiq_corpus if t.get("source_file") not in excluded_tactiq
+                ]
+                filtered = before - len(tactiq_corpus)
+                if filtered:
+                    print(
+                        f"  Tactiq dedup: filtered {filtered} meetings (Attio won), {len(tactiq_corpus)} remaining"
+                    )
+
+        if attio_corpus:
+            excluded_attio = get_excluded_attio_meeting_ids()
+            if excluded_attio:
+                before = len(attio_corpus)
+                attio_corpus = [
+                    a for a in attio_corpus if a.get("source_file") not in excluded_attio
+                ]
+                filtered = before - len(attio_corpus)
+                if filtered:
+                    print(
+                        f"  Attio dedup: filtered {filtered} meetings (Tactiq won), {len(attio_corpus)} remaining"
+                    )
+        return tactiq_corpus, attio_corpus, None
+
+    stato = str(zona.get("stato") or "ok")
+    coperte_t = set(zona.get("tactiq") or ()) if stato in STATI_CHE_TOLGONO else set()
+    coperte_a = set(zona.get("attio") or ()) if stato in STATI_CHE_TOLGONO else set()
+    segnati = set(zona.get("segnati") or ())
+    tactiq = [t for t in tactiq_corpus if t.get("source_file") not in coperte_t]
+
+    tactiq = taglia_in_parte(
+        tactiq,
+        zona,
+        chiave=lambda t: t.get("source_file"),
+        righe="segments",
+        tempo=lambda s: (s.get("start_time") or 0) / 1000 or None,
+    )
+    if "attio_file" in zona:
+        file_coperti = set(zona.get("attio_file") or ()) if stato in STATI_CHE_TOLGONO else set()
+        attio = [a for a in attio_corpus if a.get("file") not in file_coperti]
+    else:
+        attio = [a for a in attio_corpus if a.get("source_file") not in coperte_a]
+    scelta = {
+        "da": "zona",
+        "stato": stato,
+        "registrazioni": int(zona.get("registrazioni") or 0),
+        "tolte_tactiq": len(tactiq_corpus) - len(tactiq),
+        "tolte_attio": len(attio_corpus) - len(attio),
+        "segnate_tactiq": sum(1 for t in tactiq if t.get("source_file") in segnati),
+    }
+    if stato not in STATI_CHE_TOLGONO:
+        print(
+            f"  Zone choice: {stato}, no exclusion (the March selection is no longer used)"
+        )
+    else:
+        vecchia = " vecchia, le coperte restano (D108)," if stato == "vecchio" else ""
+        print(
+            f"  Scelta della zona:{vecchia} tolte {scelta['tolte_tactiq']} Tactiq e {scelta['tolte_attio']} Attio "
+            "coperte o fuori per segno, "
+            f"{len(tactiq)} Tactiq e {len(attio)} Attio restano; {scelta['segnate_tactiq']} Tactiq col segno della "
+            "lingua restano dentro"
+        )
+
+        co = zona.get("conti") or {}
+        if co:
+            print(
+                f"  Fuori dalla catena per segno: sbagliata {co.get('sbagliata', 0)}, forse {co.get('forse', 0)}, "
+                f"inutile {co.get('inutile', 0)}; in parte coi tratti tolti {co.get('in_parte', 0)}"
+            )
+    return tactiq, attio, scelta
+
+
+
+
+
 def analyze_corpus(corpus, verbose=False, source_label=None):
     ""
 
@@ -1051,7 +1200,7 @@ def analyze_corpus(corpus, verbose=False, source_label=None):
     priority_categories = [
         "monologue",
         "clean_multi",
-        "owner_only_multi",
+        CATEGORIA_SOLO_TITOLARE,
         "partial_id",
         "tactiq_meeting",
         "attio_call",
@@ -1376,6 +1525,9 @@ def analyze_corpus(corpus, verbose=False, source_label=None):
             "reseller",
             "collaboration",
         ],
+        **dati_propri.carica(
+            "xs-l2-analyze-speech", "CATEGORIE_TERZI", {}
+        ),
     }
 
     topic_counts = {}
@@ -1553,7 +1705,7 @@ def print_summary(results, label=""):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Analyze your speech corpus (Plaud + Tactiq)"
+        description=f"Analyze {_NOME_TITOLARE}'s speech corpus (Plaud + Tactiq)"
     )
     parser.add_argument("--verbose", "-v", action="store_true", help="Detailed output")
     parser.add_argument(
@@ -1629,34 +1781,13 @@ def main():
         print(f"Loading Attio transcripts from {attio_path}...")
         attio_corpus = load_attio_transcripts(attio_path)
         attio_segs = sum(e["segments_count"] for e in attio_corpus)
-        print(f"  Attio: {len(attio_corpus)} calls, {attio_segs} of your utterances")
+        print(f"  Attio: {len(attio_corpus)} calls, {attio_segs} {_NOME_TITOLARE} utterances")
     else:
         print(f"WARNING: Attio transcripts not found at {attio_path}, skipping")
 
 
-    if tactiq_corpus:
-        excluded_tactiq = get_excluded_tactiq_meeting_ids()
-        if excluded_tactiq:
-            before = len(tactiq_corpus)
-            tactiq_corpus = [
-                t for t in tactiq_corpus if t.get("source_file") not in excluded_tactiq
-            ]
-            filtered = before - len(tactiq_corpus)
-            if filtered:
-                print(
-                    f"  Tactiq dedup: filtered {filtered} meetings (Attio won), {len(tactiq_corpus)} remaining"
-                )
-
-    if attio_corpus:
-        excluded_attio = get_excluded_attio_meeting_ids()
-        if excluded_attio:
-            before = len(attio_corpus)
-            attio_corpus = [a for a in attio_corpus if a.get("source_file") not in excluded_attio]
-            filtered = before - len(attio_corpus)
-            if filtered:
-                print(
-                    f"  Attio dedup: filtered {filtered} meetings (Tactiq won), {len(attio_corpus)} remaining"
-                )
+    zona = scelte_della_zona("analisi_parlato")
+    tactiq_corpus, attio_corpus, scelta = escludi_doppioni(tactiq_corpus, attio_corpus, zona)
 
     if not plaud_corpus and not tactiq_corpus and not attio_corpus:
         print("ERROR: No corpus data found. Provide at least one source.")
@@ -1705,6 +1836,9 @@ def main():
         },
         "combined": combined_results,
     }
+
+    if scelta is not None:
+        final_output["meta"]["scelta_testi"] = scelta
 
     if plaud_results:
         final_output["plaud"] = plaud_results

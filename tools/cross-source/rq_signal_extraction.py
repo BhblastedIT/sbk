@@ -22,6 +22,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 import numpy as np
 import pandas as pd
 
@@ -34,6 +35,10 @@ from sbk_config import (
     RQ_DIR,
     SLACK_DIR,
 )
+
+
+_NOME_PROPRIETARIO = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
+_NOME_PROPRIETARIO_MIN = _NOME_PROPRIETARIO.lower()
 
 log = logging.getLogger("rq.signals")
 
@@ -295,7 +300,7 @@ def extract_intimacy_whatsapp(
 
 
 
-    from sbk_config import WHATSAPP_CHATS_DIR, is_own_name
+    from sbk_config import WHATSAPP_CHATS_DIR
 
     chats_dir = WHATSAPP_CHATS_DIR
     if whatsapp_dir is not None:
@@ -325,7 +330,7 @@ def extract_intimacy_whatsapp(
 
         for p in participants:
             p_stripped = p.strip()
-            if p_stripped and p_stripped.lower() not in ("you",) and not is_own_name(p_stripped):
+            if p_stripped and p_stripped.lower() not in (_NOME_PROPRIETARIO_MIN, "you"):
                 contact_name = p_stripped
                 break
 

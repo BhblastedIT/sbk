@@ -46,7 +46,6 @@ from text_utils import normalize_name  # noqa: E402
 from sbk_config import (  # noqa: E402
     LINKEDIN_DIR,
     LINKEDIN_RAW_DIR,
-    OWNER_LABEL,
     mark_last_run,
     safe_write_parquet,
 )
@@ -61,6 +60,11 @@ PROCESSED_DIR = LINKEDIN_DIR
 
 log = logging.getLogger("linkedin-enrich")
 
+
+import dati_propri  # noqa: E402
+
+
+OWNER_LINKEDIN_URL = dati_propri.carica("li-l1-enrich", "OWNER_LINKEDIN_URL", "")
 RAW_CONVERSATIONS_FULL = RAW_LINKEDIN_DIR / "linkedin-conversations-full.json"
 
 
@@ -68,8 +72,7 @@ RAW_CONVERSATIONS_FULL = RAW_LINKEDIN_DIR / "linkedin-conversations-full.json"
 
 
 
-# Your name in the interactions, from sbk.config.json "owner".
-OWNER_NOME = OWNER_LABEL
+OWNER_NOME = dati_propri.carica("sb_plaud", "NOME_OWNER", "") or "the owner"
 
 
 

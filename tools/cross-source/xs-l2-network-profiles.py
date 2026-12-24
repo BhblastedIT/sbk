@@ -19,7 +19,22 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from sbk_config import DATA_ROOT, NETWORK_DIR, NOTES_DIR, user_cfg
+import dati_propri  # noqa: E402
+
+from sbk_config import DATA_ROOT, NETWORK_DIR, NOTES_DIR, OWNER_NAME, user_cfg
+
+
+def _text(value: object) -> str:
+    """A text value, stripped; anything that is not text gives ""."""
+    return value.strip() if isinstance(value, str) else ""
+
+
+# How the profiles call you ("Relationship with <first name>"): your own data first (NOME_DI_BATTESIMO of
+# xs-l2-network-profiles, written by the first run), then the first word of "owner" in sbk.config.json. Empty keeps
+# the generic headings.
+NOME_DI_BATTESIMO: str = _text(
+    dati_propri.carica("xs-l2-network-profiles", "NOME_DI_BATTESIMO", "", facoltativa=True)
+) or (OWNER_NAME.split()[0] if OWNER_NAME else "")
 
 # Profiles are personal data: they go under the data root (<data root>/network/<tier>/<id>.md),
 # never into the repo. Paths in the output are shown relative to the data root.
@@ -40,7 +55,8 @@ TODAY = datetime.now().strftime("%Y-%m-%d")
 
 
 
-# The people to profile come from "network_profiles.people" in sbk.config.json:
+# The people to profile come from your own data ("PEOPLE" of xs-l2-network-profiles, tools/dati_propri.py)
+# or, when that is empty, from "network_profiles.people" in sbk.config.json:
 # {"<id>": {"name": ..., "tier": "tier_1|tier_2|tier_3", "search_names": [...],
 #           "known_emails": [...], and optional trust, reliability, strategic_value,
 #           emotional_closeness, momentum, role, base, relationship, what_does,
@@ -50,7 +66,11 @@ _TIERS = ("tier_1", "tier_2", "tier_3")
 
 
 def _load_people() -> dict[str, dict]:
-    raw = user_cfg("network_profiles.people", {}) or {}
+    raw = (
+        dati_propri.carica("xs-l2-network-profiles", "PEOPLE", {}, facoltativa=True)
+        or user_cfg("network_profiles.people", {})
+        or {}
+    )
     people: dict[str, dict] = {}
     for pid, pdata in raw.items():
         if not isinstance(pdata, dict):
@@ -211,7 +231,7 @@ def generate_profile(person_id, person, email_data, cal_data, plaud_count, raw_m
     name = person["name"]
     tier = person["tier"].upper()
     tier_label = {
-        "TIER_1": "inner circle",
+        "TIER_1": "closest circle",
         "TIER_2": "active network",
         "TIER_3": "wider network",
     }.get(tier, "")
@@ -245,7 +265,8 @@ def generate_profile(person_id, person, email_data, cal_data, plaud_count, raw_m
     lines.append("")
     lines.append(f"- **Role**: {person['role']}")
     lines.append(f"- **Base**: {person['base']}")
-    lines.append(f"- **Relationship**: {person['relationship']}")
+    relationship = f"Relationship with {NOME_DI_BATTESIMO}" if NOME_DI_BATTESIMO else "Relationship"
+    lines.append(f"- **{relationship}**: {person['relationship']}")
     lines.append("")
     lines.append("## Quantitative data")
     lines.append("")
@@ -258,7 +279,7 @@ def generate_profile(person_id, person, email_data, cal_data, plaud_count, raw_m
     lines.append(f"| Recorded meetings | {plaud_display} |")
     lines.append(f"| Mentions in raw analysis | {raw_mentions} (in {len(raw_files)} files) |")
     lines.append("")
-    lines.append("## What they do")
+    lines.append(f"## What they do for {NOME_DI_BATTESIMO}" if NOME_DI_BATTESIMO else "## What they do")
     lines.append("")
     for item in person.get("what_does", []):
         lines.append(f"- {item}")

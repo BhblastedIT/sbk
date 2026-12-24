@@ -7,17 +7,21 @@ struct Panoramica: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        PaginaScorrevole(stato: stato, titolo: "Overview", sottotitolo: oggi) {
+
+
+        PaginaScorrevole(stato: stato, titolo: Sezione.panoramica.nome, sottotitolo: oggi) {
+
             if let r = stato.run_app, let av = store.runSeguito == r.run_id ? (store.avanzamento ?? r.avanzamento) : r.avanzamento {
-                SchedaRunInCorso(titolo: "\(r.nome ?? "Run") in progress", av: av, inizio: r.inizio)
+
+                SchedaRunInCorso(titolo: L.l("\(r.nomeAVista(comeLaTesta: true)) in corso", "\(r.nomeAVista(comeLaTesta: true)) in progress"), av: av, inizio: r.partenza,
+                                 catena: r.catena)
             } else if stato.da_fuori.attivo, let giro = stato.da_fuori.giro {
-                SchedaRunInCorso(titolo: "Full run in progress, started from a terminal", av: giro,
-                                 inizio: stato.ultimo_full_run?.inizio)
+                SchedaRunInCorso(titolo: L.l("Full run in corso, partito da un terminale", "Full run in progress, started from a terminal"), av: giro,
+                                 inizio: stato.ultimo_full_run?.inizio, catena: stato.ultimo_full_run?.catena)
             }
             if stato.run_app == nil, let r = stato.ripresa {
                 SchedaRipresa(ripresa: r)
             }
-            SchedaLottiSospesi(lotti: stato.lotti_in_sospeso ?? [])
             if !store.scarichiVivi.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(Array(store.scarichiVivi.enumerated()), id: \.element.id) { i, s in
@@ -30,16 +34,22 @@ struct Panoramica: View {
             SchedaVerdetto(verdetto: stato.verdetto)
 
 
-            if !stato.da_sistemare.isEmpty {
-                SezioneDaSistemare(righe: stato.da_sistemare, altri: stato.altri_da_sistemare ?? 0)
+
+
+            if !stato.righeDatiDaSistemare.isEmpty {
+                SezioneDaSistemare(righe: stato.righeDatiDaSistemare, altri: stato.altriDatiDaSistemare,
+                                   conti: stato.conti_trust?.valore)
             }
             Tessere(stato: stato)
+
+
+            if let n = stato.stanotte?.valore { RigaStanotte(notte: n) }
             StrisciaFasi(stato: stato)
         }
     }
 
     private var oggi: String {
-        Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale.current)).prima()
+        Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: L.inglese ? "en_GB" : "it_IT"))).prima()
     }
 }
 
@@ -50,6 +60,8 @@ struct SchedaRunInCorso: View {
     let titolo: String
     let av: Avanzamento
     let inizio: String?
+
+    var catena: CatenaRiprese? = nil
     @Environment(Store.self) private var store
 
     var body: some View {
@@ -61,11 +73,11 @@ struct SchedaRunInCorso: View {
                 Button {
                     store.vaiA(.run)
                 } label: {
-                    Label("Open the run", systemImage: "arrow.right.circle")
+                    Label(L.l("Apri il run", "Open the run"), systemImage: "arrow.right.circle")
                 }
                 .buttonStyle(.bordered)
             }
-            SchedaAvanzamento(av: av, inizio: inizio, compatta: true)
+            SchedaAvanzamento(av: av, inizio: inizio, compatta: true, catena: catena)
         }
         .scheda(interno: 16, tinta: Salute.inCorso.colore)
     }
@@ -92,7 +104,7 @@ struct SchedaVerdetto: View {
                 }
             }
             .frame(width: 52, height: 52)
-            .help("The color says how much to trust the data right now. Green you can trust, orange needs a look, red means something must be fixed first.")
+            .help(L.l("Il colore dice quanto fidarsi dei dati adesso. Verde puoi fidarti, arancio c'è da guardare, rosso prima va sistemato qualcosa.", "The color says how much to trust the data right now. Green you can trust, orange needs a look, red means something must be fixed first."))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text(verdetto.titolo)
@@ -126,10 +138,10 @@ struct SchedaVerdetto: View {
     }
 
     @ViewBuilder private var orologi: some View {
-        Orologio(simbolo: "arrow.down.circle.fill", etichetta: "Sources downloaded", quando: verdetto.scaricate)
-            .help("The last time new data arrived from a source. It enters the brain later, with the re-read.")
-        Orologio(simbolo: "brain.head.profile", etichetta: "In the brain", quando: verdetto.nel_cervello)
-            .help("The last time data entered the brain, with Re-read and update or with a full run.")
+        Orologio(simbolo: "arrow.down.circle.fill", etichetta: L.l("Fonti scaricate", "Sources downloaded"), quando: verdetto.scaricate)
+            .help(L.l("L'ultima volta che è arrivato un dato nuovo da una fonte. Nel cervello entra dopo, con la rilettura.", "The last time new data arrived from a source. It enters the brain later, with the re-read."))
+        Orologio(simbolo: "brain.head.profile", etichetta: L.l("Nel cervello", "In the brain"), quando: verdetto.nel_cervello)
+            .help(L.l("L'ultima volta che i dati sono entrati nel cervello, con Rileggi e aggiorna o con un full run.", "The last time data entered the brain, with Re-read and update or with a full run."))
     }
 
     private func simbolo(_ salute: Salute) -> String {
@@ -173,32 +185,41 @@ struct Tessere: View {
     var body: some View {
 
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14)], spacing: 14) {
-            Tessera(titolo: "Sources", valore: "\(fontiOk) of \(fontiVive.count)", nota: "updated",
-                    aiuto: "The live sources that have fresh data, out of the total that download or that you bring. Click to see them one by one.") {
+
+
+            Tessera(titolo: Sezione.fonti.nome, valore: L.l("\(fontiOk) su \(fontiTotale)", "\(fontiOk) of \(fontiTotale)"), nota: L.l("aggiornate", "updated"),
+                    aiuto: ParoleDati.frase("tessera_fonti_aiuto") ?? "") {
                 store.vaiA(.fonti)
             } visual: {
-                Anello(frazione: frazione(fontiOk, fontiVive.count), colore: colore(fontiVive.map(\.salute))) {
+                Anello(frazione: frazione(fontiOk, fontiTotale), colore: colore(fontiAutomatiche.map(\.salute))) {
                     Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(colore(fontiVive.map(\.salute)))
+                        .foregroundStyle(colore(fontiAutomatiche.map(\.salute)))
                 }
             }
 
 
 
-            Tessera(titolo: "Pipeline", valore: "\(stadiChiusi) of \(stadiGratuiti.count)",
+
+
+            Tessera(titolo: Sezione.pipeline.nome, valore: L.l("\(stadiChiusi) su \(stadiTotale)", "\(stadiChiusi) of \(stadiTotale)"),
                     nota: notaPipeline,
-                    aiuto: "The free steps that last time closed without errors. The gray circle means new data arrived afterward, and the line below says since when they haven't run. Click for the Pipeline.") {
+
+
+                    aiuto: (tessera != nil ? ParoleDati.frase("tessera_pipeline_tutti_aiuto") : nil)
+                        ?? (stato.azioni.runUnico ? ParoleCornice.frase("pagine_dati", "tessera_pipeline_aiuto") : nil) ?? L.l("Gli step senza spesa che l'ultima volta hanno chiuso senza errori. Il cerchio grigio vuol dire che sono arrivati dati nuovi dopo, e la riga sotto dice da quando non girano. Clic per la Pipeline.", "The free steps that last time closed without errors. The gray circle means new data arrived afterward, and the line below says since when they haven't run. Click for the Pipeline.")) {
                 store.vaiA(.pipeline)
             } visual: {
-                Anello(frazione: frazione(stadiChiusi, stadiGratuiti.count), colore: colorePipeline) {
+                Anello(frazione: frazione(stadiChiusi, stadiTotale), colore: colorePipeline) {
                     Image(systemName: "point.3.filled.connected.trianglepath.dotted").font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(colorePipeline)
                 }
             }
-            Tessera(titolo: ultimoFull.vivo ? "Full run in progress" : (stato.ultimo_full_run?.titolo ?? "Last full run"),
+
+
+            Tessera(titolo: ultimoFull.vivo ? (stato.run_app?.titolo_tessera ?? L.l("Full run in corso", "Full run in progress")) : (stato.ultimo_full_run?.titolo ?? L.l("Ultimo full run", "Last full run")),
                     valore: ultimoFull.valore,
                     nota: ultimoFull.nota,
-                    aiuto: "The last full run, that is download and re-read, how it ended and how long it took. Click for the Run section.") {
+                    aiuto: aiutoUltimoFull) {
                 store.vaiA(.run)
             } visual: {
                 if ultimoFull.vivo {
@@ -208,15 +229,21 @@ struct Tessere: View {
                     TesseraIcona(simbolo: "play.fill", colore: coloreUltimoFull, lato: 52)
                 }
             }
-            Tessera(titolo: "Expected spend", valore: spesa.valore, nota: spesa.nota,
-                    aiuto: "What the paid steps would cost if you chose them all, from the last estimate. Nothing starts from here. Click for Spend and keys.") {
+
+
+            Tessera(titolo: Sezione.spesa.nome, valore: spesa.valore, nota: spesa.nota,
+
+
+                    aiuto: ModoSpesa.corrente == .chiave
+                        ? L.l("Quanto costerebbero gli step a pagamento se li scegliessi tutti, dall'ultima stima. Non parte niente da qui. Clic per \(Sezione.spesa.nome).", "What the paid steps would cost if you chose them all, from the last estimate. Nothing starts from here. Click for \(Sezione.spesa.nome).")
+                        : (ParoleDati.frase("tessera_modelli_aiuto", ["nome": Sezione.spesa.nome]) ?? L.l("Quanti documenti aspettano gli step coi modelli, dall'ultimo conto. Non parte niente da qui. Clic per \(Sezione.spesa.nome).", "How many documents wait for the model steps, from the last count. Nothing starts from here. Click for \(Sezione.spesa.nome)."))) {
                 store.vaiA(.spesa)
             } visual: {
-                TesseraIcona(simbolo: "creditcard.fill", colore: .purple, lato: 52)
+                TesseraIcona(simbolo: ModoSpesa.corrente == .chiave ? "creditcard.fill" : "text.magnifyingglass", colore: .purple, lato: 52)
             }
             if let c = stato.copie {
-                Tessera(titolo: "Backups", valore: copie(c).valore, nota: copie(c).nota,
-                        aiuto: "The data backups and how the last one went. Click for the detail.") {
+                Tessera(titolo: L.l("Copie di sicurezza", "Backups"), valore: copie(c).valore, nota: copie(c).nota,
+                        aiuto: L.l("Le copie del dato e com'è andata l'ultima. Clic per il dettaglio.", "The data backups and how the last one went. Click for the detail.")) {
                     store.foglio = .copie
                 } visual: {
                     TesseraIcona(simbolo: "externaldrive.fill",
@@ -226,22 +253,22 @@ struct Tessere: View {
         }
     }
 
-    private var fontiVive: [Fonte] { stato.fonti.filter { ["a_mano", "da_sole", "inventari"].contains($0.gruppo) } }
 
-    private var fontiOk: Int { fontiVive.filter { ["ok", "in_corso"].contains($0.salute) }.count }
-    private var stadiGratuiti: [Stadio] { stato.stadi.filter { !$0.pagato } }
-    private var stadiChiusi: Int {
-        stadiGratuiti.filter { ["fatto", "aspetta", "da_rileggere"].contains($0.stato ?? ($0.salute == "ok" ? "fatto" : "")) }.count
-    }
-    private var stadiInAttesa: Bool { stadiGratuiti.contains { ["aspetta", "da_rileggere"].contains($0.stato ?? "") } }
+
+    private var fontiAutomatiche: [Fonte] { stato.fonti.filter { ["da_sole", "inventari"].contains($0.gruppo) } }
+    private var fontiOk: Int { stato.pipelineMotore?.fonti?.aggiornate ?? 0 }
+    private var fontiTotale: Int { stato.pipelineMotore?.fonti?.automatiche ?? 0 }
+    private var tessera: TesseraPipeline? { stato.pipelineMotore?.tessera_pipeline }
+    private var stadiChiusi: Int { tessera?.chiusi ?? 0 }
+    private var stadiTotale: Int { tessera?.totale ?? stato.stadi.count }
+    private var stadiInAttesa: Bool { (tessera?.fermi ?? 0) > 0 }
     private var notaPipeline: String {
-        let fermi = stadiGratuiti.filter { ["aspetta", "da_rileggere"].contains($0.stato ?? "") }
-        guard let da = fermi.compactMap(\.da_quanto).first(where: { !$0.isEmpty }) else { return "steps on track" }
+        guard let t = tessera, t.fermi > 0, let da = t.da_quanto, !da.isEmpty else { return L.l("step al passo", "steps on track") }
 
-        return fermi.count == stadiGratuiti.count ? "not running \(da)" : "\(fermi.count) not running \(da)"
+        return t.fermi == t.totale ? L.l("non girano \(da)", "not running \(da)") : L.l("\(t.fermi) non girano \(da)", "\(t.fermi) not running \(da)")
     }
     private var colorePipeline: Color {
-        let saluti = stadiGratuiti.map(\.salute)
+        let saluti = stato.stadi.map(\.salute)
         if saluti.contains("errore") || saluti.contains("attenzione") || saluti.contains("in_corso") { return colore(saluti) }
         return stadiInAttesa ? Color(nsColor: .systemGray) : Salute.ok.colore
     }
@@ -258,19 +285,37 @@ struct Tessere: View {
 
     private var ultimoFull: (valore: String, nota: String, vivo: Bool) {
         if let r = stato.run_app, r.comando?.contains("sb-full.py") == true || r.comando?.contains("--poi-ingest") == true {
-            return ("for \(durataDa(r.inizio))", "started \(Quando.breve(r.inizio))", true)
+            return (L.l("da \(durataDa(r.partenza))", "for \(durataDa(r.partenza))"), r.nota_tessera ?? notaVivo(r.partenza, r.catena), true)
         }
-        guard let g = stato.ultimo_full_run, let inizio = g.inizio else { return ("never", "no full run found", false) }
+        guard let g = stato.ultimo_full_run, let inizio = g.inizio else { return (L.l("mai", "never"), L.l("nessun full run trovato", "no full run found"), false) }
         if g.vivo == true || (g.fine == nil && stato.da_fuori.attivo) {
-            return ("for \(durataDa(inizio))", "started \(Quando.breve(inizio))", true)
+            return (L.l("da \(durataDa(inizio))", "for \(durataDa(inizio))"), notaVivo(inizio, g.catena), true)
         }
 
         if let nota = g.nota { return (Quando.breve(inizio), nota, false) }
         if let fine = g.fine, let a = Quando.data(inizio), let b = Quando.data(fine) {
-            let chiusi = (g.non_chiusi ?? "nessuno") == "nessuno" ? "finished" : "with unclosed steps"
+            let chiusi = (g.non_chiusi ?? "nessuno") == "nessuno" ? L.l("finito", "finished") : L.l("con passi non chiusi", "with unclosed steps")
             return (Quando.breve(inizio), "\(chiusi), \(Quando.durata(b.timeIntervalSince(a)))", false)
         }
-        return (Quando.breve(inizio), "without the end line", false)
+        return (Quando.breve(inizio), L.l("senza la riga di fine", "without the end line"), false)
+    }
+
+
+    private func notaVivo(_ partenza: String, _ catena: CatenaRiprese?) -> String {
+        let base = L.l("partito \(Quando.breve(partenza))", "started \(Quando.breve(partenza))")
+        guard let riprese = catena?.riprese_parola, !riprese.isEmpty else { return base }
+        return "\(base), \(riprese)"
+    }
+
+
+    private var aiutoUltimoFull: String {
+        let base = L.l("L'ultimo full run, cioè scarico e rilettura, com'è finito e quanto è durato. Clic per la sezione Run.", "The last full run, that is download and re-read, how it ended and how long it took. Click for the Run section.")
+        guard ultimoFull.vivo else { return base }
+
+        if let aiuto = stato.run_app?.aiuto_tessera, !aiuto.isEmpty { return aiuto }
+        let catena = stato.run_app?.catena ?? stato.ultimo_full_run?.catena
+        guard let c = catena?.cruscotto, !c.isEmpty else { return base }
+        return "\(c) \(base)"
     }
 
     private var coloreUltimoFull: Color {
@@ -286,22 +331,48 @@ struct Tessere: View {
 
     private func copie(_ c: Copie) -> (valore: String, nota: String) {
         let l1 = c.livelli.filter { ["l1", "completo"].contains($0.tipo) }.max(by: { $0.quando < $1.quando })
-        let valore = l1.map { "L1 \(Quando.breve($0.quando))" } ?? "none"
+
+        let valore = l1.map { Quando.breve($0.quando) } ?? L.l("nessuna", "none")
+
+
+        if let breve = c.nota_breve, !breve.isEmpty { return (valore, breve) }
 
         if c.giro_settimanale.esito.map({ $0 != 0 }) == true {
-            return (valore, c.giro_settimanale.frase.contains("spazio") ? "out of space" : "not on Sunday")
+            return (valore, L.l("la domenica no", "not on Sunday"))
         }
-        return (valore, "all on this Mac")
+        return (valore, L.l("tutte su questo Mac", "all on this Mac"))
     }
 
     private var spesa: (valore: String, nota: String) {
-        let pagati = stato.stadi.filter(\.pagato)
-        let fermo = pagati.compactMap(\.ultimo.quando).min().map { "stopped since \(Quando.breve($0))" } ?? "never done"
-        guard let s = store.stima, let totale = s.totale else {
-            return ("to be calculated", fermo)
+
+
+        let pagati = stato.stadi.filter { $0.pagato && $0.stato != "fuori" }
+        let fermo = pagati.compactMap(\.ultimo.quando).min().map { L.l("fermi dal \(Quando.breve($0))", "stopped since \(Quando.breve($0))") } ?? L.l("mai fatti", "never done")
+
+
+
+        if ModoSpesa.corrente == .chiave {
+            guard let s = store.stima ?? stato.stima, let totale = s.totale else {
+                return (L.l("da calcolare", "to be calculated"), fermo)
+            }
+            let cifra = Int(totale.rounded()).formatted(.number.locale(Locale.current))
+            return (L.l("circa \(cifra) $", "about \(cifra) $"),
+                    L.l("\(pagati.count) step, stima \(Quando.breve(s.quando))", "\(pagati.count) steps, estimate \(Quando.breve(s.quando))"))
         }
-        return ("about \(Int(totale.rounded()).formatted(.number.locale(Locale.current))) $",
-                "\(pagati.count) steps, estimate \(Quando.breve(s.quando))")
+
+
+        if let tessera = stato.tesseraModelli {
+
+            return (tessera, stato.tesseraModelliNota ?? fermo)
+        }
+
+
+
+        guard let s = store.stima ?? stato.stima, let documenti = s.documenti else {
+            return (L.l("da contare", "to be counted"), fermo)
+        }
+
+        return (Cifre.nellaLingua(documenti), L.l("documenti da leggere", "documents to read"))
     }
 }
 
@@ -334,10 +405,60 @@ struct Tessera<Visual: View>: View {
             .contentShape(RoundedRectangle(cornerRadius: Raggio.scheda))
         }
         .buttonStyle(.plain)
-        .help(aiuto.isEmpty ? "Opens the \(titolo) section" : aiuto)
+        .help(aiuto.isEmpty ? L.l("Apre la sezione \(titolo)", "Opens the \(titolo) section") : aiuto)
         .onHover { sopra = $0 }
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the \(titolo) section")
+        .accessibilityHint(L.l("Apre la sezione \(titolo)", "Opens the \(titolo) section"))
+    }
+}
+
+
+
+
+
+
+struct RigaStanotte: View {
+    let notte: Stanotte
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let salute = Self.salute(notte)
+        let colore = salute == .ok ? Salute.neutra.colore : salute.colore
+        HStack(alignment: .center, spacing: Spazio.interno) {
+            HStack(alignment: .firstTextBaseline, spacing: Spazio.interno) {
+                Image(systemName: Self.simbolo(notte, salute))
+                    .foregroundStyle(colore)
+                    .frame(width: Spazio.colonnaSimbolo)
+                VStack(alignment: .leading, spacing: Spazio.righeTesto) {
+                    Text(notte.titolo).fontWeight(.semibold)
+                    if let f = notte.frase, !f.isEmpty {
+                        Text(f).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            Spacer(minLength: Spazio.griglia)
+            if notte.esito == "partito" {
+                Button(L.l("Apri il run", "Open the run")) { store.vaiA(.run) }.fixedSize()
+            }
+        }
+        .scheda(interno: 12)
+        .accessibilityElement(children: .combine)
+    }
+
+
+
+    static func salute(_ n: Stanotte) -> Salute {
+        switch n.salute {
+        case "ok": return .ok
+        case "in_corso": return .inCorso
+        default: return .attenzione
+        }
+    }
+
+    static func simbolo(_ n: Stanotte, _ salute: Salute) -> String {
+        if salute == .inCorso { return "moon.zzz" }
+        if salute == .ok { return n.esito == "partito" ? "moon.stars" : "moon" }
+        return "moon"
     }
 }
 
@@ -351,8 +472,8 @@ struct StrisciaFasi: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TitoloGruppo(titolo: "The chain", conteggio: "\(stato.stadi.count) steps in \(stato.fasi.count) phases") {
-                Button("Open the pipeline") { store.vaiA(.pipeline) }
+            TitoloGruppo(titolo: L.l("La catena", "The chain"), conteggio: L.l("\(stato.stadi.count) step in \(stato.fasi.count) fasi", "\(stato.stadi.count) steps in \(stato.fasi.count) phases")) {
+                Button(L.l("Apri la pipeline", "Open the pipeline")) { store.vaiA(.pipeline) }
                     .buttonStyle(.link)
             }
             HStack(alignment: .top, spacing: 0) {
@@ -430,15 +551,14 @@ struct NodoFase: View {
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.smooth(duration: 0.15)) { sopra = h } }
         .help("\(numero). \(fase.nome), \(Segnale.fase(fase).parola). \(fase.descrizione)")
-        .accessibilityLabel("Phase \(numero), \(fase.nome), \(Segnale.fase(fase).parola), \(fase.data)")
+        .accessibilityLabel(L.l("Fase \(numero), \(fase.nome), \(Segnale.fase(fase).parola), \(fase.data)", "Phase \(numero), \(fase.nome), \(Segnale.fase(fase).parola), \(fase.data)"))
     }
 
 
     static func frazione(_ fase: Fase, stato: Stato) -> Double {
         if fase.id == "scarico" {
-            let vive = stato.fonti.filter { ["a_mano", "da_sole", "inventari"].contains($0.gruppo) }
-            let ok = vive.filter { ["ok", "in_corso"].contains($0.salute) }.count
-            return vive.isEmpty ? 0 : Double(ok) / Double(vive.count)
+            guard let f = stato.pipelineMotore?.fonti, f.automatiche > 0 else { return 0 }
+            return Double(f.aggiornate) / Double(f.automatiche)
         }
         let membri = stato.stadi.filter { fase.stadi.contains($0.id) }
 
@@ -461,9 +581,19 @@ struct SezioneDaSistemare: View {
     let righe: [RigaDaSistemare]
     let altri: Int
 
+
+    var conti: ContiTrust? = nil
+
+
+    private var conteggio: String {
+        let n = conti?.lista ?? (righe.count + altri)
+        guard let frase = conti?.lista_frase, !frase.isEmpty else { return "\(n)" }
+        return "\(n) · \(frase)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TitoloGruppo(titolo: "To fix", conteggio: "\(righe.count + altri)")
+            TitoloGruppo(titolo: L.l("Da sistemare", "To fix"), conteggio: conteggio)
             VStack(spacing: 0) {
                 ForEach(Array(righe.enumerated()), id: \.element.id) { i, riga in
                     if i > 0 { Separatore().padding(.leading, 62) }
@@ -471,7 +601,7 @@ struct SezioneDaSistemare: View {
                 }
                 if altri > 0 {
                     Separatore().padding(.leading, 62)
-                    Text(altri == 1 ? "And one more thing, you'll see it in the pipeline." : "And \(altri) more things, you'll see them in the pipeline.")
+                    Text(altri == 1 ? L.l("E un'altra cosa, la vedi nella pipeline.", "And one more thing, you'll see it in the pipeline.") : L.l("E altre \(altri) cose, le vedi nella pipeline.", "And \(altri) more things, you'll see them in the pipeline."))
                         .font(Testo.secondario).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 10).padding(.leading, 62)
@@ -509,7 +639,7 @@ struct RigaSistemare: View {
         .onTapGesture { store.scegli(riga.oggetto) }
         .onHover { sopra = $0 }
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Show the detail") { store.scegli(riga.oggetto) }
+        .accessibilityAction(named: L.l("Mostra il dettaglio", "Show the detail")) { store.scegli(riga.oggetto) }
     }
 
     @ViewBuilder private var icona: some View {
@@ -518,7 +648,7 @@ struct RigaSistemare: View {
         } else if riga.oggetto.tipo == "gruppo" || riga.livello == "neutra" && riga.oggetto.tipo != "fase" {
             TesseraIcona(simbolo: "hand.point.up.left.fill", colore: .teal, lato: 32)
         } else if riga.oggetto.tipo == "fase" && riga.oggetto.id == "estrazione" {
-            TesseraIcona(simbolo: "creditcard.fill", colore: .purple, lato: 32)
+            TesseraIcona(simbolo: Simbolo.aPagamento, colore: .purple, lato: 32)
         } else if riga.oggetto.tipo == "strumenti" && riga.oggetto.id == "disco" {
             TesseraIcona(simbolo: "internaldrive.fill", colore: Salute(motore: riga.livello).colore, lato: 32)
         } else if riga.oggetto.tipo == "copie" {

@@ -46,9 +46,11 @@ if str(_TOOLS_DIR) not in sys.path:
 _PROJECT_ROOT = _TOOLS_DIR.parent
 load_dotenv(_PROJECT_ROOT / ".env", override=True)
 
+import dati_propri  # noqa: E402
+import titolare  # noqa: E402
 from pipeline_decorator import pipeline_step  # noqa: E402
 
-from sbk_config import EMAILS_DIR, ENRICHED_DIR, RQ_DIR, mail_labels  # noqa: E402
+from sbk_config import EMAILS_DIR, ENRICHED_DIR, RQ_DIR  # noqa: E402
 
 log = logging.getLogger("em-l1-extract-att")
 
@@ -57,8 +59,11 @@ log = logging.getLogger("em-l1-extract-att")
 OUTPUT_DIR = EMAILS_DIR / "extracted-attachments"
 STATS_FILE = OUTPUT_DIR / "_stats.json"
 
-# Mailboxes to scan: emails/accounts.json, email_accounts in sbk.config.json, emails/<label>/.
-ACCOUNTS = mail_labels()
+
+
+ACCOUNTS: list[str] = dati_propri.carica(
+    "em-l1-extract-attachments", "CASELLE", [], facoltativa=True
+) or list(titolare.caselle())
 
 EXTRACTABLE_EXTS = {"pdf", "docx", "doc", "xlsx", "xls", "csv", "txt", "pptx"}
 SKIP_EXTS = {

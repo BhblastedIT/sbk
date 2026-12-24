@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""The SecondBrain tasks engine: your tasks live here as an append-only event log; the app calls it through
-`sb-motore.py cose ...` (no arguments prints the page as JSON, a verb such as nuova, fatta or priorita changes a task).
-"""
+""
+
+
+
+
 
 
 
@@ -77,7 +79,15 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import sb_cose as C  # noqa: E402 the words for dates and estimates, and the ClickUp reading for the import
+
+import sb_cose as C  # noqa: E402
+from sb_lingua import Coppie, F, scegli  # noqa: E402
+
+
+from sb_nomi_edizione import SIGLA as SIGLA_APP  # noqa: E402
+
+
+
 
 
 CARTELLA = Path(
@@ -128,6 +138,16 @@ NOME_PARTENZA = {
 SENZA_AREA = "senza_area"
 
 
+SENZA_PROGETTO = "senza_progetto"
+
+
+PROGETTI_RISERVATI = "progetti_riservati"
+
+
+EREDITATO = "progetto_della_sessione"
+TOLTO_PERSONALE = "progetto_tolto_area_personale"
+
+
 IMPOSTAZIONI_PARTENZA = {
     "veloci_minuti": 30,
     "urgenti": {"p1": True, "giorni_prima": 6, "giorni_dopo": 7},
@@ -142,763 +162,1443 @@ IMPOSTAZIONI_PARTENZA = {
 
 PRIORITA = {0: "P0", 1: "P1", 2: "P2", 3: "P3"}
 
-DA_CLICKUP = {"urgent": 1, "high": 2, "normal": 3, "low": 3, None: 3}
 
-CAMPI = ("titolo", "descrizione", "stato", "priorita", "scadenza", "stima", "area", "pianificata")
+
+CAMPI = (
+    "titolo",
+    "descrizione",
+    "stato",
+    "priorita",
+    "scadenza",
+    "stima",
+    "area",
+    "pianificata",
+    "progetto",
+    "pulizia",
+)
+
+
+
+PULIZIE = ("chiave", "spazio")
+
+_ID_PROGETTO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
 DURATA_SENZA_STIMA = 30
 
 STIMA_MAX = 60_000
-MESI_BREVI = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-GIORNI_BREVI = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_MESI_BREVI: Coppie = {
+    "voci": (
+        ("gen", "jan"),
+        ("feb", "feb"),
+        ("mar", "mar"),
+        ("apr", "apr"),
+        ("mag", "may"),
+        ("giu", "jun"),
+        ("lug", "jul"),
+        ("ago", "aug"),
+        ("set", "sep"),
+        ("ott", "oct"),
+        ("nov", "nov"),
+        ("dic", "dec"),
+    )
+}
+MESI_BREVI = scegli(_MESI_BREVI)["voci"]
+_GIORNI_BREVI: Coppie = {
+    "voci": (
+        ("lun", "mon"),
+        ("mar", "tue"),
+        ("mer", "wed"),
+        ("gio", "thu"),
+        ("ven", "fri"),
+        ("sab", "sat"),
+        ("dom", "sun"),
+    )
+}
+GIORNI_BREVI = scegli(_GIORNI_BREVI)["voci"]
 
 FATTE_GIORNI = 30
 GRANDE = 9_999_999_999_999
 
-TESTI = {
-    "titolo": "Tasks",
-    "sottotitolo": "Your to-do list. Your tasks live here, changes don't go to ClickUp.",
-    "area_altro": "Other",
+_TESTI: Coppie = {
+    "titolo": ("Attività", "Tasks"),
 
-    "voce_priorita_0": "P0, emergency",
-    "aiuto_priorita": "P0 is an emergency, you drop everything and do it. P1 high, P2 medium, P3 low.",
-    "aiuto_stato": "Where it stands. Change it here.",
-    "aiuto_stima": "How long it takes. Change it here.",
-    "aiuto_data": "Pick a new due date here.",
-    "aiuto_area": "The area it belongs to, for example Legal or Acme. Change it here.",
-    "aiuto_cerchio_da_fare": "To do. One click marks it done (⌘K).",
-    "aiuto_cerchio_in_corso": "In progress. One click marks it done (⌘K).",
-    "aiuto_cerchio_in_attesa": "Waiting. One click marks it done (⌘K).",
-    "aiuto_cerchio_fatta": "Done. One click reopens it (⌘K).",
+    "sottotitolo": (
+        "La tua to do list. Tutte le tue task stanno qui.",
+        "Your to-do list. All your tasks live here.",
+    ),
+    "area_altro": ("Altro", "Other"),
 
-    "colonna_task": "Task",
-    "colonna_stato": "Status",
-    "colonna_priorita": "Priority",
-    "colonna_scadenza": "Due date",
-    "colonna_stima": "Estimated time",
-    "colonna_area": "Area",
-    "colonna_cambio": "Last change",
-    "colonna_creata": "Created on",
-    "colonne_rimetti": "Reset columns",
+    "voce_priorita_0": ("P0, emergenza", "P0, emergency"),
+    "aiuto_priorita": (
+        "P0 è un'emergenza, lasci tutto e fai quella. P1 alta, P2 media, P3 bassa.",
+        "P0 is an emergency, you drop everything and do it. P1 high, P2 medium, P3 low.",
+    ),
+    "aiuto_stato": ("A che punto è. Da qui lo cambi.", "Where it stands. Change it here."),
+    "aiuto_stima": (
+        "Quanto tempo ci vuole. Da qui lo cambi.",
+        "How long it takes. Change it here.",
+    ),
+    "aiuto_data": ("Da qui scegli una scadenza nuova.", "Pick a new due date here."),
+    "aiuto_area": (
+        "A che area appartiene, per esempio Legale o Acme. Da qui la cambi.",
+        "The area it belongs to, for example Legal or Acme. Change it here.",
+    ),
+    "aiuto_cerchio_da_fare": (
+        "Da fare. Un clic la segna fatta (⌘K).",
+        "To do. One click marks it done (⌘K).",
+    ),
+    "aiuto_cerchio_in_corso": (
+        "In corso. Un clic la segna fatta (⌘K).",
+        "In progress. One click marks it done (⌘K).",
+    ),
+    "aiuto_cerchio_in_attesa": (
+        "In attesa. Un clic la segna fatta (⌘K).",
+        "Waiting. One click marks it done (⌘K).",
+    ),
+    "aiuto_cerchio_fatta": ("Fatta. Un clic la riapre (⌘K).", "Done. One click reopens it (⌘K)."),
 
-    "vista_urgenti": "Urgent",
-    "aiuto_vista_urgenti": "P0s, P1s and those due in the last seven days or the next six.",
-    "vuoto_vista_urgenti": "No urgent task.",
-    "vista_veloci": "Quick",
-    "aiuto_vista_veloci": "Tasks of half an hour or less. By due date first, then by priority.",
-    "vuoto_vista_veloci": "No task of half an hour or less.",
-    "vista_attese": "Waiting on you",
-    "aiuto_vista_attese": "The decisions and go-aheads only you can give.",
-    "vuoto_vista_attese": "No decision is waiting on you.",
+    "colonna_task": ("Task", "Task"),
+    "colonna_stato": ("Stato", "Status"),
+    "colonna_priorita": ("Priorità", "Priority"),
+    "colonna_scadenza": ("Scadenza", "Due date"),
+    "colonna_stima": ("Tempo stimato", "Estimated time"),
+    "colonna_area": ("Area", "Area"),
+    "colonna_cambio": ("Ultimo cambio", "Last change"),
+    "colonna_creata": ("Creata il", "Created on"),
+    "colonne_rimetti": ("Rimetti le colonne com'erano", "Reset columns"),
 
-
-    "vista_tutte": "Table",
-    "aiuto_vista_tutte": "All open tasks in a table, split by priority.",
-    "vuoto_vista_tutte": "There is no open task.",
-    "vista_foglio": "Sheet",
-    "aiuto_vista_foglio": "All open tasks in a compact table, one row per task, like a spreadsheet.",
-    "vuoto_vista_foglio": "There is no open task.",
-    "vista_bacheca": "Board",
-    "aiuto_vista_bacheca": "All open tasks in columns by priority. Drag a task to another column to change its priority.",
-    "vuoto_vista_bacheca": "There is no open task.",
-    "vista_calendario": "Calendar",
-    "aiuto_vista_calendario": "All open tasks on their due day. Drag a task onto a day to give it that date.",
-    "vuoto_vista_calendario": "No task with a date.",
-    "aiuto_vista_mia": "A view you made yourself. Right-click to rename, duplicate or delete it.",
-    "vuoto_vista_mia": "No task in this view.",
-    "vista_in_corso": "In progress",
-    "aiuto_vista_in_corso": "The ones you have started.",
-    "vuoto_vista_in_corso": "Nothing in progress.",
-    "vista_fatte": "Done",
-    "aiuto_vista_fatte": "Closed tasks, done or no longer needed, most recent on top. Reopen them here.",
-    "vuoto_vista_fatte": "No task done.",
-    "vista_eliminate": "Deleted",
-    "aiuto_vista_eliminate": "These you have deleted. You can put them back in the list.",
-    "vuoto_vista_eliminate": "No task deleted.",
-
-    "aiuto_nuova_vista": "Adds a view that starts from the filters of this one.",
-    "nome_vista_nuova": "New view",
-    "nome_vista_copia": "{nome} {n}",
-    "altre_viste": "Other views",
-    "aiuto_altre_viste": "The views that don't fit here.",
-    "rinomina": "Rename",
-    "duplica": "Duplicate",
-    "duplica_tabella": "Duplicate as table",
-    "duplica_foglio": "Duplicate as sheet",
-    "duplica_bacheca": "Duplicate as board",
-    "duplica_calendario": "Duplicate as calendar",
-    "nascondi_vista": "Hide",
-    "elimina_vista": "Delete the view",
-    "rimetti_vista": "Reset it",
-    "viste_nascoste": "Hidden views",
-    "viste_eliminate": "Deleted views",
-    "aiuto_vista_cambiata": "This view has extra filters, not saved.",
-
-    "filtra": "Filter",
-    "aiuto_filtra": "Shows only the tasks you pick. Switching view drops the unsaved filters.",
-    "mostra": "Show",
-    "aiuto_mostra": "How this view looks. Groups, order, done tasks and layout stay in the view, columns and titles apply to all.",
-    "menu_gruppi": "Groups",
-    "menu_ordine": "Order",
-    "menu_colonne": "Columns",
-    "menu_fatte": "Done in this view",
-    "menu_righe": "Titles",
-    "menu_modo": "Layout",
-    "nessun_gruppo": "No group",
-    "ordine_pronto": "The view's order",
-    "ordine_titolo": "Title",
-    "crescente": "Ascending",
-    "decrescente": "Descending",
-    "fatte_no": "Don't show them",
-    "fatte_7_giorni": "Last 7 days",
-    "fatte_tutte": "All",
-
-    "fatte_tasto_mostra": "Show done tasks",
-    "fatte_tasto_nascondi": "Hide done tasks",
-    "aiuto_fatte_tasto_mostra": "Brings back the done tasks of this view, at the bottom.",
-    "aiuto_fatte_tasto_nascondi": "Removes the done tasks from this view. A just-closed task lingers a moment, then leaves.",
-    "righe_una": "On one line",
-    "righe_due": "On two lines",
-    "togli_filtri": "Clear filters",
+    "vista_urgenti": ("Urgenti", "Urgent"),
+    "aiuto_vista_urgenti": (
+        "Le P0, le P1 e quelle con la scadenza negli ultimi sette giorni o nei prossimi sei.",
+        "P0s, P1s and those due in the last seven days or the next six.",
+    ),
+    "vuoto_vista_urgenti": ("Nessuna task urgente.", "No urgent task."),
+    "vista_veloci": ("Veloci", "Quick"),
+    "aiuto_vista_veloci": (
+        "Le task da mezz'ora o meno. Prima per scadenza, poi per priorità.",
+        "Tasks of half an hour or less. By due date first, then by priority.",
+    ),
+    "vuoto_vista_veloci": ("Nessuna task da mezz'ora o meno.", "No task of half an hour or less."),
+    "vista_attese": ("Aspettano te", "Waiting on you"),
+    "aiuto_vista_attese": (
+        "Le decisioni e i via libera che solo tu puoi dare.",
+        "The decisions and go-aheads only you can give.",
+    ),
+    "vuoto_vista_attese": ("Nessuna decisione ti aspetta.", "No decision is waiting on you."),
 
 
-    "vuoto_filtri": "With these filters there is no task.",
-    "settimana_non_arrivata": "The week has not arrived.",
-    "salva_nella_vista": "Save in the view",
-    "salva_come_vista": "Save as a new view",
-    "filtro_scadute": "Overdue",
-    "filtro_oggi": "Today",
-    "filtro_settimana": "Within 7 days",
-    "filtro_con_data": "With a date",
-    "filtro_senza_data": "No date",
-    "filtro_fino_30": "Up to 30 minutes",
-    "filtro_fino_120": "Up to 2 hours",
-    "filtro_senza_stima": "No estimated time",
-    "pastiglia": "{valori}",
+    "vista_tutte": ("Tabella", "Table"),
+    "aiuto_vista_tutte": (
+        "Tutte le task aperte in una tabella, divise per priorità.",
+        "All open tasks in a table, split by priority.",
+    ),
+    "vuoto_vista_tutte": ("Non c'è nessuna task aperta.", "There is no open task."),
+    "vista_foglio": ("Foglio", "Sheet"),
+    "aiuto_vista_foglio": (
+        "Tutte le task aperte in una tabella compatta, una riga per task, come un foglio di calcolo.",
+        "All open tasks in a compact table, one row per task, like a spreadsheet.",
+    ),
+    "vuoto_vista_foglio": ("Non c'è nessuna task aperta.", "There is no open task."),
+    "vista_bacheca": ("Bacheca", "Board"),
+    "aiuto_vista_bacheca": (
+        "Tutte le task aperte in colonne per priorità. Trascina una task in un'altra colonna per cambiarle la priorità.",
+        "All open tasks in columns by priority. Drag a task to another column to change its priority.",
+    ),
+    "vuoto_vista_bacheca": ("Non c'è nessuna task aperta.", "There is no open task."),
+    "vista_calendario": ("Calendario", "Calendar"),
+    "aiuto_vista_calendario": (
+        "Tutte le task aperte sul giorno della scadenza. Trascina una task su un giorno per darle quella data.",
+        "All open tasks on their due day. Drag a task onto a day to give it that date.",
+    ),
+    "vuoto_vista_calendario": ("Nessuna task con la data.", "No task with a date."),
+    "aiuto_vista_mia": (
+        "Una vista che hai fatto tu. Col tasto destro la rinomini, la duplichi o la elimini.",
+        "A view you made yourself. Right-click to rename, duplicate or delete it.",
+    ),
+    "vuoto_vista_mia": ("Nessuna task in questa vista.", "No task in this view."),
+    "vista_in_corso": ("In corso", "In progress"),
+    "aiuto_vista_in_corso": ("Quelle che hai cominciato.", "The ones you have started."),
+    "vuoto_vista_in_corso": ("Niente in corso.", "Nothing in progress."),
+    "vista_fatte": ("Fatte", "Done"),
+    "aiuto_vista_fatte": (
+        "Le task chiuse, fatte o che non servono più, la più recente in alto. Da qui le riapri.",
+        "Closed tasks, done or no longer needed, most recent on top. Reopen them here.",
+    ),
+    "vuoto_vista_fatte": ("Nessuna task fatta.", "No task done."),
+    "vista_eliminate": ("Eliminate", "Deleted"),
+    "aiuto_vista_eliminate": (
+        "Queste le hai eliminate. Puoi rimetterle nella lista.",
+        "These you have deleted. You can put them back in the list.",
+    ),
+    "vuoto_vista_eliminate": ("Nessuna task eliminata.", "No task deleted."),
 
-    "gruppo_scadute": "Overdue",
-    "gruppo_oggi": "Today",
-    "gruppo_domani": "Tomorrow",
-    "gruppo_settimana": "Within 7 days",
+    "aiuto_nuova_vista": (
+        "Aggiunge una vista che parte dai filtri di questa.",
+        "Adds a view that starts from the filters of this one.",
+    ),
+    "nome_vista_nuova": ("Nuova vista", "New view"),
+    "nome_vista_copia": ("{nome} {n}", "{nome} {n}"),
+    "altre_viste": ("Altre viste", "Other views"),
+    "aiuto_altre_viste": ("Le viste che qui non ci stanno.", "The views that don't fit here."),
+    "rinomina": ("Rinomina", "Rename"),
+    "duplica": ("Duplica", "Duplicate"),
+    "duplica_tabella": ("Duplica come tabella", "Duplicate as table"),
+    "duplica_foglio": ("Duplica come foglio", "Duplicate as sheet"),
+    "duplica_bacheca": ("Duplica come bacheca", "Duplicate as board"),
+    "duplica_calendario": ("Duplica come calendario", "Duplicate as calendar"),
+    "nascondi_vista": ("Nascondi", "Hide"),
+    "elimina_vista": ("Elimina la vista", "Delete the view"),
+    "rimetti_vista": ("Rimetti com'era", "Reset it"),
+    "viste_nascoste": ("Viste nascoste", "Hidden views"),
+    "viste_eliminate": ("Viste eliminate", "Deleted views"),
+    "aiuto_vista_cambiata": (
+        "Questa vista ha filtri in più, non salvati.",
+        "This view has extra filters, not saved.",
+    ),
 
-    "gruppo_dopo": "Later",
-    "gruppo_senza": "No date",
-    "gruppo_fatte_vista": "Done",
-    "nuova_qui": "New task here",
-    "aiuto_apri_gruppo": "Shows the tasks of this group.",
-    "aiuto_chiudi_gruppo": "Hides the tasks of this group.",
+    "filtra": ("Filtra", "Filter"),
+    "aiuto_filtra": (
+        "Mostra solo le task che scegli. Cambiando vista i filtri non salvati si tolgono.",
+        "Shows only the tasks you pick. Switching view drops the unsaved filters.",
+    ),
+    "mostra": ("Mostra", "Show"),
+    "aiuto_mostra": (
+        "Come si vede questa vista. Gruppi, ordine, fatte e visualizzazione restano nella vista, colonne e titoli valgono per tutte.",
+        "How this view looks. Groups, order, done tasks and layout stay in the view, columns and titles apply to all.",
+    ),
+    "menu_gruppi": ("Gruppi", "Groups"),
+    "menu_ordine": ("Ordine", "Order"),
+    "menu_colonne": ("Colonne", "Columns"),
+    "menu_fatte": ("Fatte in questa vista", "Done in this view"),
+    "menu_righe": ("Titoli", "Titles"),
+    "menu_modo": ("Visualizzazione", "Layout"),
+    "nessun_gruppo": ("Nessun gruppo", "No group"),
+    "ordine_pronto": ("L'ordine della vista", "The view's order"),
+    "ordine_titolo": ("Titolo", "Title"),
+    "crescente": ("Crescente", "Ascending"),
+    "decrescente": ("Decrescente", "Descending"),
+    "fatte_no": ("Non mostrarle", "Don't show them"),
+    "fatte_7_giorni": ("Ultimi 7 giorni", "Last 7 days"),
+    "fatte_tutte": ("Tutte", "All"),
 
-    "fatta": "Mark done",
-    "fatte_tante": "Mark done",
-    "riapri": "Reopen",
-    "elimina": "Delete",
-    "elimina_tante": "Delete the {n}",
-    "aiuto_elimina": "Removes it from the list. It stays among the deleted ones and can be put back, also with ⌘Z.",
-    "ripristina": "Put back in the list",
-    "aiuto_ripristina": "Puts it back among the open tasks, as it was.",
-    "apri_dettaglio": "Open the detail",
-    "modifica_titolo": "Edit the title",
-    "copia_titolo": "Copy the title",
-    "copia_titoli": "Copy the titles",
-    "apri_clickup": "Open as it was on ClickUp",
-    "aiuto_apri_clickup": "Opens the page this task came from. What you change here does not change there.",
-    "scelte_tanti": "{n} tasks selected",
-    "togli_scelta": "Deselect",
-    "data_scegli": "Pick a day…",
-    "data_togli": "Remove the date",
-    "stima_togli": "Remove the estimated time",
-    "foglio_sposta": "Move",
-    "aggiungi": "Add",
-
-    "aiuto_chiudi_dettaglio": "Closes the detail (Esc).",
-    "descrizione_segnaposto": "Write a note here",
-    "titolo_segnaposto": "The task title",
-    "creata": "Created {giorno}",
-    "ultimo_cambio": "Last change {giorno}",
-    "intanto_cambiata": "Meanwhile it changed somewhere else.",
-    "tieni_la_mia": "Keep mine",
-    "prendi_nuova": "Take the new one",
-    "dettaglio_tante": "Changes here apply to all {n}.",
-
-    "conteggio_task": "{n} tasks",
-    "conteggio_scelte_uno": "one selected",
-    "conteggio_scelte_tanti": "{n} selected",
-    "annulla": "Cancel",
-    "riprova": "Retry",
-    "aiuto_annulla_riga": "Undoes the last action (⌘Z).",
-
-    "menu_task": "Task",
-    "voce_nuova": "New task",
-    "voce_dettaglio": "Show or hide the detail",
-    "voce_cerca": "Search the tasks",
-    "voce_scegli_tutte": "Select all",
-    "voce_deseleziona": "Deselect",
-    "voce_vista_prima": "Previous view",
-    "voce_vista_dopo": "Next view",
-    "voce_rileggi": "Reload the tasks",
-    "voce_fatte": "Open the done ones",
-    "voce_eliminate": "Open the deleted ones",
-
-    "nuova_segnaposto": "New task, type and press Enter",
-    "aiuto_nuova": "Type the title and press Enter. At the end you can add the priority and the date, for example «p1 domani» (Italian date words).",
-    "aiuto_etichetta": "I read it at the end of the title. With the cross it stays written in the title and does not become priority or date.",
-    "cerca": "Search the tasks",
-    "ricerca_vuota": "No task with «{q}».",
-    "nessuna_qui_altrove": "None here. There are {n} among all the tasks.",
-    "nessuna_qui_altrove_uno": "None here. There is one among all the tasks.",
-    "cerca_fra_tutte": "Search across all",
-    "togli_ricerca": "Clear the search",
-
-    "aiuto_bacheca": "Drag a task to another column to give it that value.",
-    "colonna_vuota": "None",
-    "aiuto_colonna_fatta": "Today's done tasks. Drop a task here to mark it done.",
-    "aiuto_colonna_chiusa": "Empty column. You can drop a task here.",
-    "cal_scadute": "Overdue",
-    "cal_senza_data": "No date",
-    "cal_piu": "+{n}",
-    "cal_oggi": "Today",
-    "aiuto_cal_oggi": "Back to this month.",
-    "aiuto_mese_prima": "The previous month.",
-    "aiuto_mese_dopo": "The next month.",
-    "aiuto_cassetto": "The tasks with no day on the calendar. Drag one onto a day to give it that date.",
-    "cassetto_chiuso": "{s} overdue · {n} no date",
-    "cassetto_scadute": "{n} overdue",
-    "cassetto_scaduta": "one overdue",
-    "cassetto_senza": "{n} no date",
-    "cassetto_unisci": "{a} · {b}",
-    "aiuto_cassetto_chiuso": "Shows the overdue ones and those with no date.",
-    "cal_nessuna_scaduta": "None overdue.",
-    "cal_nessuna_senza": "None without a date.",
-    "aiuto_giorno_passato": "A past day. You can't drop a task here.",
-    "nuova_nel_giorno": "New task for {quando}",
+    "fatte_tasto_mostra": ("Mostra le fatte", "Show done tasks"),
+    "fatte_tasto_nascondi": ("Nascondi le fatte", "Hide done tasks"),
+    "aiuto_fatte_tasto_mostra": (
+        "Rimette a vista le task fatte di questa vista, in fondo.",
+        "Brings back the done tasks of this view, at the bottom.",
+    ),
+    "aiuto_fatte_tasto_nascondi": (
+        "Toglie le task fatte da questa vista. Una task appena chiusa resta un momento, poi esce.",
+        "Removes the done tasks from this view. A just-closed task lingers a moment, then leaves.",
+    ),
+    "righe_una": ("Su una riga", "On one line"),
+    "righe_due": ("Su due righe", "On two lines"),
+    "togli_filtri": ("Togli i filtri", "Clear filters"),
 
 
-    "aiuto_detta": "Dictate a task or a change, for example «move Quarterly Report to Monday and make it P0» (⇧⌘N).",
-    "voce_detta": "Dictate…",
-    "aiuto_scrivi_comando": "Write a request about your tasks the way you would say it. A background session reads it and replies here.",
-    "comando_segnaposto": "Write what you want, for example «move Quarterly Report to Monday and make it P0»",
-    "manda_comando": "Send",
-    "ti_ascolto": "Listening {tempo}",
-    "fatto_dettato": "Done",
-    "aiuto_fatto_dettato": "I send it to the session that works on your tasks (⌘↩ or ⇧⌘N).",
-    "annulla_dettato": "Cancel",
-    "aiuto_annulla_dettato": "Stops without sending. The audio is kept aside (Esc).",
-    "livello_basso": "I can't hear you yet",
-    "aiuto_livello": "How well I hear you",
-    "chiedo_microfono": "Asking macOS for the microphone",
-    "invio_dettato": "Sending it",
-    "microfono_negato": "The microphone is not allowed for SBK. Turn it on in System Settings, Privacy & Security, Microphone, then try again.",
-    "microfono_non_parte": "The microphone did not start. Check the Mac's audio input, or type the request.",
-    "microfono_occupato": "The microphone is already recording a reply in Inspiration.",
-    "apri_impostazioni": "Open Settings",
-    "dettato_corto": "Too short, I didn't send it. Try again.",
-    "dettato_da_parte": "Dictation cancelled after {durata}. I'm keeping it aside.",
-    "manda_lo_stesso": "Send it anyway",
-    "dettato_non_mandato": "A dictation from {ora} did not reach the session. The audio is saved here.",
-    "manda_dettato": "Send it",
-    "aiuto_manda_dettato": "Sends it to the session that works on your tasks, as if you had just said it.",
-    "chiudi_richiesta": "Close",
-    "aiuto_chiudi_richiesta": "Removes it from here. It stays in the request log.",
-    "richieste_altre": "{n} more",
-    "richieste_altra": "One more",
-    "correggi_segnaposto": "Write the correct sentence",
-    "risposta_segnaposto": "Your reply",
-    "aiuto_ascolta": "Replay the audio you sent.",
-    "aiuto_voce_lavora": "A voice request is being processed.",
-    "aiuto_voce_chiede": "A voice request is waiting on you.",
-    "aiuto_voce_registra": "You are dictating a request for the tasks.",
+    "vuoto_filtri": (
+        "Con questi filtri non c'è nessuna task.",
+        "With these filters there is no task.",
+    ),
+    "settimana_non_arrivata": ("La settimana non è arrivata.", "The week has not arrived."),
+    "salva_nella_vista": ("Salva nella vista", "Save in the view"),
+    "salva_come_vista": ("Salva come vista nuova", "Save as a new view"),
+    "filtro_scadute": ("Scadute", "Overdue"),
+    "filtro_oggi": ("Oggi", "Today"),
+    "filtro_settimana": ("Entro 7 giorni", "Within 7 days"),
+    "filtro_con_data": ("Con la data", "With a date"),
+    "filtro_senza_data": ("Senza data", "No date"),
+    "filtro_fino_30": ("Fino a 30 minuti", "Up to 30 minutes"),
+    "filtro_fino_120": ("Fino a 2 ore", "Up to 2 hours"),
+    "filtro_senza_stima": ("Senza tempo stimato", "No estimated time"),
+    "pastiglia": ("{valori}", "{valori}"),
+
+    "gruppo_scadute": ("Scadute", "Overdue"),
+    "gruppo_oggi": ("Oggi", "Today"),
+    "gruppo_domani": ("Domani", "Tomorrow"),
+    "gruppo_settimana": ("Entro 7 giorni", "Within 7 days"),
+
+    "gruppo_dopo": ("Più in là", "Later"),
+    "gruppo_senza": ("Senza data", "No date"),
+    "gruppo_fatte_vista": ("Fatte", "Done"),
+    "nuova_qui": ("Nuova task qui", "New task here"),
+    "aiuto_apri_gruppo": ("Mostra le task di questo gruppo.", "Shows the tasks of this group."),
+    "aiuto_chiudi_gruppo": ("Nasconde le task di questo gruppo.", "Hides the tasks of this group."),
+
+    "fatta": ("Segna fatta", "Mark done"),
+    "fatte_tante": ("Segna fatte", "Mark done"),
+    "riapri": ("Riapri", "Reopen"),
+    "elimina": ("Elimina", "Delete"),
+    "elimina_tante": ("Elimina le {n}", "Delete the {n}"),
+    "aiuto_elimina": (
+        "La toglie dalla lista. Resta fra le eliminate e si può rimettere, anche con ⌘Z.",
+        "Removes it from the list. It stays among the deleted ones and can be put back, also with ⌘Z.",
+    ),
+    "ripristina": ("Rimetti nella lista", "Put back in the list"),
+    "aiuto_ripristina": (
+        "La rimette fra le task aperte, com'era.",
+        "Puts it back among the open tasks, as it was.",
+    ),
+    "apri_dettaglio": ("Apri il dettaglio", "Open the detail"),
+    "modifica_titolo": ("Modifica il titolo", "Edit the title"),
+    "copia_titolo": ("Copia il titolo", "Copy the title"),
+    "copia_titoli": ("Copia i titoli", "Copy the titles"),
+    "apri_clickup": ("Apri com'era su ClickUp", "Open as it was on ClickUp"),
+    "aiuto_apri_clickup": (
+        "Apre la pagina da cui questa task è arrivata. Quello che cambi qui lì non cambia.",
+        "Opens the page this task came from. What you change here does not change there.",
+    ),
+    "scelte_tanti": ("{n} task selezionate", "{n} tasks selected"),
+    "togli_scelta": ("Deseleziona", "Deselect"),
+    "data_scegli": ("Scegli un giorno…", "Pick a day…"),
+    "data_togli": ("Togli la data", "Remove the date"),
+    "stima_togli": ("Togli il tempo stimato", "Remove the estimated time"),
+    "foglio_sposta": ("Sposta", "Move"),
+    "aggiungi": ("Aggiungi", "Add"),
+
+    "aiuto_chiudi_dettaglio": ("Chiude il dettaglio (Esc).", "Closes the detail (Esc)."),
+    "descrizione_segnaposto": ("Scrivi qui una nota", "Write a note here"),
+    "titolo_segnaposto": ("Il titolo della task", "The task title"),
+    "creata": ("Creata {giorno}", "Created {giorno}"),
+    "ultimo_cambio": ("Ultimo cambio {giorno}", "Last change {giorno}"),
+    "intanto_cambiata": (
+        "Intanto è cambiata da un'altra parte.",
+        "Meanwhile it changed somewhere else.",
+    ),
+    "tieni_la_mia": ("Tieni la mia", "Keep mine"),
+    "prendi_nuova": ("Prendi quella nuova", "Take the new one"),
+    "dettaglio_tante": ("I cambi qui valgono per tutte le {n}.", "Changes here apply to all {n}."),
+
+    "conteggio_task": ("{n} task", "{n} tasks"),
+    "conteggio_scelte_uno": ("una selezionata", "one selected"),
+    "conteggio_scelte_tanti": ("{n} selezionate", "{n} selected"),
+    "annulla": ("Annulla", "Cancel"),
+    "riprova": ("Riprova", "Retry"),
+    "aiuto_annulla_riga": ("Annulla l'ultimo gesto (⌘Z).", "Undoes the last action (⌘Z)."),
+
+    "menu_task": ("Task", "Task"),
+    "voce_nuova": ("Nuova task", "New task"),
+    "voce_dettaglio": ("Mostra o nascondi il dettaglio", "Show or hide the detail"),
+    "voce_cerca": ("Cerca nelle task", "Search the tasks"),
+    "voce_scegli_tutte": ("Seleziona tutte", "Select all"),
+    "voce_deseleziona": ("Deseleziona", "Deselect"),
+    "voce_vista_prima": ("Vista precedente", "Previous view"),
+    "voce_vista_dopo": ("Vista successiva", "Next view"),
+    "voce_rileggi": ("Rileggi le task", "Reload the tasks"),
+    "voce_fatte": ("Apri le fatte", "Open the done ones"),
+    "voce_eliminate": ("Apri le eliminate", "Open the deleted ones"),
+
+    "nuova_segnaposto": ("Nuova task, scrivi e premi Invio", "New task, type and press Enter"),
+    "aiuto_nuova": (
+        "Scrivi il titolo e premi Invio. In fondo puoi aggiungere la priorità e la data, per esempio «p1 domani».",
+        "Type the title and press Enter. At the end you can add the priority and the date, for example “p1 domani” (tomorrow); the date words are in Italian.",
+    ),
+    "aiuto_etichetta": (
+        "L'ho letto in fondo al titolo. Con la crocetta resta scritto nel titolo e non diventa priorità o data.",
+        "I read it at the end of the title. With the cross it stays written in the title and does not become priority or date.",
+    ),
+    "cerca": ("Cerca nelle task", "Search the tasks"),
+    "ricerca_vuota": ("Nessuna task con «{q}».", "No task with “{q}”."),
+    "nessuna_qui_altrove": (
+        "Qui nessuna. Ce ne sono {n} fra tutte le task.",
+        "None here. There are {n} among all the tasks.",
+    ),
+    "nessuna_qui_altrove_uno": (
+        "Qui nessuna. Ce n'è una fra tutte le task.",
+        "None here. There is one among all the tasks.",
+    ),
+    "cerca_fra_tutte": ("Cerca fra tutte", "Search across all"),
+    "togli_ricerca": ("Togli la ricerca", "Clear the search"),
+
+    "aiuto_bacheca": (
+        "Trascina una task in un'altra colonna per darle quel valore.",
+        "Drag a task to another column to give it that value.",
+    ),
+    "colonna_vuota": ("Nessuna", "None"),
+    "aiuto_colonna_fatta": (
+        "Le fatte di oggi. Lascia qui una task per segnarla fatta.",
+        "Today's done tasks. Drop a task here to mark it done.",
+    ),
+    "aiuto_colonna_chiusa": (
+        "Colonna vuota. Puoi lasciarci una task.",
+        "Empty column. You can drop a task here.",
+    ),
+    "cal_scadute": ("Scadute", "Overdue"),
+    "cal_senza_data": ("Senza data", "No date"),
+    "cal_piu": ("+{n}", "+{n}"),
+    "cal_oggi": ("Oggi", "Today"),
+    "aiuto_cal_oggi": ("Torna al mese di oggi.", "Back to this month."),
+    "aiuto_mese_prima": ("Il mese prima.", "The previous month."),
+    "aiuto_mese_dopo": ("Il mese dopo.", "The next month."),
+    "aiuto_cassetto": (
+        "Le task senza un giorno sul calendario. Trascinane una su un giorno per darle quella data.",
+        "The tasks with no day on the calendar. Drag one onto a day to give it that date.",
+    ),
+    "cassetto_chiuso": ("{s} scadute · {n} senza data", "{s} overdue · {n} no date"),
+    "cassetto_scadute": ("{n} scadute", "{n} overdue"),
+    "cassetto_scaduta": ("una scaduta", "one overdue"),
+    "cassetto_senza": ("{n} senza data", "{n} no date"),
+    "cassetto_unisci": ("{a} · {b}", "{a} · {b}"),
+    "aiuto_cassetto_chiuso": (
+        "Mostra le scadute e quelle senza data.",
+        "Shows the overdue ones and those with no date.",
+    ),
+    "cal_nessuna_scaduta": ("Nessuna scaduta.", "None overdue."),
+    "cal_nessuna_senza": ("Nessuna senza data.", "None without a date."),
+    "aiuto_giorno_passato": (
+        "Un giorno passato. Qui non si lascia una task.",
+        "A past day. You can't drop a task here.",
+    ),
+    "nuova_nel_giorno": ("Nuova task per {quando}", "New task for {quando}"),
+
+
+    "aiuto_detta": (
+        "Detta una task o un cambio, per esempio «sposta Report trimestrale a lunedì e mettila P0» (⇧⌘N).",
+        "Dictate a task or a change, for example “move Quarterly Report to Monday and make it P0” (⇧⌘N).",
+    ),
+    "voce_detta": ("Detta…", "Dictate…"),
+    "aiuto_scrivi_comando": (
+        "Scrivi una richiesta sulle tue task come la diresti. La legge una sessione in sottofondo e ti risponde qui.",
+        "Write a request about your tasks the way you would say it. A background session reads it and replies here.",
+    ),
+    "comando_segnaposto": (
+        "Scrivi cosa vuoi, per esempio «sposta Report trimestrale a lunedì e mettila P0»",
+        "Write what you want, for example “move Quarterly Report to Monday and make it P0”",
+    ),
+    "manda_comando": ("Manda", "Send"),
+    "ti_ascolto": ("Ti ascolto {tempo}", "Listening {tempo}"),
+    "fatto_dettato": ("Fatto", "Done"),
+    "aiuto_fatto_dettato": (
+        "Lo mando alla sessione che lavora sulle tue task (⌘↩ o ⇧⌘N).",
+        "I send it to the session that works on your tasks (⌘↩ or ⇧⌘N).",
+    ),
+    "annulla_dettato": ("Annulla", "Cancel"),
+    "aiuto_annulla_dettato": (
+        "Ferma senza mandare. L'audio resta da parte (Esc).",
+        "Stops without sending. The audio is kept aside (Esc).",
+    ),
+    "livello_basso": ("Non ti sento ancora", "I can't hear you yet"),
+    "aiuto_livello": ("Quanto ti sento", "How well I hear you"),
+    "chiedo_microfono": ("Chiedo il microfono a macOS", "Asking macOS for the microphone"),
+    "invio_dettato": ("Lo mando", "Sending it"),
+    "microfono_negato": (
+        f"Il microfono non è permesso a {SIGLA_APP}. Accendilo in Impostazioni di Sistema, Privacy e sicurezza, Microfono, poi riprova.",
+        f"The microphone is not allowed for {SIGLA_APP}. Turn it on in System Settings, Privacy & Security, Microphone, then try again.",
+    ),
+    "microfono_non_parte": (
+        "Il microfono non è partito. Controlla l'ingresso audio del Mac, oppure scrivi la richiesta.",
+        "The microphone did not start. Check the Mac's audio input, or type the request.",
+    ),
+    "microfono_occupato": (
+        "Il microfono sta già registrando una risposta in Inspiration.",
+        "The microphone is already recording a reply in Inspiration.",
+    ),
+    "apri_impostazioni": ("Apri le Impostazioni", "Open Settings"),
+    "dettato_corto": (
+        "Troppo corto, non l'ho mandato. Riprova.",
+        "Too short, I didn't send it. Try again.",
+    ),
+    "dettato_da_parte": (
+        "Dettato annullato dopo {durata}. Lo tengo da parte.",
+        "Dictation cancelled after {durata}. I'm keeping it aside.",
+    ),
+    "manda_lo_stesso": ("Mandalo lo stesso", "Send it anyway"),
+    "dettato_non_mandato": (
+        "Un dettato delle {ora} non è arrivato alla sessione. L'audio è salvato qui.",
+        "A dictation from {ora} did not reach the session. The audio is saved here.",
+    ),
+    "manda_dettato": ("Mandalo", "Send it"),
+    "aiuto_manda_dettato": (
+        "Lo manda alla sessione che lavora sulle tue task, come se l'avessi appena detto.",
+        "Sends it to the session that works on your tasks, as if you had just said it.",
+    ),
+    "chiudi_richiesta": ("Chiudi", "Close"),
+    "aiuto_chiudi_richiesta": (
+        "La toglie da qui. Resta nel registro delle richieste.",
+        "Removes it from here. It stays in the request log.",
+    ),
+    "richieste_altre": ("Altre {n}", "{n} more"),
+    "richieste_altra": ("Un'altra", "One more"),
+    "correggi_segnaposto": ("Scrivi la frase giusta", "Write the correct sentence"),
+    "risposta_segnaposto": ("La tua risposta", "Your reply"),
+    "aiuto_ascolta": ("Riascolta l'audio che hai mandato.", "Replay the audio you sent."),
+    "aiuto_voce_lavora": (
+        "Una richiesta a voce è in lavorazione.",
+        "A voice request is being processed.",
+    ),
+    "aiuto_voce_chiede": ("Una richiesta a voce aspetta te.", "A voice request is waiting on you."),
+    "aiuto_voce_registra": (
+        "Stai dettando una richiesta per le task.",
+        "You are dictating a request for the tasks.",
+    ),
 
 
 
-    "aiuto_barra": "{sottotitolo} {numero} (⌘T).",
+    "aiuto_barra": ("{sottotitolo} {numero} (⌘T).", "{sottotitolo} {numero} (⌘T)."),
 
-    "fatte_altre_uno": "Show the other one too",
-    "fatte_altre": "Show the other {n} too",
-
-
-    "titolo_stato_da_area": "All open tasks of an area in one status",
-    "togli_stato_in": "Remove the status and move its tasks to…",
-    "togli_area_in": "Remove the area and move its tasks to…",
-    "aiuto_n_aperte": "{n} open tasks",
-    "conteggio_a_vista": "{n} shown of {tot}",
-    "azione_commenta": "Comment",
-    "azione_commento-togli": "Comment removed",
-    "errore_filtri_senza_task": "These filters together leave no task, I'm not saving them in the view.",
+    "fatte_altre_uno": ("Mostra anche l'altra", "Show the other one too"),
+    "fatte_altre": ("Mostra anche le altre {n}", "Show the other {n} too"),
 
 
-    "barra_segnaposto": "Ask or dictate something about your tasks",
-    "ferma": "Stop",
-    "aiuto_ferma": "Stops and I send it to the session that works on your tasks (⌘↩ or ⇧⌘N).",
-    "aiuto_microfono": "Click to speak and click to send, or press and hold and release to send (⇧⌘N).",
-    "lavoro_da": "I've been working on it for {n} seconds",
-    "lavoro_da_minuti": "I've been working on it for {n} minutes",
-    "lavoro_da_minuto": "I've been working on it for a minute",
-    "aiuto_filo": "Today's requests. Click to open or close them.",
-    "filo_vuoto": "Here you see what you ask me about the tasks and what I did",
-    "aiuto_gesto": "Click to see it in the list.",
-    "aiuto_numero_zero": "None urgent.",
-    "aiuto_numero": "{n} urgent, none P0.",
-    "aiuto_numero_uno": "One urgent, none P0.",
-    "aiuto_numero_uno_p0": "One urgent, and it's P0.",
-    "aiuto_numero_p0_uno": "{n} urgent, one is P0.",
-    "aiuto_numero_p0_tanti": "{n} urgent, {p} are P0.",
-
-    "breve_oggi": "today",
-    "breve_domani": "tomorrow",
-    "breve_ieri": "yesterday",
-    "breve_giorni_fa": "{n} days ago",
-    "breve_giorno": "{giorno} {n}",
-    "breve_data": "{n} {mese}",
-    "breve_data_anno": "{n} {mese} {anno}",
+    "titolo_stato_da_area": (
+        "Tutte le task aperte di un'area in uno stato",
+        "All open tasks of an area in one status",
+    ),
+    "togli_stato_in": (
+        "Togli lo stato e sposta le sue task in…",
+        "Remove the status and move its tasks to…",
+    ),
+    "togli_area_in": (
+        "Togli l'area e sposta le sue task in…",
+        "Remove the area and move its tasks to…",
+    ),
+    "aiuto_n_aperte": ("{n} task aperte", "{n} open tasks"),
+    "conteggio_a_vista": ("{n} a vista su {tot}", "{n} shown of {tot}"),
+    "azione_commenta": ("Commento", "Comment"),
+    "azione_commento-togli": ("Commento tolto", "Comment removed"),
+    "errore_filtri_senza_task": (
+        "Questi filtri insieme non lasciano nessuna task, non li salvo nella vista.",
+        "These filters together leave no task, I'm not saving them in the view.",
+    ),
 
 
-    "breve_minuti": "{n} min",
-    "breve_ore_minuti": "{h} h {mm}",
-    "chiusa_oggi": "Done today",
-    "chiusa_ieri": "Done yesterday",
-    "chiusa_il": "Done {giorno}",
-    "chiusa_non_serve_oggi": "Closed today",
-    "chiusa_non_serve_ieri": "Closed yesterday",
-    "chiusa_non_serve_il": "Closed {giorno}",
-    "eliminata_oggi": "Deleted today",
-    "eliminata_ieri": "Deleted yesterday",
-    "eliminata_il": "Deleted {giorno}",
+    "barra_segnaposto": (
+        "Chiedi o detta qualcosa sulle tue task",
+        "Ask or dictate something about your tasks",
+    ),
+    "ferma": ("Ferma", "Stop"),
+    "aiuto_ferma": (
+        "Ferma e lo mando alla sessione che lavora sulle tue task (⌘↩ o ⇧⌘N).",
+        "Stops and I send it to the session that works on your tasks (⌘↩ or ⇧⌘N).",
+    ),
+    "aiuto_microfono": (
+        "Clic per parlare e clic per mandare, oppure tieni premuto e lascia per mandare (⇧⌘N).",
+        "Click to speak and click to send, or press and hold and release to send (⇧⌘N).",
+    ),
+    "lavoro_da": ("Ci sto lavorando da {n} secondi", "I've been working on it for {n} seconds"),
+    "lavoro_da_minuti": (
+        "Ci sto lavorando da {n} minuti",
+        "I've been working on it for {n} minutes",
+    ),
+    "lavoro_da_minuto": ("Ci sto lavorando da un minuto", "I've been working on it for a minute"),
+    "aiuto_filo": (
+        "Le richieste di oggi. Clic per aprirle o chiuderle.",
+        "Today's requests. Click to open or close them.",
+    ),
+    "filo_vuoto": (
+        "Qui vedi cosa mi chiedi sulle task e cosa ho fatto",
+        "Here you see what you ask me about the tasks and what I did",
+    ),
+    "aiuto_gesto": ("Clic per vederla nella lista.", "Click to see it in the list."),
+    "aiuto_numero_zero": ("Nessuna urgente.", "None urgent."),
+    "aiuto_numero": ("{n} urgenti, nessuna P0.", "{n} urgent, none P0."),
+    "aiuto_numero_uno": ("Una urgente, nessuna P0.", "One urgent, none P0."),
+    "aiuto_numero_uno_p0": ("Una urgente, ed è P0.", "One urgent, and it's P0."),
+    "aiuto_numero_p0_uno": ("{n} urgenti, una è P0.", "{n} urgent, one is P0."),
+    "aiuto_numero_p0_tanti": ("{n} urgenti, {p} sono P0.", "{n} urgent, {p} are P0."),
 
-    "rivedi_ferme_uno": "Review the P1 overdue since {mese}",
-    "rivedi_ferme_tanti": "Review the {n} P1s overdue since {mese}",
-    "modo_tabella": "Table",
-    "modo_foglio": "Sheet",
-    "modo_bacheca": "Board",
-    "modo_calendario": "Calendar",
-
-    "esito_fatta": "Done.",
-    "esito_fatte_tante": "{n} tasks done.",
-    "esito_riaperta": "Reopened.",
-    "esito_riaperte_tante": "{n} tasks reopened.",
-    "esito_stato": "The status is now {nome}.",
-    "esito_stato_tante": "{n} tasks now have status {nome}.",
-    "esito_priorita": "It's now {nome}.",
-    "esito_priorita_tante": "{n} tasks are now {nome}.",
-    "esito_data_davanti": "It's now due {quando}.",
-    "esito_data_tante": "{n} tasks are now due {quando}.",
-    "esito_data_passata": "The due date is now {quando}, already past.",
-    "esito_data_passata_tante": "{n} tasks now have the due date {quando}, already past.",
-    "aiuto_scadeva": "It should have been done by {giorno}.",
-    "filtro_scelta": "{nome} {n}",
-    "esito_data_tolta": "Date removed.",
-    "esito_data_tolta_tante": "Date removed from {n} tasks.",
-    "esito_stima": "The estimated time is now {quanto}.",
-    "esito_stima_tante": "{n} tasks now have an estimated time of {quanto}.",
-    "esito_stima_tolta": "Estimated time removed.",
-    "esito_stima_tolta_tante": "Estimated time removed from {n} tasks.",
-    "esito_area": "It's now in {area}.",
-    "esito_area_tante": "{n} tasks are now in {area}.",
-    "esito_titolo": "Title changed.",
-    "esito_descrizione": "Description saved.",
-    "esito_descrizione_aggiunta": "Added to the description.",
-    "esito_descrizione_aggiunta_tante": "Added to the description of {n} tasks.",
-    "esito_niente": "It was already like that.",
-    "esito_nuova": "Added.",
-
-    "esito_origine_c_era": "It was already there.",
-    "errore_origine_eliminata": "It was already there, and it's among the deleted ones. I did not make another.",
-    "errore_origine_fonte": "The origin source is a short name, no spaces, lowercase.",
-    "errore_origine_id": "The origin also needs its id, on one line.",
-    "errore_origine_url": "The origin address must be a web page, http or https.",
-
-    "apri_origine": "Open the page it came from",
-    "aiuto_apri_origine": "Opens the page this task came from. What you change here does not change there.",
-    "apri_origine_clickup": "Open as it was on ClickUp",
-    "aiuto_apri_origine_clickup": "Opens the task on ClickUp as it was when it arrived. What you change here does not change there.",
-    "apri_origine_inspiration": "Open the idea",
-    "aiuto_apri_origine_inspiration": "Opens the Inspiration idea this task came from.",
-    "esito_nuova_altrove": "Added. It's not in this view, you'll find it in All.",
-    "esito_eliminata": "Deleted.",
-    "esito_eliminate_tante": "{n} tasks deleted.",
-    "esito_ripristinata": "Put back in the list.",
-    "esito_ripristinate_tante": "{n} tasks put back in the list.",
-    "esito_annullato": "Undone.",
-    "esito_rifatto": "Redone.",
-    "esito_vista_nuova": "View added.",
-    "esito_vista_nome": "Name changed.",
-    "esito_vista_duplicata": "View duplicated.",
-    "esito_vista_nascosta": "View hidden. You'll find it again in the +, under Hidden views.",
-    "esito_vista_mostrata": "The view is visible again.",
-    "esito_vista_eliminata": "View deleted.",
-    "esito_vista_ripristinata": "View restored.",
-
-    "esito_vista_ripristinata_nome": "View restored with the name {nome}, because {prima} already existed.",
-    "esito_vista_rimessa": "The view is as it was at the start.",
-    "esito_vista_salvata": "Saved in the view.",
-    "esito_viste_ordine": "View order changed.",
-    "esito_importate_uno": "I brought in one task from ClickUp.",
-    "esito_importate_tanti": "I brought in {n} tasks from ClickUp.",
-    "esito_importate_zero": "There was nothing new to bring in from ClickUp.",
-    "riga_esito": "{esito} · {titolo}",
-
-    "azione_fatta": "Done",
-    "azione_riapri": "Reopen",
-    "azione_stato": "Status",
-    "azione_priorita": "Priority",
-    "azione_data": "Due date",
-    "azione_stima": "Estimated time",
-    "azione_area": "Area",
-    "azione_titolo": "Title",
-    "azione_descrizione": "Description",
-    "azione_elimina": "Delete",
-    "azione_ripristina": "Put back in the list",
-    "azione_nuova": "New task",
-    "azione_vista": "View",
-    "azione_tante": "{azione} on {n} tasks",
-
-    "errore_sparita": "This task is gone.",
-    "errore_titolo": "The title can't be empty.",
-    "errore_valore": "I don't know that value.",
-    "errore_giorno": "I didn't understand that day.",
-    "errore_comando": "I don't know how to make this change.",
-    "errore_motore": "Something didn't respond as it should. Try again.",
-    "errore_lettura": "Your tasks file can't be read.",
-    "errore_cambiata_dopo": "You changed it again afterwards, I won't put it back as it was.",
-    "errore_cambiata_altrove": "Meanwhile it changed somewhere else, I won't put it back as it was.",
-    "errore_cambiata_telefono": "Meanwhile it changed on the phone, I won't put it back as it was.",
-
-    "errore_fuori_chiave": "The change that came from outside has no readable key.",
-    "errore_fuori_da": "The change that came from outside doesn't say where it comes from.",
-    "errore_annulla_sparito": "I can't find that action anymore, I can't undo it.",
-    "errore_intanto": "Meanwhile it changed somewhere else, I didn't write yours.",
-    "errore_vista_sparita": "This view is gone.",
-    "errore_vista_pronta": "It's one of the built-in views, you can hide it but not delete it.",
-    "errore_vista_non_pronta": "It's a view of yours, there's no starting version to restore.",
-    "errore_ultima_vista": "It's the last view left, it can't be removed.",
-    "errore_modo": "I don't know this layout.",
-    "errore_nome_vuoto": "The name can't be empty.",
-    "errore_campo_vista": "This view has no setting with that name.",
+    "breve_oggi": ("oggi", "today"),
+    "breve_domani": ("domani", "tomorrow"),
+    "breve_ieri": ("ieri", "yesterday"),
+    "breve_giorni_fa": ("{n} giorni fa", "{n} days ago"),
+    "breve_giorno": ("{giorno} {n}", "{giorno} {n}"),
+    "breve_data": ("{n} {mese}", "{n} {mese}"),
+    "breve_data_anno": ("{n} {mese} {anno}", "{n} {mese} {anno}"),
 
 
-    "stato_nome_da_fare": "To do",
-    "stato_nome_in_corso": "In progress",
-    "stato_nome_in_attesa": "Waiting",
-    "stato_nome_aspetta_te": "Waiting on you",
-    "stato_nome_piu_avanti": "Later",
-    "stato_nome_fatta": "Done",
-    "stato_nome_non_serve": "No longer needed",
-    "tipo_da_fare": "Open, to do",
-    "tipo_in_corso": "Open, in progress",
-    "tipo_aspetta": "Open, waiting on someone",
-    "tipo_fatta": "Closed, done",
-    "tipo_non_serve": "Closed, no longer needed",
-    "aiuto_tipo_da_fare": "Open, to start. Counts among the urgent and the quick ones.",
-    "aiuto_tipo_in_corso": "Open, you're working on it.",
-    "aiuto_tipo_aspetta": "Open, waiting on someone or something.",
-    "aiuto_tipo_fatta": "Closed because done. Counts among the done ones.",
-    "aiuto_tipo_non_serve": "Closed because no longer needed. Sits with the done ones but isn't counted among them.",
-    "filtro_tipo_da_fare": "All to start",
+    "breve_minuti": ("{n} min", "{n} min"),
+    "breve_ore_minuti": ("{h} h {mm}", "{h} h {mm}"),
+    "chiusa_oggi": ("Fatta oggi", "Done today"),
+    "chiusa_ieri": ("Fatta ieri", "Done yesterday"),
+    "chiusa_il": ("Fatta {giorno}", "Done {giorno}"),
+    "chiusa_non_serve_oggi": ("Chiusa oggi", "Closed today"),
+    "chiusa_non_serve_ieri": ("Chiusa ieri", "Closed yesterday"),
+    "chiusa_non_serve_il": ("Chiusa {giorno}", "Closed {giorno}"),
+    "eliminata_oggi": ("Eliminata oggi", "Deleted today"),
+    "eliminata_ieri": ("Eliminata ieri", "Deleted yesterday"),
+    "eliminata_il": ("Eliminata {giorno}", "Deleted {giorno}"),
 
-    "filtri_pronti": "Built-in filters",
+    "rivedi_ferme_uno": ("Rivedi la P1 scaduta da {mese}", "Review the P1 overdue since {mese}"),
+    "rivedi_ferme_tanti": (
+        "Rivedi le {n} P1 scadute da {mese}",
+        "Review the {n} P1s overdue since {mese}",
+    ),
+    "modo_tabella": ("Tabella", "Table"),
+    "modo_foglio": ("Foglio", "Sheet"),
+    "modo_bacheca": ("Bacheca", "Board"),
+    "modo_calendario": ("Calendario", "Calendar"),
 
+    "esito_fatta": ("Fatta.", "Done."),
+    "esito_fatte_tante": ("{n} task fatte.", "{n} tasks done."),
+    "esito_riaperta": ("Riaperta.", "Reopened."),
+    "esito_riaperte_tante": ("{n} task riaperte.", "{n} tasks reopened."),
+    "esito_stato": ("Ora lo stato è {nome}.", "The status is now {nome}."),
+    "esito_stato_tante": (
+        "{n} task ora hanno lo stato {nome}.",
+        "{n} tasks now have status {nome}.",
+    ),
+    "esito_priorita": ("Ora è {nome}.", "It's now {nome}."),
+    "esito_priorita_tante": ("{n} task ora sono {nome}.", "{n} tasks are now {nome}."),
+    "esito_data_davanti": ("Ora scade {quando}.", "It's now due {quando}."),
+    "esito_data_tante": ("{n} task ora scadono {quando}.", "{n} tasks are now due {quando}."),
+    "esito_data_passata": (
+        "Ora la scadenza è {quando}, già passata.",
+        "The due date is now {quando}, already past.",
+    ),
+    "esito_data_passata_tante": (
+        "{n} task ora hanno la scadenza {quando}, già passata.",
+        "{n} tasks now have the due date {quando}, already past.",
+    ),
+    "aiuto_scadeva": (
+        "Doveva essere fatta entro {giorno}.",
+        "It should have been done by {giorno}.",
+    ),
+    "filtro_scelta": ("{nome} {n}", "{nome} {n}"),
+    "esito_data_tolta": ("Data tolta.", "Date removed."),
+    "esito_data_tolta_tante": ("Data tolta a {n} task.", "Date removed from {n} tasks."),
+    "esito_stima": ("Ora il tempo stimato è {quanto}.", "The estimated time is now {quanto}."),
+    "esito_stima_tante": (
+        "{n} task ora hanno un tempo stimato di {quanto}.",
+        "{n} tasks now have an estimated time of {quanto}.",
+    ),
+    "esito_stima_tolta": ("Tempo stimato tolto.", "Estimated time removed."),
+    "esito_stima_tolta_tante": (
+        "Tempo stimato tolto a {n} task.",
+        "Estimated time removed from {n} tasks.",
+    ),
+    "esito_area": ("Ora sta in {area}.", "It's now in {area}."),
+    "esito_area_tante": ("{n} task ora stanno in {area}.", "{n} tasks are now in {area}."),
 
-    "motore_altra_versione": "The Tasks engine is a different version, update the app.",
-    "aiuto_filtri_pronti": "Urgent, Quick and Waiting on you. They apply to the view you have open, like the other filters.",
-    "filtro_tipo_in_corso": "All the started ones",
-    "filtro_tipo_aspetta": "All the waiting ones",
-    "aiuto_cerchio_aperta": "{nome}. One click marks it done (⌘K).",
-    "aiuto_cerchio_chiusa": "{nome}. One click reopens it (⌘K).",
-    "aiuto_stato_sconosciuto": "This status is no longer in the settings.",
-    "aiuto_stato_tolto": "You removed this status from the settings. The closed tasks stay here.",
-    "nello_stato_oggi": "{nome} since today",
-    "nello_stato_ieri": "{nome} since yesterday",
-    "nello_stato_giorni": "{nome} for {n} days",
-    "colore_grigio": "Gray",
-    "colore_blu": "Blue",
-    "colore_viola": "Purple",
-    "colore_giallo": "Yellow",
-    "colore_arancio": "Orange",
-    "colore_verde": "Green",
-    "colore_rosso": "Red",
-    "colore_nessuno": "No color",
-
-    "impostazioni_titolo": "Tasks",
-    "impostazioni_stati": "Statuses",
-    "impostazioni_aree": "Areas",
-    "impostazioni_veloci": "Quick",
-    "impostazioni_urgenti": "Urgent",
-    "impostazioni_settimana": "Week",
-    "aiuto_impostazioni_stati": "The task statuses. The type decides whether a task is open or closed, the name is up to you.",
-    "aiuto_impostazioni_aree": "The task areas. You rename, merge and remove them without losing the tasks.",
-    "aiuto_impostazioni_veloci": "Tasks with an estimated time up to this sit among the Quick ones. Those with no estimated time don't.",
-    "aiuto_impostazioni_urgenti": "Which tasks sit among the urgent ones. The P0s are always there.",
-    "aiuto_impostazioni_settimana": "Your work week. The calendar shows these days and these hours, and a day is worth what you write here, even when you write 1g in the estimated time.",
-    "impostazioni_apri": "Tasks settings…",
-    "modifica_stati": "Edit the statuses…",
-    "modifica_aree": "Edit the areas…",
-    "stato_nuovo": "New status",
-    "area_nuova": "New area…",
-    "stato_segnaposto": "The status name",
-    "area_segnaposto": "The area name",
-    "stato_per_le_nuove": "For new tasks",
-    "aiuto_stato_per_le_nuove": "New tasks and the ones you reopen start from this status.",
-    "stati_tolti": "Removed statuses",
-    "aree_tolte": "Removed areas",
-    "togli_stato": "Remove the status",
-    "togli_area": "Remove the area",
-    "unisci_area": "Merge into…",
-    "aiuto_unisci_area": "The tasks of this area show in the one you pick. Separate puts them back as they were.",
-    "separa_area": "Separate",
-    "rimetti": "Restore",
-    "sposta_task_in": "Move the tasks to…",
-    "senza_area": "No area",
-    "aiuto_senza_area": "Removes the area.",
-    "urgenti_p1": "Also the P1s",
-    "urgenti_giorni_prima": "Becomes urgent how many days before the due date",
-    "urgenti_giorni_dopo": "Stays urgent how many days after the due date",
-    "settimana_inizio": "The week starts",
-    "settimana_giorni": "Work days",
-    "settimana_dalle": "From",
-    "settimana_alle": "To",
-    "settimana_giornata": "A day is worth",
-    "stato_da_area": "Move the tasks of {area} to the status {stato}",
-    "aiuto_stato_da_area": "A single action for all open tasks of the area. ⌘Z puts them back as they were.",
-
-    "stima_scrivi": "Enter the time…",
-    "stima_segnaposto": "for example 1h30",
-    "aiuto_stima_scrivi": "Write how long it takes, for example 45m, 1h30 or 90m. A number on its own is minutes.",
-    "durata_minuto": "one minute",
-    "durata_mezzora": "half an hour",
-    "durata_minuti": "{n} minutes",
-    "durata_ora": "one hour",
-    "durata_ore": "{n} hours",
-    "durata_e_mezza": " and a half",
-    "durata_e_minuti": " and {n} minutes",
-    "durata_e_un_minuto": " and one minute",
-    "breve_ore_tonde": "{h} h",
-    "somma_gruppo": "{totale} estimated",
-    "somma_senza_uno": "one without time",
-    "somma_senza": "{n} without time",
-    "somma_su_giornata": "{totale} of {giornata}",
-    "somma_separatore": " · ",
-    "filtro_veloci": "Up to {quanto}",
-    "aiuto_vista_veloci_soglia": "Tasks of {quanto} or less. By due date first, then by priority.",
-    "vuoto_vista_veloci_soglia": "No task of {quanto} or less.",
-    "aiuto_vista_urgenti_p1": "P0s, P1s and those due in the last {dopo} days or the next {prima}.",
-    "aiuto_vista_urgenti_p0": "P0s and those due in the last {dopo} days or the next {prima}.",
-
-    "colonna_inizio": "Start",
-    "colonna_chiusa": "Closed on",
-    "colonna_rinvii": "Reschedules",
-    "colonna_commenti": "Comments",
-    "aiuto_inizio": "When you work on it. The due date stays as it is.",
-    "aiuto_oltre_scadenza": "It's planned after the due date.",
-    "aiuto_da_ripianificare": "It was planned and isn't done.",
-    "breve_giorno_ora": "{giorno} {ora}",
-    "quando_alle": "{giorno} at {ora}",
-    "esito_pianificata": "Planned {quando}.",
-
-    "esito_pianificata_passata": "Planned {quando}, an hour already past.",
-    "esito_pianificata_giorno_passato": "Planned {quando}, a day already past.",
-    "esito_pianificate_fila": "{n} tasks planned from {quando}, one after another.",
-    "esito_pianificate_giorno": "{n} tasks planned {quando}.",
-    "esito_pianificata_tolta": "Removed from the calendar.",
-    "esito_pianificata_tolta_tante": "{n} tasks removed from the calendar.",
-    "azione_pianifica": "Start",
-    "togli_dal_calendario": "Remove from the calendar",
-    "errore_quando": "I didn't understand that day or time.",
-    "errore_calendario": "The calendar can't be read right now. The tasks stay as they are.",
-
-    "aiuto_cambio_te": "Changed by you {quando}",
-    "aiuto_cambio_voce": "Changed by voice {quando}",
-    "aiuto_cambio_annulla": "Put back as it was {quando}",
-    "aiuto_cambio_impostazioni": "Changed from the settings {quando}",
-    "aiuto_cambio_clickup": "Born on ClickUp {quando}. Never changed here.",
-    "aiuto_cambio_altro": "Changed {quando}",
-
-    "aiuto_cambio_telefono": "Changed from the phone {quando}",
+    "esito_progetto": ("Ora sta nel progetto {progetto}.", "It's now in the project {progetto}."),
+    "esito_progetto_tante": (
+        "{n} task ora stanno nel progetto {progetto}.",
+        "{n} tasks are now in the project {progetto}.",
+    ),
+    "esito_progetto_tolto": ("Ora è senza progetto.", "It no longer has a project."),
+    "esito_progetto_tolto_tante": (
+        "{n} task ora sono senza progetto.",
+        "{n} tasks no longer have a project.",
+    ),
 
 
-    "aiuto_cambio_spunto": "Changed from an idea {quando}",
-    "aiuto_rinvii_uno": "Due date rescheduled once. It was first due {giorno}.",
-    "aiuto_rinvii_tanti": "Due date rescheduled {n} times. It was first due {giorno}.",
-    "colonne_a_destra_una": "one more column on the right",
-    "colonne_a_destra": "{n} more columns on the right",
+    "esito_pulizia_chiave": (
+        "Ora sta in Pulizia, fra le chiavi da cambiare.",
+        "It's now in Cleanup, among the keys to change.",
+    ),
+    "esito_pulizia_chiave_tante": (
+        "{n} task ora stanno in Pulizia, fra le chiavi da cambiare.",
+        "{n} tasks are now in Cleanup, among the keys to change.",
+    ),
+    "esito_pulizia_spazio": (
+        "Ora sta in Pulizia, fra quelle da pulire.",
+        "It's now in Cleanup, among the ones to clean up.",
+    ),
+    "esito_pulizia_spazio_tante": (
+        "{n} task ora stanno in Pulizia, fra quelle da pulire.",
+        "{n} tasks are now in Cleanup, among the ones to clean up.",
+    ),
+    "esito_pulizia_tolta": ("Non sta più in Pulizia.", "It's no longer in Cleanup."),
+    "esito_pulizia_tolta_tante": (
+        "{n} task non stanno più in Pulizia.",
+        "{n} tasks are no longer in Cleanup.",
+    ),
+    "azione_pulizia": ("Pulizia", "Cleanup"),
+    "errore_pulizia": (
+        "Per la pulizia si scrive chiave, spazio o togli.",
+        "For cleanup write “chiave”, “spazio” or “togli”.",
+    ),
+    "pulizia_chiave": ("fra le chiavi da cambiare", "among the keys to change"),
+    "pulizia_spazio": ("fra quelle da pulire", "among the ones to clean up"),
+    "storia_pulizia": ("Ora sta in Pulizia, {valore}", "Now in Cleanup, {valore}"),
+    "storia_pulizia_tolta": ("Ora non sta più in Pulizia", "No longer in Cleanup"),
 
-    "ordina_per": "Sort by",
-    "poi_per": "Then by",
-    "poi_ancora_per": "Then again by",
-    "ordine_nessuno": "None",
-    "torna_ordine_vista": "Back to the view's order",
-    "ordine_parole_primo": "by {campo}",
-    "ordine_parole_poi": ", then by {campo}",
-    "ordine_tre_al_piu": "You can sort by at most three columns.",
-    "aiuto_intestazione": "Click to sort by this column. With ⇧ you add it after the current order.",
-    "ordine_campo_scadenza": "due date",
-    "ordine_campo_priorita": "priority",
-    "ordine_campo_stima": "estimated time",
-    "ordine_campo_titolo": "title",
-    "ordine_campo_area": "area",
-    "ordine_campo_stato": "status",
-    "ordine_campo_cambio": "last change",
-    "ordine_campo_creata": "creation date",
-    "ordine_campo_inizio": "start",
-    "ordine_campo_chiusa": "closing date",
-    "ordine_campo_rinvii": "reschedules",
-    "ordine_campo_commenti": "comments",
-    "verso_scadenza_su": "Nearest first",
-    "verso_scadenza_giu": "Farthest first",
-    "verso_inizio_su": "Nearest first",
-    "verso_inizio_giu": "Farthest first",
-    "verso_priorita_su": "P0 to P3",
-    "verso_priorita_giu": "P3 to P0",
-    "verso_stima_su": "Shortest first",
-    "verso_stima_giu": "Longest first",
-    "verso_titolo_su": "A to Z",
-    "verso_titolo_giu": "Z to A",
-    "verso_area_su": "A to Z",
-    "verso_area_giu": "Z to A",
-    "verso_stato_su": "In the order of the statuses",
-    "verso_stato_giu": "In reverse order",
-    "verso_cambio_su": "Oldest first",
-    "verso_cambio_giu": "Most recent first",
-    "verso_creata_su": "Oldest first",
-    "verso_creata_giu": "Most recent first",
-    "verso_chiusa_su": "Oldest first",
-    "verso_chiusa_giu": "Most recent first",
-    "verso_rinvii_su": "Least rescheduled first",
-    "verso_rinvii_giu": "Most rescheduled first",
-    "verso_commenti_su": "Fewest comments first",
-    "verso_commenti_giu": "Most comments first",
+    "esito_progetto_ereditato": (
+        "Sta nel progetto {progetto}, come la sessione che l'ha scritta.",
+        "It's in the project {progetto}, like the session that wrote it.",
+    ),
+    "esito_progetto_non_letto": (
+        "I Progetti non si leggono adesso, quindi è senza progetto.",
+        "Projects can't be read right now, so it has no project.",
+    ),
+    "esito_progetto_tolto_personale": (
+        "Il progetto preso dalla sessione è tolto, perché è personale.",
+        "The project taken from the session is removed, because it's personal.",
+    ),
+    "esito_titolo": ("Titolo cambiato.", "Title changed."),
+    "esito_descrizione": ("Descrizione salvata.", "Description saved."),
+    "esito_descrizione_aggiunta": ("Aggiunto alla descrizione.", "Added to the description."),
+    "esito_descrizione_aggiunta_tante": (
+        "Aggiunto alla descrizione di {n} task.",
+        "Added to the description of {n} tasks.",
+    ),
+    "esito_niente": ("Era già così.", "It was already like that."),
+    "esito_nuova": ("Aggiunta.", "Added."),
 
-    "commenti_titolo": "Comments",
-    "commenta": "Comment",
-    "commenta_segnaposto": "Write a comment",
-    "commenti_vuoto": "No comment.",
-    "commenti_mostra_cambi": "Also show the changes",
-    "aiuto_commenti_colonna": "How many comments it has. One click opens the comments in the detail.",
-    "togli_commento": "Remove the comment",
-    "aiuto_togli_commento": "Removes it from the task. ⌘Z puts it back.",
-    "scritto_da_te": "Written by you",
-    "detto_a_voce": "Said by voice",
-    "da_una_richiesta": "From a voice request",
-    "ultimo_commento": "Last comment {quando}",
-    "esito_commento": "Comment added.",
-    "esito_commento_tolto": "Comment removed.",
-    "azione_commento": "Comment",
-    "errore_commento_vuoto": "The comment is empty.",
-    "errore_commento_sparito": "This comment is gone.",
-    "chi_te": "You",
-    "chi_voce": "By voice",
-    "chi_clickup": "From ClickUp",
-    "chi_impostazioni": "From the settings",
-    "chi_annulla": "Put back as it was",
-    "chi_altro": "From somewhere else",
-    "chi_telefono": "From the phone",
-    "chi_spunto": "From an idea",
-    "storia_nata": "Created",
-    "storia_titolo": "Title «{valore}»",
-    "storia_stato": "The status is now {valore}",
-    "storia_priorita": "It's now {valore}",
-    "storia_scadenza": "Now due {valore}",
-    "storia_scadenza_tolta": "Date removed",
-    "storia_stima": "Estimated time {valore}",
-    "storia_stima_tolta": "Estimated time removed",
-    "storia_area": "Now in {valore}",
-    "storia_area_tolta": "Now with no area",
-    "storia_descrizione": "Description changed",
-    "storia_pianificata": "Planned {valore}",
-    "storia_pianificata_tolta": "Removed from the calendar",
-    "storia_eliminata": "Deleted",
-    "storia_ripristinata": "Put back in the list",
-    "storia_commento": "Comment «{valore}»",
-    "storia_commento_tolto": "Comment removed",
-    "storia_commento_rimesso": "Comment put back",
+    "esito_origine_c_era": ("C'era già.", "It was already there."),
+    "errore_origine_eliminata": (
+        "C'era già, ed è fra le eliminate. Non ne ho fatta un'altra.",
+        "It was already there, and it's among the deleted ones. I did not make another.",
+    ),
+    "errore_origine_fonte": (
+        "La fonte dell'origine è un nome corto, senza spazi, in minuscolo.",
+        "The origin source is a short name, no spaces, lowercase.",
+    ),
+    "errore_origine_id": (
+        "L'origine vuole anche il suo id, su una riga.",
+        "The origin also needs its id, on one line.",
+    ),
+    "errore_origine_url": (
+        "L'indirizzo dell'origine dev'essere una pagina web, http o https.",
+        "The origin address must be a web page, http or https.",
+    ),
 
-    "esito_stato_nuovo": "Status added.",
-    "esito_stato_nome": "Name changed.",
-    "esito_stato_tipo": "Type changed.",
-    "esito_stato_segno": "Icon changed.",
-    "esito_stato_colore": "Color changed.",
-    "esito_stati_ordine": "Status order changed.",
-    "esito_stato_predefinito": "New tasks start from {nome}.",
-    "esito_stato_tolto": "Status removed.",
-    "esito_stato_tolto_spostate": "Status removed. {n} tasks now have status {nome}.",
-    "esito_stato_rimesso": "Status restored.",
-    "esito_stato_da_area": "{n} tasks of {area} now have status {stato}.",
-    "esito_area_aggiunta": "Area added.",
-    "esito_area_unita": "Merged into {nome}. Its {n} tasks are now there.",
-    "esito_area_separata": "Area separated, its tasks went back to {nome}.",
-    "esito_area_tolta": "Area removed.",
-    "esito_area_tolta_in": "Area removed, its tasks are now in {nome}.",
-    "esito_area_tolta_senza": "Area removed, its tasks now have no area.",
-    "esito_area_rimessa": "Area restored.",
-    "esito_aree_ordine": "Area order changed.",
-    "esito_area_colore": "Color changed.",
-    "esito_imposta": "Setting saved.",
-    "esito_area_creata": "Now in {area}, a new area.",
-    "esito_area_creata_tante": "{n} tasks now in {area}, a new area.",
-    "esito_area_tolta_via": "Now with no area.",
-    "esito_area_tolta_via_tante": "{n} tasks now have no area.",
-    "azione_impostazioni": "Settings",
+    "apri_origine": ("Apri la pagina da cui è arrivata", "Open the page it came from"),
+    "aiuto_apri_origine": (
+        "Apre la pagina da cui questa task è arrivata. Quello che cambi qui lì non cambia.",
+        "Opens the page this task came from. What you change here does not change there.",
+    ),
+    "apri_origine_clickup": ("Apri com'era su ClickUp", "Open as it was on ClickUp"),
+    "aiuto_apri_origine_clickup": (
+        "Apre la task su ClickUp com'era quando è arrivata. Quello che cambi qui lì non cambia.",
+        "Opens the task on ClickUp as it was when it arrived. What you change here does not change there.",
+    ),
+    "apri_origine_inspiration": ("Apri lo spunto", "Open the idea"),
+    "aiuto_apri_origine_inspiration": (
+        "Apre lo spunto di Inspiration da cui è nata questa task.",
+        "Opens the Inspiration idea this task came from.",
+    ),
+    "esito_nuova_altrove": (
+        "Aggiunta. In questa vista non c'è, la trovi in Tutte.",
+        "Added. It's not in this view, you'll find it in All.",
+    ),
+    "esito_eliminata": ("Eliminata.", "Deleted."),
+    "esito_eliminate_tante": ("{n} task eliminate.", "{n} tasks deleted."),
+    "esito_ripristinata": ("Rimessa nella lista.", "Put back in the list."),
+    "esito_ripristinate_tante": (
+        "{n} task rimesse nella lista.",
+        "{n} tasks put back in the list.",
+    ),
+    "esito_annullato": ("Annullato.", "Undone."),
+    "esito_rifatto": ("Rifatto.", "Redone."),
+    "esito_vista_nuova": ("Vista aggiunta.", "View added."),
+    "esito_vista_nome": ("Nome cambiato.", "Name changed."),
+    "esito_vista_duplicata": ("Vista duplicata.", "View duplicated."),
+    "esito_vista_nascosta": (
+        "Vista nascosta. La ritrovi nel +, in Viste nascoste.",
+        "View hidden. You'll find it again in the +, under Hidden views.",
+    ),
+    "esito_vista_mostrata": ("La vista si vede di nuovo.", "The view is visible again."),
+    "esito_vista_eliminata": ("Vista eliminata.", "View deleted."),
+    "esito_vista_ripristinata": ("Vista rimessa.", "View restored."),
 
-    "errore_stato": "This status doesn't exist. The statuses are {elenco}.",
-    "errore_stato_nome_usato": "There's already a status with this name.",
-    "errore_stato_era_di": "It's an old name of {nome}. Pick another one.",
-    "errore_ultimo_stato": "You need at least one status for to-do tasks and one for done ones.",
-    "errore_stato_con_task": "There are {n} tasks in this status. Pick where to move them.",
+    "esito_vista_ripristinata_nome": (
+        "Vista rimessa col nome {nome}, perché {prima} c'era già.",
+        "View restored with the name {nome}, because {prima} already existed.",
+    ),
+    "esito_vista_rimessa": (
+        "La vista è com'era all'inizio.",
+        "The view is as it was at the start.",
+    ),
+    "esito_vista_salvata": ("Salvato nella vista.", "Saved in the view."),
+    "esito_viste_ordine": ("Ordine delle viste cambiato.", "View order changed."),
+    "riga_esito": ("{esito} · {titolo}", "{esito} · {titolo}"),
 
-    "errore_stato_con_task_una": "There's one task in this status. Pick where to move it.",
-    "errore_tipo_con_task": "There are {n} tasks in this status. Make a new status of the type you want and move them there.",
-    "errore_tipo_con_task_una": "There's one task in this status. Make a new status of the type you want and move it there.",
-    "errore_stato_lungo": "A status name goes on one line, eighty characters at most.",
-    "errore_stato_nome_tolto": "There's a removed status with this name. Restore it instead of making another.",
-    "errore_tipo_con_eliminate": "This status has deleted tasks you could restore. Make a new status of the type you want.",
-    "errore_tipo": "I don't know this type.",
-    "errore_segno": "This icon isn't among those of the type.",
-    "errore_segno_usato": "Another status of the same type already has this icon.",
-    "errore_colore": "I don't know this color.",
-    "errore_predefinito": "New tasks start from an open status.",
-    "errore_area": "This area doesn't exist.",
-    "errore_area_era_di": "It's an old name of {nome}. Pick it from the menu, or write a different name.",
-    "errore_area_nome_usato": "There's already an area with this name.",
-    "errore_area_con_task": "There are {n} tasks in this area. Pick where to move them.",
-    "errore_area_con_task_una": "There's one task in this area. Pick where to move it.",
-    "errore_area_unisci_se_stessa": "An area can't be merged into itself.",
-    "errore_area_giro": "This would merge the areas in a circle.",
-    "errore_impostazione": "I don't know this setting.",
-    "errore_impostazione_valore": "This value for the setting isn't valid.",
-    "errore_ordine_livelli": "You can sort by at most three columns, each once.",
-    "errore_durata": "I didn't understand how long. Write for example 45m, 1h30 or 90m.",
-    "errore_durata_intervallo": "Write a single value, for example 1h30.",
-    "errore_durata_negativa": "The time can't be negative.",
-    "errore_durata_secondi": "Here you write in minutes and hours, not seconds.",
-    "errore_durata_troppo": "The estimated time goes up to a thousand hours at most.",
-    "errore_vista_nome_usato": "There's already a view with this name.",
-    "errore_viste_illeggibili": "Your views file can't be opened right now, I didn't change anything.",
-    "avviso_viste_illeggibili": "Your saved views can't be read right now. You see the built-in ones, yours aren't lost.",
-    "errore_testo_file": "The text to save can't be read.",
-    "errore_scrittura": "Your tasks file can't be written right now. I didn't change anything.",
+    "azione_fatta": ("Fatta", "Done"),
+    "azione_riapri": ("Riapri", "Reopen"),
+    "azione_stato": ("Stato", "Status"),
+    "azione_priorita": ("Priorità", "Priority"),
+    "azione_data": ("Scadenza", "Due date"),
+    "azione_stima": ("Tempo stimato", "Estimated time"),
+    "azione_area": ("Area", "Area"),
+    "azione_progetto": ("Progetto", "Project"),
+    "azione_titolo": ("Titolo", "Title"),
+    "azione_descrizione": ("Descrizione", "Description"),
+    "azione_elimina": ("Elimina", "Delete"),
+    "azione_ripristina": ("Rimetti nella lista", "Put back in the list"),
+    "azione_nuova": ("Nuova task", "New task"),
+    "azione_vista": ("Vista", "View"),
+    "azione_tante": ("{azione} su {n} task", "{azione} on {n} tasks"),
 
-    "errore_scrittura_viste": "Your views file can't be written right now. I didn't change anything.",
-    "errore_scrittura_impostazioni": "The statuses and areas file can't be written right now. I didn't change anything.",
-    "errore_disco_pieno": "The Mac's disk is full. I didn't change anything, free up some space and try again.",
-    "esito_gia_fatto": "It was already done.",
-    "errore_area_lunga": "An area name goes on one line, eighty characters at most.",
+    "errore_sparita": ("Questa task non c'è più.", "This task is gone."),
+    "errore_titolo": ("Il titolo non può essere vuoto.", "The title can't be empty."),
+    "errore_valore": ("Quel valore non lo conosco.", "I don't know that value."),
+    "errore_progetto": (
+        "Questo progetto non lo trovo fra i Progetti.",
+        "I can't find this project among the Projects.",
+    ),
+    "errore_giorno": ("Quel giorno non l'ho capito.", "I didn't understand that day."),
+    "errore_comando": ("Questo cambio non lo so fare.", "I don't know how to make this change."),
+    "errore_motore": (
+        "Qualcosa non ha risposto come doveva. Riprova.",
+        "Something didn't respond as it should. Try again.",
+    ),
+    "errore_lettura": ("Il file delle tue task non si legge.", "Your tasks file can't be read."),
+    "errore_cambiata_dopo": (
+        "Dopo l'hai cambiata ancora, non la rimetto com'era.",
+        "You changed it again afterwards, I won't put it back as it was.",
+    ),
+    "errore_cambiata_altrove": (
+        "Intanto è cambiata da un'altra parte, non la rimetto com'era.",
+        "Meanwhile it changed somewhere else, I won't put it back as it was.",
+    ),
+    "errore_cambiata_telefono": (
+        "Intanto è cambiata dal telefono, non la rimetto com'era.",
+        "Meanwhile it changed on the phone, I won't put it back as it was.",
+    ),
+
+    "errore_fuori_chiave": (
+        "Il cambio arrivato da fuori non ha una chiave che si legge.",
+        "The change that came from outside has no readable key.",
+    ),
+    "errore_fuori_da": (
+        "Il cambio arrivato da fuori non dice da dove arriva.",
+        "The change that came from outside doesn't say where it comes from.",
+    ),
+    "errore_annulla_sparito": (
+        "Quel gesto non lo trovo più, non posso annullarlo.",
+        "I can't find that action anymore, I can't undo it.",
+    ),
+    "errore_intanto": (
+        "Intanto è cambiata da un'altra parte, non ho scritto la tua.",
+        "Meanwhile it changed somewhere else, I didn't write yours.",
+    ),
+    "errore_vista_sparita": ("Questa vista non c'è più.", "This view is gone."),
+    "errore_vista_pronta": (
+        "È una delle viste pronte, si può nascondere ma non eliminare.",
+        "It's one of the built-in views, you can hide it but not delete it.",
+    ),
+    "errore_vista_non_pronta": (
+        "È una vista tua, non c'è una versione di partenza da rimettere.",
+        "It's a view of yours, there's no starting version to restore.",
+    ),
+    "errore_ultima_vista": (
+        "È l'ultima vista rimasta, non si può togliere.",
+        "It's the last view left, it can't be removed.",
+    ),
+    "errore_modo": ("Questa visualizzazione non la conosco.", "I don't know this layout."),
+    "errore_nome_vuoto": ("Il nome non può essere vuoto.", "The name can't be empty."),
+    "errore_campo_vista": (
+        "Questa vista non ha un'impostazione con quel nome.",
+        "This view has no setting with that name.",
+    ),
+
+
+    "stato_nome_da_fare": ("Da fare", "To do"),
+    "stato_nome_in_corso": ("In corso", "In progress"),
+    "stato_nome_in_attesa": ("In attesa", "Waiting"),
+    "stato_nome_aspetta_te": ("Aspetta te", "Waiting on you"),
+    "stato_nome_piu_avanti": ("Più avanti", "Later"),
+    "stato_nome_fatta": ("Fatta", "Done"),
+    "stato_nome_non_serve": ("Non serve più", "No longer needed"),
+    "tipo_da_fare": ("Aperta, da fare", "Open, to do"),
+    "tipo_in_corso": ("Aperta, in corso", "Open, in progress"),
+    "tipo_aspetta": ("Aperta, aspetta qualcuno", "Open, waiting on someone"),
+    "tipo_fatta": ("Chiusa, fatta", "Closed, done"),
+    "tipo_non_serve": ("Chiusa, non serve più", "Closed, no longer needed"),
+    "aiuto_tipo_da_fare": (
+        "Aperta, da cominciare. Conta fra le urgenti e le veloci.",
+        "Open, to start. Counts among the urgent and the quick ones.",
+    ),
+    "aiuto_tipo_in_corso": ("Aperta, ci stai lavorando.", "Open, you're working on it."),
+    "aiuto_tipo_aspetta": (
+        "Aperta, aspetta qualcuno o qualcosa.",
+        "Open, waiting on someone or something.",
+    ),
+    "aiuto_tipo_fatta": (
+        "Chiusa perché fatta. Conta fra le fatte.",
+        "Closed because done. Counts among the done ones.",
+    ),
+    "aiuto_tipo_non_serve": (
+        "Chiusa perché non serve più. Sta con le fatte ma non si conta fra quelle.",
+        "Closed because no longer needed. Sits with the done ones but isn't counted among them.",
+    ),
+    "filtro_tipo_da_fare": ("Tutte da cominciare", "All to start"),
+
+    "filtri_pronti": ("Filtri pronti", "Built-in filters"),
+
+
+    "motore_altra_versione": (
+        "Il motore di Attività è di un'altra versione, aggiorna l'app.",
+        "The Tasks engine is a different version, update the app.",
+    ),
+    "aiuto_filtri_pronti": (
+        "Urgenti, Veloci e Aspettano te. Valgono sulla vista che hai aperta, come gli altri filtri.",
+        "Urgent, Quick and Waiting on you. They apply to the view you have open, like the other filters.",
+    ),
+    "filtro_tipo_in_corso": ("Tutte quelle cominciate", "All the started ones"),
+    "filtro_tipo_aspetta": ("Tutte quelle che aspettano", "All the waiting ones"),
+    "aiuto_cerchio_aperta": (
+        "{nome}. Un clic la segna fatta (⌘K).",
+        "{nome}. One click marks it done (⌘K).",
+    ),
+    "aiuto_cerchio_chiusa": (
+        "{nome}. Un clic la riapre (⌘K).",
+        "{nome}. One click reopens it (⌘K).",
+    ),
+    "aiuto_stato_sconosciuto": (
+        "Questo stato non c'è più nelle impostazioni.",
+        "This status is no longer in the settings.",
+    ),
+    "aiuto_stato_tolto": (
+        "Questo stato l'hai tolto dalle impostazioni. Le task chiuse restano qui.",
+        "You removed this status from the settings. The closed tasks stay here.",
+    ),
+    "nello_stato_oggi": ("{nome} da oggi", "{nome} since today"),
+    "nello_stato_ieri": ("{nome} da ieri", "{nome} since yesterday"),
+    "nello_stato_giorni": ("{nome} da {n} giorni", "{nome} for {n} days"),
+    "colore_grigio": ("Grigio", "Gray"),
+    "colore_blu": ("Blu", "Blue"),
+    "colore_viola": ("Viola", "Purple"),
+    "colore_giallo": ("Giallo", "Yellow"),
+    "colore_arancio": ("Arancione", "Orange"),
+    "colore_verde": ("Verde", "Green"),
+    "colore_rosso": ("Rosso", "Red"),
+    "colore_nessuno": ("Nessun colore", "No color"),
+
+    "impostazioni_titolo": ("Attività", "Tasks"),
+    "impostazioni_stati": ("Stati", "Statuses"),
+    "impostazioni_aree": ("Aree", "Areas"),
+    "impostazioni_veloci": ("Veloci", "Quick"),
+    "impostazioni_urgenti": ("Urgenti", "Urgent"),
+    "impostazioni_settimana": ("Settimana", "Week"),
+    "aiuto_impostazioni_stati": (
+        "Gli stati delle task. Il tipo decide se una task è aperta o chiusa, il nome lo scegli tu.",
+        "The task statuses. The type decides whether a task is open or closed, the name is up to you.",
+    ),
+    "aiuto_impostazioni_aree": (
+        "Le aree delle task. Le rinomini, le unisci e le togli senza perdere le task.",
+        "The task areas. You rename, merge and remove them without losing the tasks.",
+    ),
+    "aiuto_impostazioni_veloci": (
+        "Le task con un tempo stimato fino a questo stanno fra le Veloci. Quelle senza tempo stimato no.",
+        "Tasks with an estimated time up to this sit among the Quick ones. Those with no estimated time don't.",
+    ),
+    "aiuto_impostazioni_urgenti": (
+        "Quali task stanno fra le urgenti. Le P0 ci sono sempre.",
+        "Which tasks sit among the urgent ones. The P0s are always there.",
+    ),
+    "aiuto_impostazioni_settimana": (
+        "La tua settimana di lavoro. Il calendario mostra questi giorni e queste ore, e una giornata vale quanto scrivi qui, anche quando nel tempo stimato scrivi 1g.",
+        "Your work week. The calendar shows these days and these hours, and a day is worth what you write here, even when you write 1d in the estimated time.",
+    ),
+    "impostazioni_apri": ("Impostazioni di Attività…", "Tasks settings…"),
+    "modifica_stati": ("Modifica gli stati…", "Edit the statuses…"),
+    "modifica_aree": ("Modifica le aree…", "Edit the areas…"),
+    "stato_nuovo": ("Nuovo stato", "New status"),
+    "area_nuova": ("Nuova area…", "New area…"),
+    "stato_segnaposto": ("Il nome dello stato", "The status name"),
+    "area_segnaposto": ("Il nome dell'area", "The area name"),
+    "stato_per_le_nuove": ("Per le task nuove", "For new tasks"),
+    "aiuto_stato_per_le_nuove": (
+        "Le task nuove e quelle che riapri partono da questo stato.",
+        "New tasks and the ones you reopen start from this status.",
+    ),
+    "stati_tolti": ("Stati tolti", "Removed statuses"),
+    "aree_tolte": ("Aree tolte", "Removed areas"),
+    "togli_stato": ("Togli lo stato", "Remove the status"),
+    "togli_area": ("Togli l'area", "Remove the area"),
+    "unisci_area": ("Unisci a…", "Merge into…"),
+    "aiuto_unisci_area": (
+        "Le task di quest'area si vedono in quella che scegli. Separa le rimette com'erano.",
+        "The tasks of this area show in the one you pick. Separate puts them back as they were.",
+    ),
+    "separa_area": ("Separa", "Separate"),
+    "rimetti": ("Rimetti", "Restore"),
+    "sposta_task_in": ("Sposta le task in…", "Move the tasks to…"),
+    "senza_area": ("Senza area", "No area"),
+    "aiuto_senza_area": ("Toglie l'area.", "Removes the area."),
+    "urgenti_p1": ("Anche le P1", "Also the P1s"),
+    "urgenti_giorni_prima": (
+        "Diventa urgente quanti giorni prima della scadenza",
+        "Becomes urgent how many days before the due date",
+    ),
+    "urgenti_giorni_dopo": (
+        "Resta urgente quanti giorni dopo la scadenza",
+        "Stays urgent how many days after the due date",
+    ),
+    "settimana_inizio": ("La settimana comincia", "The week starts"),
+    "settimana_giorni": ("Giorni di lavoro", "Work days"),
+    "settimana_dalle": ("Dalle", "From"),
+    "settimana_alle": ("Alle", "To"),
+    "settimana_giornata": ("Una giornata vale", "A day is worth"),
+    "stato_da_area": (
+        "Porta le task di {area} nello stato {stato}",
+        "Move the tasks of {area} to the status {stato}",
+    ),
+    "aiuto_stato_da_area": (
+        "Un gesto solo per tutte le task aperte dell'area. ⌘Z le rimette com'erano.",
+        "A single action for all open tasks of the area. ⌘Z puts them back as they were.",
+    ),
+
+    "stima_scrivi": ("Scrivi il tempo…", "Enter the time…"),
+    "stima_segnaposto": ("per esempio 1h30", "for example 1h30"),
+    "aiuto_stima_scrivi": (
+        "Scrivi quanto ci vuole, per esempio 45m, 1h30 o un'ora e mezza. Un numero da solo sono minuti.",
+        "Write how long it takes, for example 45m, 1h30 or 90m. A number on its own is minutes.",
+    ),
+    "durata_minuto": ("un minuto", "one minute"),
+    "durata_mezzora": ("mezz'ora", "half an hour"),
+    "durata_minuti": ("{n} minuti", "{n} minutes"),
+    "durata_ora": ("un'ora", "one hour"),
+    "durata_ore": ("{n} ore", "{n} hours"),
+    "durata_e_mezza": (" e mezza", " and a half"),
+    "durata_e_minuti": (" e {n} minuti", " and {n} minutes"),
+    "durata_e_un_minuto": (" e un minuto", " and one minute"),
+    "breve_ore_tonde": ("{h} h", "{h} h"),
+    "somma_gruppo": ("{totale} stimate", "{totale} estimated"),
+    "somma_senza_uno": ("una senza tempo", "one without time"),
+    "somma_senza": ("{n} senza tempo", "{n} without time"),
+    "somma_su_giornata": ("{totale} su {giornata}", "{totale} of {giornata}"),
+    "somma_separatore": (" · ", " · "),
+    "filtro_veloci": ("Fino a {quanto}", "Up to {quanto}"),
+    "aiuto_vista_veloci_soglia": (
+        "Le task da {quanto} o meno. Prima per scadenza, poi per priorità.",
+        "Tasks of {quanto} or less. By due date first, then by priority.",
+    ),
+    "vuoto_vista_veloci_soglia": (
+        "Nessuna task da {quanto} o meno.",
+        "No task of {quanto} or less.",
+    ),
+    "aiuto_vista_urgenti_p1": (
+        "Le P0, le P1 e quelle con la scadenza negli ultimi {dopo} giorni o nei prossimi {prima}.",
+        "P0s, P1s and those due in the last {dopo} days or the next {prima}.",
+    ),
+    "aiuto_vista_urgenti_p0": (
+        "Le P0 e quelle con la scadenza negli ultimi {dopo} giorni o nei prossimi {prima}.",
+        "P0s and those due in the last {dopo} days or the next {prima}.",
+    ),
+
+    "colonna_inizio": ("Inizio", "Start"),
+    "colonna_chiusa": ("Chiusa il", "Closed on"),
+    "colonna_rinvii": ("Rinvii", "Reschedules"),
+    "colonna_commenti": ("Commenti", "Comments"),
+
+    "colonna_progetto": ("Progetto", "Project"),
+    "aiuto_progetto": (
+        "In che progetto sta, fra quelli della sezione Progetti. Da qui lo cambi.",
+        "Which project it belongs to, among those in Projects. Change it here.",
+    ),
+    "senza_progetto": ("Senza progetto", "No project"),
+    "aiuto_senza_progetto": ("Toglie il progetto.", "Removes the project."),
+    "progetto_non_trovato": ("Progetto non trovato", "Project not found"),
+    "progetto_riservato": ("Progetto riservato", "Private project"),
+    "progetti_riservati": ("Progetti riservati", "Private projects"),
+
+
+    "progetti_chiusi": ("Chiusi", "Closed"),
+    "progetto_in_pausa": ("in pausa", "paused"),
+    "progetto_chiuso": ("chiuso", "closed"),
+    "progetto_nome_chiuso": ("{nome} · chiuso", "{nome} · closed"),
+    "progetto_non_letto": ("Progetto non letto adesso", "Project not read right now"),
+    "progetti_altri": ("Altri progetti", "Other projects"),
+    "progetto_cerca": ("Cerca un progetto…", "Find a project…"),
+    "progetto_cerca_segnaposto": ("Il nome del progetto", "The project's name"),
+    "progetto_cerca_vuoto": ("Nessun progetto con questo nome.", "No project with this name."),
+    "progetti_a_vista": ("Nella sezione Progetti", "In the Projects section"),
+    "progetti_non_letti": (
+        "I Progetti non si leggono adesso, riprova fra poco.",
+        "Projects can't be read right now, try again shortly.",
+    ),
+    "aiuto_inizio": (
+        "Quando ci lavori. La scadenza resta com'è.",
+        "When you work on it. The due date stays as it is.",
+    ),
+    "aiuto_oltre_scadenza": ("È pianificata dopo la scadenza.", "It's planned after the due date."),
+    "aiuto_da_ripianificare": ("Era pianificata e non è fatta.", "It was planned and isn't done."),
+    "breve_giorno_ora": ("{giorno} {ora}", "{giorno} {ora}"),
+    "quando_alle": ("{giorno} alle {ora}", "{giorno} at {ora}"),
+    "esito_pianificata": ("Pianificata {quando}.", "Planned {quando}."),
+
+    "esito_pianificata_passata": (
+        "Pianificata {quando}, un'ora già passata.",
+        "Planned {quando}, an hour already past.",
+    ),
+    "esito_pianificata_giorno_passato": (
+        "Pianificata {quando}, un giorno già passato.",
+        "Planned {quando}, a day already past.",
+    ),
+    "esito_pianificate_fila": (
+        "{n} task pianificate da {quando}, una dopo l'altra.",
+        "{n} tasks planned from {quando}, one after another.",
+    ),
+    "esito_pianificate_giorno": ("{n} task pianificate {quando}.", "{n} tasks planned {quando}."),
+    "esito_pianificata_tolta": ("Tolta dal calendario.", "Removed from the calendar."),
+    "esito_pianificata_tolta_tante": (
+        "{n} task tolte dal calendario.",
+        "{n} tasks removed from the calendar.",
+    ),
+    "azione_pianifica": ("Inizio", "Start"),
+    "togli_dal_calendario": ("Togli dal calendario", "Remove from the calendar"),
+    "errore_quando": (
+        "Quel giorno o quell'ora non li ho capiti.",
+        "I didn't understand that day or time.",
+    ),
+    "errore_calendario": (
+        "Il calendario adesso non si legge. Le task restano come sono.",
+        "The calendar can't be read right now. The tasks stay as they are.",
+    ),
+
+    "aiuto_cambio_te": ("Cambiata da te {quando}", "Changed by you {quando}"),
+    "aiuto_cambio_voce": ("Cambiata a voce {quando}", "Changed by voice {quando}"),
+    "aiuto_cambio_annulla": ("Rimessa com'era {quando}", "Put back as it was {quando}"),
+    "aiuto_cambio_impostazioni": (
+        "Cambiata dalle impostazioni {quando}",
+        "Changed from the settings {quando}",
+    ),
+    "aiuto_cambio_clickup": (
+        "Nata su ClickUp {quando}. Qui non è mai cambiata.",
+        "Born on ClickUp {quando}. Never changed here.",
+    ),
+    "aiuto_cambio_altro": ("Cambiata {quando}", "Changed {quando}"),
+
+    "aiuto_cambio_telefono": ("Cambiata dal telefono {quando}", "Changed from the phone {quando}"),
+
+
+    "aiuto_cambio_spunto": ("Cambiata da uno spunto {quando}", "Changed from an idea {quando}"),
+    "aiuto_rinvii_uno": (
+        "Scadenza rinviata una volta. All'inizio scadeva {giorno}.",
+        "Due date rescheduled once. It was first due {giorno}.",
+    ),
+    "aiuto_rinvii_tanti": (
+        "Scadenza rinviata {n} volte. All'inizio scadeva {giorno}.",
+        "Due date rescheduled {n} times. It was first due {giorno}.",
+    ),
+    "colonne_a_destra_una": ("un'altra colonna a destra", "one more column on the right"),
+    "colonne_a_destra": ("altre {n} colonne a destra", "{n} more columns on the right"),
+
+    "ordina_per": ("Ordina per", "Sort by"),
+    "poi_per": ("Poi per", "Then by"),
+    "poi_ancora_per": ("Poi ancora per", "Then again by"),
+    "ordine_nessuno": ("Nessuno", "None"),
+    "torna_ordine_vista": ("Torna all'ordine della vista", "Back to the view's order"),
+    "ordine_parole_primo": ("per {campo}", "by {campo}"),
+    "ordine_parole_poi": (", poi per {campo}", ", then by {campo}"),
+    "ordine_tre_al_piu": (
+        "Si ordina per tre colonne al massimo.",
+        "You can sort by at most three columns.",
+    ),
+    "aiuto_intestazione": (
+        "Clic per ordinare per questa colonna. Con ⇧ la aggiungi dopo l'ordine che c'è.",
+        "Click to sort by this column. With ⇧ you add it after the current order.",
+    ),
+    "ordine_campo_scadenza": ("scadenza", "due date"),
+    "ordine_campo_priorita": ("priorità", "priority"),
+    "ordine_campo_stima": ("tempo stimato", "estimated time"),
+    "ordine_campo_titolo": ("titolo", "title"),
+    "ordine_campo_area": ("area", "area"),
+    "ordine_campo_progetto": ("progetto", "project"),
+    "ordine_campo_stato": ("stato", "status"),
+    "ordine_campo_cambio": ("ultimo cambio", "last change"),
+    "ordine_campo_creata": ("data di creazione", "creation date"),
+    "ordine_campo_inizio": ("inizio", "start"),
+    "ordine_campo_chiusa": ("data di chiusura", "closing date"),
+    "ordine_campo_rinvii": ("rinvii", "reschedules"),
+    "ordine_campo_commenti": ("commenti", "comments"),
+    "verso_scadenza_su": ("Prima le più vicine", "Nearest first"),
+    "verso_scadenza_giu": ("Prima le più lontane", "Farthest first"),
+    "verso_inizio_su": ("Prima le più vicine", "Nearest first"),
+    "verso_inizio_giu": ("Prima le più lontane", "Farthest first"),
+    "verso_priorita_su": ("Da P0 a P3", "P0 to P3"),
+    "verso_priorita_giu": ("Da P3 a P0", "P3 to P0"),
+    "verso_stima_su": ("Prima le più brevi", "Shortest first"),
+    "verso_stima_giu": ("Prima le più lunghe", "Longest first"),
+    "verso_titolo_su": ("Dalla A alla Z", "A to Z"),
+    "verso_titolo_giu": ("Dalla Z alla A", "Z to A"),
+    "verso_area_su": ("Dalla A alla Z", "A to Z"),
+    "verso_area_giu": ("Dalla Z alla A", "Z to A"),
+    "verso_progetto_su": ("Dalla A alla Z", "A to Z"),
+    "verso_progetto_giu": ("Dalla Z alla A", "Z to A"),
+    "verso_stato_su": ("Nell'ordine degli stati", "In the order of the statuses"),
+    "verso_stato_giu": ("Nell'ordine inverso", "In reverse order"),
+    "verso_cambio_su": ("Prima le più vecchie", "Oldest first"),
+    "verso_cambio_giu": ("Prima le più recenti", "Most recent first"),
+    "verso_creata_su": ("Prima le più vecchie", "Oldest first"),
+    "verso_creata_giu": ("Prima le più recenti", "Most recent first"),
+    "verso_chiusa_su": ("Prima le più vecchie", "Oldest first"),
+    "verso_chiusa_giu": ("Prima le più recenti", "Most recent first"),
+    "verso_rinvii_su": ("Prima le meno rinviate", "Least rescheduled first"),
+    "verso_rinvii_giu": ("Prima le più rinviate", "Most rescheduled first"),
+    "verso_commenti_su": ("Prima quelle con meno commenti", "Fewest comments first"),
+    "verso_commenti_giu": ("Prima quelle con più commenti", "Most comments first"),
+
+    "commenti_titolo": ("Commenti", "Comments"),
+    "commenta": ("Commenta", "Comment"),
+    "commenta_segnaposto": ("Scrivi un commento", "Write a comment"),
+    "commenti_vuoto": ("Nessun commento.", "No comment."),
+    "commenti_mostra_cambi": ("Mostra anche i cambi", "Also show the changes"),
+    "aiuto_commenti_colonna": (
+        "Quanti commenti ha. Un clic apre i commenti nel dettaglio.",
+        "How many comments it has. One click opens the comments in the detail.",
+    ),
+    "togli_commento": ("Togli il commento", "Remove the comment"),
+    "aiuto_togli_commento": (
+        "Lo toglie dalla task. ⌘Z lo rimette.",
+        "Removes it from the task. ⌘Z puts it back.",
+    ),
+    "scritto_da_te": ("Scritto da te", "Written by you"),
+    "detto_a_voce": ("Detto a voce", "Said by voice"),
+    "da_una_richiesta": ("Da una richiesta a voce", "From a voice request"),
+    "ultimo_commento": ("Ultimo commento {quando}", "Last comment {quando}"),
+    "esito_commento": ("Commento aggiunto.", "Comment added."),
+    "esito_commento_tolto": ("Commento tolto.", "Comment removed."),
+    "azione_commento": ("Commento", "Comment"),
+    "errore_commento_vuoto": ("Il commento è vuoto.", "The comment is empty."),
+    "errore_commento_sparito": ("Questo commento non c'è più.", "This comment is gone."),
+    "chi_te": ("Tu", "You"),
+    "chi_voce": ("A voce", "By voice"),
+    "chi_clickup": ("Da ClickUp", "From ClickUp"),
+    "chi_impostazioni": ("Dalle impostazioni", "From the settings"),
+    "chi_annulla": ("Rimessa com'era", "Put back as it was"),
+    "chi_altro": ("Da un'altra parte", "From somewhere else"),
+    "chi_telefono": ("Dal telefono", "From the phone"),
+    "chi_spunto": ("Da uno spunto", "From an idea"),
+    "storia_nata": ("Creata", "Created"),
+    "storia_titolo": ("Titolo «{valore}»", "Title “{valore}”"),
+    "storia_stato": ("Ora lo stato è {valore}", "The status is now {valore}"),
+    "storia_priorita": ("Ora è {valore}", "It's now {valore}"),
+    "storia_scadenza": ("Ora scade {valore}", "Now due {valore}"),
+    "storia_scadenza_tolta": ("Data tolta", "Date removed"),
+    "storia_stima": ("Tempo stimato {valore}", "Estimated time {valore}"),
+    "storia_stima_tolta": ("Tempo stimato tolto", "Estimated time removed"),
+    "storia_area": ("Ora sta in {valore}", "Now in {valore}"),
+    "storia_area_tolta": ("Ora è senza area", "Now with no area"),
+    "storia_descrizione": ("Descrizione cambiata", "Description changed"),
+    "storia_pianificata": ("Pianificata {valore}", "Planned {valore}"),
+    "storia_pianificata_tolta": ("Tolta dal calendario", "Removed from the calendar"),
+    "storia_progetto": ("Ora sta nel progetto {valore}", "Now in the project {valore}"),
+    "storia_progetto_tolta": ("Ora è senza progetto", "No longer in a project"),
+    "storia_eliminata": ("Eliminata", "Deleted"),
+    "storia_ripristinata": ("Rimessa nella lista", "Put back in the list"),
+    "storia_commento": ("Commento «{valore}»", "Comment “{valore}”"),
+    "storia_commento_tolto": ("Commento tolto", "Comment removed"),
+    "storia_commento_rimesso": ("Commento rimesso", "Comment put back"),
+
+    "esito_stato_nuovo": ("Stato aggiunto.", "Status added."),
+    "esito_stato_nome": ("Nome cambiato.", "Name changed."),
+    "esito_stato_tipo": ("Tipo cambiato.", "Type changed."),
+    "esito_stato_segno": ("Icona cambiata.", "Icon changed."),
+    "esito_stato_colore": ("Colore cambiato.", "Color changed."),
+    "esito_stati_ordine": ("Ordine degli stati cambiato.", "Status order changed."),
+    "esito_stato_predefinito": ("Le task nuove partono da {nome}.", "New tasks start from {nome}."),
+    "esito_stato_tolto": ("Stato tolto.", "Status removed."),
+    "esito_stato_tolto_spostate": (
+        "Stato tolto. {n} task ora hanno lo stato {nome}.",
+        "Status removed. {n} tasks now have status {nome}.",
+    ),
+    "esito_stato_rimesso": ("Stato rimesso.", "Status restored."),
+    "esito_stato_da_area": (
+        "{n} task di {area} ora hanno lo stato {stato}.",
+        "{n} tasks of {area} now have status {stato}.",
+    ),
+    "esito_area_aggiunta": ("Area aggiunta.", "Area added."),
+    "esito_area_unita": (
+        "Unita a {nome}. Le sue {n} task ora stanno lì.",
+        "Merged into {nome}. Its {n} tasks are now there.",
+    ),
+    "esito_area_separata": (
+        "Area separata, le sue task sono tornate in {nome}.",
+        "Area separated, its tasks went back to {nome}.",
+    ),
+    "esito_area_tolta": ("Area tolta.", "Area removed."),
+    "esito_area_tolta_in": (
+        "Area tolta, le sue task ora stanno in {nome}.",
+        "Area removed, its tasks are now in {nome}.",
+    ),
+    "esito_area_tolta_senza": (
+        "Area tolta, le sue task ora sono senza area.",
+        "Area removed, its tasks now have no area.",
+    ),
+    "esito_area_rimessa": ("Area rimessa.", "Area restored."),
+    "esito_aree_ordine": ("Ordine delle aree cambiato.", "Area order changed."),
+    "esito_area_colore": ("Colore cambiato.", "Color changed."),
+    "esito_imposta": ("Impostazione salvata.", "Setting saved."),
+    "esito_area_creata": ("Ora sta in {area}, un'area nuova.", "Now in {area}, a new area."),
+    "esito_area_creata_tante": (
+        "{n} task ora stanno in {area}, un'area nuova.",
+        "{n} tasks now in {area}, a new area.",
+    ),
+    "esito_area_tolta_via": ("Ora è senza area.", "Now with no area."),
+    "esito_area_tolta_via_tante": ("{n} task ora sono senza area.", "{n} tasks now have no area."),
+    "azione_impostazioni": ("Impostazioni", "Settings"),
+
+    "errore_stato": (
+        "Questo stato non c'è. Gli stati sono {elenco}.",
+        "This status doesn't exist. The statuses are {elenco}.",
+    ),
+    "errore_stato_nome_usato": (
+        "C'è già uno stato con questo nome.",
+        "There's already a status with this name.",
+    ),
+    "errore_stato_era_di": (
+        "È un vecchio nome di {nome}. Scegline un altro.",
+        "It's an old name of {nome}. Pick another one.",
+    ),
+    "errore_ultimo_stato": (
+        "Serve almeno uno stato per le task da fare e uno per le fatte.",
+        "You need at least one status for to-do tasks and one for done ones.",
+    ),
+    "errore_stato_con_task": (
+        "Ci sono {n} task in questo stato. Scegli dove spostarle.",
+        "There are {n} tasks in this status. Pick where to move them.",
+    ),
+
+    "errore_stato_con_task_una": (
+        "C'è una task in questo stato. Scegli dove spostarla.",
+        "There's one task in this status. Pick where to move it.",
+    ),
+    "errore_tipo_con_task": (
+        "Ci sono {n} task in questo stato. Fai uno stato nuovo del tipo che vuoi e spostale lì.",
+        "There are {n} tasks in this status. Make a new status of the type you want and move them there.",
+    ),
+    "errore_tipo_con_task_una": (
+        "C'è una task in questo stato. Fai uno stato nuovo del tipo che vuoi e spostala lì.",
+        "There's one task in this status. Make a new status of the type you want and move it there.",
+    ),
+    "errore_stato_lungo": (
+        "Il nome di uno stato sta su una riga, ottanta caratteri al massimo.",
+        "A status name goes on one line, eighty characters at most.",
+    ),
+    "errore_stato_nome_tolto": (
+        "C'è uno stato tolto con questo nome. Rimettilo invece di farne un altro.",
+        "There's a removed status with this name. Restore it instead of making another.",
+    ),
+    "errore_tipo_con_eliminate": (
+        "In questo stato ci sono task eliminate, che potresti rimettere. Fai uno stato nuovo del tipo che vuoi.",
+        "This status has deleted tasks you could restore. Make a new status of the type you want.",
+    ),
+    "errore_tipo": ("Questo tipo non lo conosco.", "I don't know this type."),
+    "errore_segno": (
+        "Questa icona non c'è fra quelle del tipo.",
+        "This icon isn't among those of the type.",
+    ),
+    "errore_segno_usato": (
+        "Un altro stato dello stesso tipo ha già questa icona.",
+        "Another status of the same type already has this icon.",
+    ),
+    "errore_colore": ("Questo colore non lo conosco.", "I don't know this color."),
+    "errore_predefinito": (
+        "Le task nuove partono da uno stato aperto.",
+        "New tasks start from an open status.",
+    ),
+    "errore_area": ("Quest'area non c'è.", "This area doesn't exist."),
+    "errore_area_era_di": (
+        "È un vecchio nome di {nome}. Sceglila dal menu, o scrivi un nome diverso.",
+        "It's an old name of {nome}. Pick it from the menu, or write a different name.",
+    ),
+    "errore_area_nome_usato": (
+        "C'è già un'area con questo nome.",
+        "There's already an area with this name.",
+    ),
+    "errore_area_con_task": (
+        "Ci sono {n} task in quest'area. Scegli dove spostarle.",
+        "There are {n} tasks in this area. Pick where to move them.",
+    ),
+    "errore_area_con_task_una": (
+        "C'è una task in quest'area. Scegli dove spostarla.",
+        "There's one task in this area. Pick where to move it.",
+    ),
+    "errore_area_unisci_se_stessa": (
+        "Un'area non si unisce a sé stessa.",
+        "An area can't be merged into itself.",
+    ),
+    "errore_area_giro": (
+        "Così le aree si unirebbero in cerchio.",
+        "This would merge the areas in a circle.",
+    ),
+    "errore_impostazione": ("Questa impostazione non la conosco.", "I don't know this setting."),
+    "errore_impostazione_valore": (
+        "Questo valore per l'impostazione non va bene.",
+        "This value for the setting isn't valid.",
+    ),
+    "errore_ordine_livelli": (
+        "Si ordina per tre colonne al massimo, ognuna una volta.",
+        "You can sort by at most three columns, each once.",
+    ),
+    "errore_durata": (
+        "Non ho capito quanto tempo. Scrivi per esempio 45m, 1h30 o un'ora e mezza.",
+        "I didn't understand how long. Write for example 45m, 1h30 or 90m.",
+    ),
+    "errore_durata_intervallo": (
+        "Scrivi un valore solo, per esempio 1h30.",
+        "Write a single value, for example 1h30.",
+    ),
+    "errore_durata_negativa": ("Il tempo non può essere negativo.", "The time can't be negative."),
+    "errore_durata_secondi": (
+        "Qui si scrive in minuti e ore, non in secondi.",
+        "Here you write in minutes and hours, not seconds.",
+    ),
+    "errore_durata_troppo": (
+        "Il tempo stimato arriva al massimo a mille ore.",
+        "The estimated time goes up to a thousand hours at most.",
+    ),
+    "errore_vista_nome_usato": (
+        "C'è già una vista con questo nome.",
+        "There's already a view with this name.",
+    ),
+    "errore_viste_illeggibili": (
+        "Il file delle tue viste adesso non si apre, non ho cambiato niente.",
+        "Your views file can't be opened right now, I didn't change anything.",
+    ),
+    "avviso_viste_illeggibili": (
+        "Le tue viste salvate adesso non si leggono. Vedi quelle pronte, le tue non sono perse.",
+        "Your saved views can't be read right now. You see the built-in ones, yours aren't lost.",
+    ),
+    "errore_testo_file": ("Il testo da salvare non si legge.", "The text to save can't be read."),
+    "errore_scrittura": (
+        "Il file delle tue task adesso non si può scrivere. Non ho cambiato niente.",
+        "Your tasks file can't be written right now. I didn't change anything.",
+    ),
+
+    "errore_scrittura_viste": (
+        "Il file delle tue viste adesso non si può scrivere. Non ho cambiato niente.",
+        "Your views file can't be written right now. I didn't change anything.",
+    ),
+    "errore_scrittura_impostazioni": (
+        "Il file di stati e aree adesso non si può scrivere. Non ho cambiato niente.",
+        "The statuses and areas file can't be written right now. I didn't change anything.",
+    ),
+    "errore_disco_pieno": (
+        "Il disco del Mac è pieno. Non ho cambiato niente, libera un po' di spazio e riprova.",
+        "The Mac's disk is full. I didn't change anything, free up some space and try again.",
+    ),
+    "esito_gia_fatto": ("Era già fatto.", "It was already done."),
+    "errore_area_lunga": (
+        "Il nome di un'area sta su una riga, ottanta caratteri al massimo.",
+        "An area name goes on one line, eighty characters at most.",
+    ),
 }
+TESTI = scegli(_TESTI)
 
 
 
-TESTI_SETTIMANA = {
-    "aiuto_scala": "Look at a day, the week or the month.",
-    "aiuto_settimana_prima": "The previous week (←).",
-    "aiuto_settimana_dopo": "The next week (→).",
-    "aiuto_giorno_prima": "The previous day (←).",
-    "aiuto_giorno_dopo": "The next day (→).",
-    "aiuto_settimana_oggi": "Back to today (T).",
-    "fascia_meno": "Show less",
-    "aiuto_fascia_meno": "Close the all-day band.",
-    "aiuto_griglia": "Drop a task here to give it a time. Double-click for a new task at that time.",
-    "aiuto_blocco_task": "Drag it to move it. Pull the bottom edge to change the estimated time.",
-    "aiuto_maniglia": "Pull to change the estimated time.",
-    "nuova_alle": "{quando} at {ora}",
-    "aiuto_carico": "Tasks planned for {task} over a day of {giornata}.",
+_TESTI_SETTIMANA: Coppie = {
+    "aiuto_scala": (
+        "Guarda un giorno, la settimana o il mese.",
+        "Look at a day, the week or the month.",
+    ),
+    "aiuto_settimana_prima": ("La settimana prima (←).", "The previous week (←)."),
+    "aiuto_settimana_dopo": ("La settimana dopo (→).", "The next week (→)."),
+    "aiuto_giorno_prima": ("Il giorno prima (←).", "The previous day (←)."),
+    "aiuto_giorno_dopo": ("Il giorno dopo (→).", "The next day (→)."),
+    "aiuto_settimana_oggi": ("Torna a oggi (T).", "Back to today (T)."),
+    "fascia_meno": ("Mostra meno", "Show less"),
+    "aiuto_fascia_meno": ("Chiudi la fascia di tutto il giorno.", "Close the all-day band."),
+    "aiuto_griglia": (
+        "Lascia qui una task per darle un'ora. Doppio clic per una task nuova a quell'ora.",
+        "Drop a task here to give it a time. Double-click for a new task at that time.",
+    ),
+    "aiuto_blocco_task": (
+        "Trascinala per spostarla. Tira il bordo in basso per cambiare il tempo stimato.",
+        "Drag it to move it. Pull the bottom edge to change the estimated time.",
+    ),
+    "aiuto_maniglia": ("Tira per cambiare il tempo stimato.", "Pull to change the estimated time."),
+    "nuova_alle": ("{quando} alle {ora}", "{quando} at {ora}"),
+    "aiuto_carico": (
+        "Task pianificate per {task} su una giornata di {giornata}.",
+        "Tasks planned for {task} over a day of {giornata}.",
+    ),
 }
+TESTI_SETTIMANA = scegli(_TESTI_SETTIMANA)
 
 
 
@@ -908,7 +1608,7 @@ CONTRATTO = 1
 MODI = ("tabella", "foglio", "bacheca", "calendario")
 
 FILTRI_PRONTI = ("urgenti", "veloci", "attese")
-CAMPI_GRUPPO = ("nessuno", "priorita", "stato", "area", "scadenza")
+CAMPI_GRUPPO = ("nessuno", "priorita", "stato", "area", "scadenza", "progetto")
 
 CAMPI_ORDINE = (
     "pronto",
@@ -917,6 +1617,7 @@ CAMPI_ORDINE = (
     "stima",
     "titolo",
     "area",
+    "progetto",
     "stato",
     "cambio",
     "creata",
@@ -944,6 +1645,8 @@ COLONNE = (
     ("inizio", False, True, "inizio"),
     ("stima", True, True, "stima"),
     ("area", True, True, "area"),
+
+    ("progetto", True, True, "progetto"),
     ("stato", False, True, "stato"),
     ("cambio", False, False, "cambio"),
     ("creata", False, False, "creata"),
@@ -964,6 +1667,7 @@ FILTRO_VUOTO = {
     "scadenza": None,
     "stima": None,
     "pronto": None,
+    "progetto": [],
 }
 
 
@@ -1005,7 +1709,7 @@ PRONTE = {
     "calendario": _vista("calendario"),
     "urgenti": _vista(regola="urgenti", gruppo="scadenza", nascosta=True),
     "veloci": _vista(filtro={"stima": "fino_30"}, nascosta=True),
-    "attese": _vista(filtro={"area": [C.AREA_ATTESE]}, nascosta=True),
+    "attese": _vista(filtro={"area": [C.AREE_FORMA["G-"]]}, nascosta=True),
 }
 
 PRONTE_IN_TESTA = ("tutte", "foglio", "bacheca", "calendario")
@@ -1024,6 +1728,35 @@ class Errore(Exception):
 
 def _file() -> Path:
     return CARTELLA / "eventi.jsonl"
+
+
+def _casa_vera() -> Path:
+    ""
+    import pwd
+
+    return Path(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+class CartellaVeraInProva(RuntimeError):
+    ""
+
+
+def _fuori_dalla_cartella_vera(percorso: Path) -> None:
+    ""
+
+
+
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    vera = (_casa_vera() / ".sbk-data" / "attivita").resolve()
+    p = Path(percorso).resolve()
+    if p == vera or vera in p.parents:
+        raise CartellaVeraInProva(
+            F(
+                f"una prova stava per scrivere nella cartella vera delle attivita' ({p}): serve SB_ATTIVITA_DIR",
+                f"a test was about to write to the real tasks folder ({p}): set SB_ATTIVITA_DIR",
+            )
+        )
 
 
 
@@ -1051,6 +1784,7 @@ class _Lucchetto:
             self.dentro = (_CODA, len(_CODA) if _CODA is not None else 0)
             return self
         self.dentro = None
+        _fuori_dalla_cartella_vera(CARTELLA)
         CARTELLA.mkdir(parents=True, exist_ok=True)
         self.fh = open(CARTELLA / ".lucchetto", "a+")  # noqa: SIM115 si chiude in __exit__
         fcntl.flock(self.fh, fcntl.LOCK_EX)
@@ -1168,6 +1902,7 @@ def _scrivi_righe(percorso: Path, righe: list[dict]) -> None:
 
 
 
+    _fuori_dalla_cartella_vera(percorso)
     testo = "".join(json.dumps(r, ensure_ascii=False, allow_nan=False) + "\n" for r in righe)
 
 
@@ -1370,6 +2105,18 @@ def _sano_uno(k: str, v):
         if v is None or isinstance(v, str):
             return _pulito(v) if v else None
         return _SCARTO
+    if k == "progetto":
+
+
+
+        if v is None or v == "":
+            return None
+        return v if isinstance(v, str) and _ID_PROGETTO.fullmatch(v) else _SCARTO
+    if k == "pulizia":
+
+        if v is None or v == "":
+            return None
+        return v if v in PULIZIE else _SCARTO
     if k == "chiusa":
         if v is None:
             return None
@@ -1391,6 +2138,8 @@ _VUOTA = {
     "area": None,
     "pianificata": None,
     "origine": None,
+    "progetto": None,
+    "pulizia": None,
 }
 
 
@@ -1537,6 +2286,9 @@ def _applica(task: dict[str, dict], e: dict) -> None:
 
         t["nata_con"] = sani
         t["chiusa_ms"] = ms if t.get("chiusa") == quando else None
+
+
+        t["progetto_ereditato"] = t.get("progetto") if e.get(EREDITATO) else None
         task[tid] = t
         return
     t = task.get(tid)
@@ -1589,6 +2341,14 @@ def _applica(task: dict[str, dict], e: dict) -> None:
             t["stato_da"], t["stato_da_ms"] = quando, ms
         if "chiusa" in nuovi:
             t["chiusa_ms"] = ms if nuovi["chiusa"] == quando else None
+
+
+        if (
+            "progetto" in nuovi
+            and not e.get(TOLTO_PERSONALE)
+            and not (_annullo(e) and nuovi["progetto"] == t.get("progetto_ereditato"))
+        ):
+            t["progetto_ereditato"] = None
         t.update(nuovi)
         t["cambiata"], t["cambiata_ms"] = quando, ms
         t["cambiata_da"] = e.get("da")
@@ -1773,6 +2533,7 @@ def _imp_da_righe(righe: list[dict]) -> dict:
                 imp["predefinito"] = dopo if isinstance(dopo, str) else None
             elif voce == "imposta" and r.get("chiave") in IMPOSTAZIONI_PARTENZA:
                 imp[r["chiave"]] = _valida_imposta(r["chiave"], dopo, imp[r["chiave"]])
+
         except Exception:  # noqa: BLE001 no odd line switches anything off, here too
             continue
     _stati_che_servono(imp)
@@ -1870,6 +2631,7 @@ def _scrivi_impostazione(riga: dict) -> str:
 def _scrivi_impostazioni(righe: list[dict]) -> list[str]:
     ""
     righe = [{"eid": _nuovo_id(), "t": _ora(), "da": _chi(r.pop("da", None)), **r} for r in righe]
+    _fuori_dalla_cartella_vera(CARTELLA)
     CARTELLA.mkdir(parents=True, exist_ok=True)
 
     _svuota_coda()
@@ -2136,8 +2898,11 @@ def _crea(campi: dict, da: str | None = None, quando: str | None = None) -> tupl
         return _crea_dentro(campi, da, quando)
 
 
-def _crea_dentro(campi: dict, da: str | None = None, quando: str | None = None) -> tuple[str, str]:
+def _crea_dentro(
+    campi: dict, da: str | None = None, quando: str | None = None, ereditato: bool = False
+) -> tuple[str, str]:
     ""
+
 
     titolo = (campi.get("titolo") or "").strip()
     if _vuoto(titolo):
@@ -2158,12 +2923,20 @@ def _crea_dentro(campi: dict, da: str | None = None, quando: str | None = None) 
     }
     if campi.get("pianificata"):
         pieni["pianificata"] = campi["pianificata"]
+
+
+    if campi.get("progetto"):
+        pieni["progetto"] = campi["progetto"]
+
+    if campi.get("pulizia"):
+        pieni["pulizia"] = campi["pulizia"]
     if _chiuso(imp, pieni["stato"]):
         pieni["chiusa"] = quando or _ora()
     tid = uuid.uuid4().hex[:10]
-    eid = _scrivi(
-        {"t": quando or _ora(), "id": tid, "tipo": "crea", "da": _chi(da), "campi": pieni}
-    )
+    riga = {"t": quando or _ora(), "id": tid, "tipo": "crea", "da": _chi(da), "campi": pieni}
+    if ereditato and pieni.get("progetto"):
+        riga[EREDITATO] = True
+    eid = _scrivi(riga)
     return tid, eid
 
 
@@ -2181,6 +2954,18 @@ def _cambia_dentro(
         del nuovi["descrizione"]
     if not nuovi:
         return {}, None
+
+
+
+    tolto = (
+        "area" in nuovi
+        and "progetto" not in campi
+        and bool(t.get("progetto"))
+        and t.get("progetto") == t.get("progetto_ereditato")
+        and _area_personale(nuovi["area"])
+    )
+    if tolto:
+        nuovi["progetto"] = None
     if "stato" in nuovi:
 
         chiusa = chiusa_data or _ora_fuori() or _ora()
@@ -2196,6 +2981,8 @@ def _cambia_dentro(
     }
     if gruppo:
         evento["gruppo"] = gruppo
+    if tolto:
+        evento[TOLTO_PERSONALE] = True
     eid = _scrivi(evento)
     _applica(tutte, evento)
     return {k: v for k, v in prima.items() if k in CAMPI}, eid
@@ -2566,7 +3353,10 @@ def _gruppo_scadenza(giorno: str | None, oggi: datetime) -> str:
 
 def numero(n) -> str:
     ""
-    return f"{n:,}".replace(",", ".") if isinstance(n, int) and not isinstance(n, bool) else str(n)
+
+    import sb_forma
+
+    return sb_forma.numero(n) if isinstance(n, int) and not isinstance(n, bool) else str(n)
 
 
 def _stima_breve(m: int | None) -> str:
@@ -3044,16 +3834,31 @@ def _inizio(t: dict, oggi: datetime, aperta: bool) -> dict:
     }
 
 
+
+
+_LEGGI_SE_SERVE = object()
+
+
 class Contesto:
     ""
 
-    def __init__(self, imp: dict, aree: Aree, tutte: list[dict], forma: dict | None = None):
+    def __init__(self, imp: dict, aree: Aree, tutte: list[dict], forma: dict | None = None,
+                 progetti: dict | None | object = _LEGGI_SE_SERVE):
         self.imp, self.aree = imp, aree
+
+
+
+        if progetti is _LEGGI_SE_SERVE:
+            progetti = _progetti_info() if any(t.get("progetto") for t in tutte) else {}
+        self.progetti: dict | None = progetti  # type: ignore[assignment]
+        nomi_p = {pid: _piega(_nome_a_vista(pid, progetti)) for pid in progetti or {}}
+        rango_p = {n: i for i, n in enumerate(sorted(set(nomi_p.values())))}
+        self.rango_progetto = {pid: rango_p[n] for pid, n in nomi_p.items()}
 
         self.forma = forma or {}
         self.veloci = int(imp.get("veloci_minuti") or C.VELOCE)
 
-        self.attese = aree.finale(C.AREA_ATTESE)
+        self.attese = aree.finale(C.AREE_FORMA["G-"])
         piegati = {x: _piega(x) for x in {t.get("titolo") or "" for t in tutte}}
         rango = {n: i for i, n in enumerate(sorted(set(piegati.values())))}
 
@@ -3101,10 +3906,22 @@ def _voce(t: dict, oggi: datetime, ctx: Contesto | None = None) -> dict:
         if isinstance(o, dict) and o.get("fonte") == "inspiration" and isinstance(o.get("id"), str)
         else ""
     )
+    pid = t.get("progetto") or None
+    progetto_nome = ""
+    if pid:
+        progetto_nome = _nome_a_vista(pid, ctx.progetti)
+
+    chiave_p = _chiave_progetto(pid, ctx.progetti)
     v = {
         "id": t["id"],
         "titolo": t["titolo"],
         "area": area,
+
+        "progetto": pid,
+
+
+        "progetto_nome": progetto_nome,
+        "o_progetto": (ctx.rango_progetto.get(pid, len(ctx.rango_progetto)) if pid else None),
         "urgente": t["priorita"] == 0,
         "davanti": davanti,
         "segno": "",
@@ -3152,6 +3969,7 @@ def _voce(t: dict, oggi: datetime, ctx: Contesto | None = None) -> dict:
             "stato": sd["id"],
             "area": area_id,
             "scadenza": gs,
+            "progetto": chiave_p,
         },
 
         "o_scadenza_gruppo": (
@@ -3165,7 +3983,8 @@ def _voce(t: dict, oggi: datetime, ctx: Contesto | None = None) -> dict:
             ctx.veloci,
             davanti if aperta else (not t["eliminata"] and _urgente(t, c, oggi, imp)),
             ctx.attese,
-        ),
+        )
+        + [f"progetto:{chiave_p}"],
         "aperta": aperta,
         "chiusa": chiusa,
         "chiusa_parole": _chiusa_parole(
@@ -3376,6 +4195,7 @@ def _salva_viste(dati: dict) -> None:
             except OSError as e:
                 raise _di_file(e, "viste") from None
     tmp = f.with_name(".viste.json.tmp")
+    _fuori_dalla_cartella_vera(tmp)
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(dati, fh, ensure_ascii=False, indent=1)
@@ -3676,6 +4496,129 @@ def _conta_aree(aperte: list[dict], voci: dict) -> dict[str, int]:
     return conta
 
 
+def _nome_a_vista(pid: str, info: dict | None) -> str:
+    ""
+
+
+
+
+    if info is None:
+        return TESTI["progetto_non_letto"]
+    p = info.get(pid)
+    if p is None:
+        return TESTI["progetto_non_trovato"]
+    if p.get("riservato"):
+        return TESTI["progetto_riservato"]
+    return TESTI["progetto_nome_chiuso"].format(nome=p["nome"]) if p.get("chiuso") else p["nome"]
+
+
+def _chiave_progetto(pid: str | None, info: dict | None) -> str:
+    ""
+
+
+    if not pid:
+        return SENZA_PROGETTO
+    p = (info or {}).get(pid)
+    return PROGETTI_RISERVATI if p is not None and p.get("riservato") else pid
+
+
+def _progetti_altri(info: dict | None) -> list[dict] | None:
+    ""
+
+    if info is None:
+        return None
+    altri = [pid for pid, p in info.items() if not p["a_vista"] and not p.get("riservato")]
+    return [
+        _scelta_progetto(pid, info)
+        for pid in sorted(altri, key=lambda x: (_piega(info[x]["nome"]), x))
+    ]
+
+
+def _scelta_progetto(pid: str, info: dict) -> dict:
+    ""
+
+    voce = {"id": pid, "nome": info[pid]["nome"]}
+    if info[pid].get("chiuso"):
+        voce["nota"] = TESTI["progetto_chiuso"]
+    elif info[pid].get("pausa"):
+        voce["nota"] = TESTI["progetto_in_pausa"]
+    return voce
+
+
+def _progetti_chiusi(info: dict | None) -> list[dict] | None:
+    ""
+
+
+
+
+    if info is None:
+        return None
+    chiusi = [pid for pid, p in info.items() if p.get("chiuso") and p["a_vista"]]
+    return [
+        {"id": pid, "nome": info[pid]["nome"]}
+        for pid in sorted(chiusi, key=lambda x: (_piega(info[x]["nome"]), x))
+    ]
+
+
+def _progetti_a_vista(info: dict | None) -> list[dict] | None:
+    ""
+
+
+
+    if info is None:
+        return None
+    vista = {pid: p for pid, p in info.items() if p["a_vista"] and not p.get("chiuso")}
+
+    def per_nome(pid):
+        return (_piega(vista[pid]["nome"]), pid)
+
+    def in_cima(pid):
+
+        visti = {pid}
+        while (padre := vista[pid].get("padre")) in vista and padre not in visti:
+            visti.add(padre)
+            pid = padre
+        return pid
+
+    figli: dict[str, list[str]] = {}
+    cima = []
+    for pid in vista:
+        sopra = in_cima(pid)
+        if sopra == pid:
+            cima.append(pid)
+        else:
+            figli.setdefault(sopra, []).append(pid)
+    return [
+        {
+            **_scelta_progetto(pid, vista),
+            "figli": [_scelta_progetto(f, vista) for f in sorted(figli.get(pid, []), key=per_nome)],
+        }
+        for pid in sorted(cima, key=per_nome)
+    ]
+
+
+def _conta_progetti(aperte: list[dict], voci: dict) -> list[tuple[str, str, int]]:
+    ""
+
+
+    conta: dict[str, int] = {}
+    nomi: dict[str, str] = {}
+    for t in aperte:
+        v = voci[t["id"]]
+        pid = (v.get("gruppo_di") or {}).get("progetto") or SENZA_PROGETTO
+        conta[pid] = conta.get(pid, 0) + 1
+        nomi[pid] = (
+            TESTI["progetti_riservati"]
+            if pid == PROGETTI_RISERVATI
+            else (v.get("progetto_nome") or TESTI["senza_progetto"])
+        )
+    veri = sorted((p for p in conta if p != SENZA_PROGETTO), key=lambda p: (_piega(nomi[p]), p))
+    out = [(p, nomi[p], conta[p]) for p in veri]
+    if conta.get(SENZA_PROGETTO):
+        out.append((SENZA_PROGETTO, TESTI["senza_progetto"], conta[SENZA_PROGETTO]))
+    return out
+
+
 def _gruppi_per(aperte: list[dict], voci: dict, ctx: Contesto) -> dict:
     ""
 
@@ -3708,6 +4651,17 @@ def _gruppi_per(aperte: list[dict], voci: dict, ctx: Contesto) -> dict:
             + _gruppi_stati_fuori(aperte, ctx),
         },
         "area": {"verbo": "area", "gruppi": aree},
+
+        "progetto": {
+            "verbo": "progetto",
+
+            "gruppi": [
+                {"id": p, "nome": nome, "valore": None if p == PROGETTI_RISERVATI else p}
+                for p, nome, _n in _conta_progetti(aperte, voci)
+                if p != SENZA_PROGETTO
+            ]
+            + [{"id": SENZA_PROGETTO, "nome": TESTI["senza_progetto"], "valore": "togli"}],
+        },
         "scadenza": {
             "verbo": "data",
             "gruppi": [
@@ -3809,6 +4763,14 @@ def _filtri(aperte: list[dict], voci: dict, ctx: Contesto) -> dict:
             ],
         },
         "stato": {"nome": TESTI["colonna_stato"], "una": False, "scelte": stati},
+
+        "progetto": {
+            "nome": TESTI["colonna_progetto"],
+            "una": False,
+            "scelte": [
+                {"id": p, "nome": nome, "n": n} for p, nome, n in _conta_progetti(aperte, voci)
+            ],
+        },
 
         "pronto": {
             "nome": TESTI["filtri_pronti"],
@@ -4051,7 +5013,9 @@ def pagina(
     )
     forma = {t["id"]: _come_prima(t) for t in tutte.values()}
     aree.con_task = {aree.finale(t.get("area")) for t in tutte.values() if not t["eliminata"]}
-    ctx = Contesto(imp, aree, [*aperte, *chiuse_tutte, *eliminate], forma)
+
+    progetti = _progetti_info()
+    ctx = Contesto(imp, aree, [*aperte, *chiuse_tutte, *eliminate], forma, progetti)
 
 
     voci = {t["id"]: _voce(t, oggi, ctx) for t in [*aperte, *chiuse_tutte, *eliminate]}
@@ -4069,7 +5033,7 @@ def pagina(
         (t for t in aperte if _urgente(t, forma[t["id"]], oggi, imp)),
         key=lambda t: (t["priorita"] != 0, scad(t), nuova_prima(t)),
     )
-    attese = aree.finale(C.AREA_ATTESE)
+    attese = aree.finale(C.AREE_FORMA["G-"])
 
     viste = [
         ("urgenti", urgenti),
@@ -4128,6 +5092,7 @@ def pagina(
             "chiusa",
             "rinvii",
             "commenti",
+            "progetto",
         )
     }
     schede, nascoste, viste_eliminate = _schede(
@@ -4223,6 +5188,13 @@ def pagina(
         "impostazioni": _info_impostazioni(imp),
         "durata_giornata_minuti": int(imp["settimana"].get("giornata_minuti") or 480),
         "colonne_info": _colonne_info(),
+
+
+        "progetti": _progetti_a_vista(progetti),
+
+        "progetti_altri": _progetti_altri(progetti),
+
+        "progetti_chiusi": _progetti_chiusi(progetti),
         **_scelte_impostazioni(),
         "testi": {
             **TESTI,
@@ -4249,6 +5221,7 @@ def pagina(
             try:
                 r = cal.esegui(argomenti, task=_task_calendario(tutte, imp), impostazioni=_info_impostazioni(imp),
                                vista=_vista_calendario(vista))
+
             except Exception:  # noqa: BLE001 the module's entry point does not raise; the page stays sound anyway
                 r = None
         if isinstance(r, dict) and r.get("ok") and isinstance(r.get("settimana"), dict):
@@ -4504,6 +5477,7 @@ def leggi_pianificata(testo: str) -> str | None:
     if cal is not None:
         try:
             v = cal.leggi_pianificata(t)
+
         except Exception as e:  # noqa: BLE001 the module's Errore, or any failure: the sentence is ours
             raise Errore("errore_quando") from e
         if v is None or _pianificata_locale(v) is not None:
@@ -4581,7 +5555,7 @@ def _in_fila(inizio: str, durate: list[int | None]) -> list[str]:
 
 _CHIAVE = re.compile(r"^\s*([^\s=]*)\s*=(.*)$", re.S)
 CHIAVI_NUOVA = ("area", "priorita", "scadenza", "stato", "stima", "pianificata", "inizio",
-                "origine_fonte", "origine_id", "origine_url", "se_eliminata")
+                "origine_fonte", "origine_id", "origine_url", "se_eliminata", "progetto", "pulizia")
 
 
 _FONTE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
@@ -4723,6 +5697,7 @@ def _verbo_nuova(resto: list[str]) -> dict:
 
 
     titolo, campi, da_fuori = resto[0], {}, {}
+    progetto_non_letto = False
     if _vuoto(titolo):
         raise Errore("errore_titolo")
     coppie, posizione = [], []
@@ -4758,6 +5733,25 @@ def _verbo_nuova(resto: list[str]) -> dict:
                 campi["stima"] = leggi_durata(v)
             elif k.startswith("origine_") or k == "se_eliminata":
                 da_fuori[k] = v
+            elif k == "progetto":
+
+
+
+
+                if v.strip() == "togli":
+                    campi["progetto"] = None
+                elif not _ID_PROGETTO.fullmatch(v.strip()):
+                    raise Errore("errore_progetto")
+                else:
+                    nomi = _progetti_nomi()
+                    if nomi:
+                        campi["progetto"] = _id_progetto(v, nomi)
+                    else:
+                        campi["progetto"] = None
+                        progetto_non_letto = True
+            elif k == "pulizia":
+
+                campi["pulizia"] = _leggi_pulizia(v)
             else:
                 campi["pianificata"] = leggi_pianificata(v)
     else:
@@ -4769,6 +5763,13 @@ def _verbo_nuova(resto: list[str]) -> dict:
             if letto["scadenza"]:
                 campi["scadenza"] = letto["scadenza"]
     campi["titolo"] = titolo
+
+
+    ereditato = None
+    if "progetto" not in campi:
+        ereditato = _progetto_ereditato()
+        if ereditato:
+            campi["progetto"] = ereditato
     if da_fuori:
         if "origine_fonte" not in da_fuori or "origine_id" not in da_fuori:
             raise Errore(
@@ -4795,10 +5796,25 @@ def _verbo_nuova(resto: list[str]) -> dict:
                         "id": c_era["id"], "c_era": True, "eliminata": True}
         if nome_area is not None:
             campi["area"], area_nuova = _area_da_scrivere(nome_area)
-        tid, eid = _crea_dentro(campi)
+
+        if ereditato and _area_personale(campi.get("area")):
+            campi.pop("progetto", None)
+            ereditato = None
+
+
+        tid, eid = _crea_dentro(campi, ereditato=bool(ereditato))
     titolo = campi["titolo"].strip()
+    messaggio = TESTI["esito_nuova"]
+    altro = {}
+    if ereditato:
+        nome = _nome_progetto(ereditato, _progetti_nomi())
+        messaggio = f"{messaggio} {TESTI['esito_progetto_ereditato'].format(progetto=nome)}"
+        altro["progetto_ereditato"] = {"id": ereditato, "nome": nome}
+    elif progetto_non_letto:
+        messaggio = f"{messaggio} {TESTI['esito_progetto_non_letto']}"
+        altro["progetto_non_letto"] = True
     return _esito(
-        TESTI["esito_nuova"],
+        messaggio,
         ["elimina", tid],
         id=tid,
         eventi=[eid],
@@ -4807,6 +5823,7 @@ def _verbo_nuova(resto: list[str]) -> dict:
         azione=_azione("nuova", 1),
         riga=_riga(TESTI["esito_nuova"], {tid: titolo}, [tid]),
         area_nuova=area_nuova,
+        **altro,
     )
 
 
@@ -4963,6 +5980,9 @@ def _verbo_area(arg: str, valore: str, era: str | None) -> dict:
     else:
         messaggio = (TESTI["esito_area"].format(area=nome) if len(ids) == 1
                      else TESTI["esito_area_tante"].format(n=numero(len(ids)), area=nome))
+
+    if any("progetto" in prima[tid] for tid in ids):
+        messaggio = f"{messaggio} {TESTI['esito_progetto_tolto_personale']}"
     r = {"eventi": eventi, "gruppo": gruppo if eventi else None, "titoli": titoli}
     vecchio = None
     if len(ids) == 1 and "area" in prima[ids[0]]:
@@ -4970,6 +5990,269 @@ def _verbo_area(arg: str, valore: str, era: str | None) -> dict:
         vecchio = ["area", ids[0], v if v else SENZA_AREA]
     return _esito(messaggio, vecchio, area_id=aid or SENZA_AREA, area_nuova=nuova,
                   **_altro_gesto(r, ids, "area", messaggio))
+
+
+def _motore_progetti():
+    ""
+    qui = str(Path(__file__).resolve().parent)
+    if qui not in sys.path:
+        sys.path.insert(0, qui)
+
+    import sb_progetti as P  # noqa: PLC0415
+
+    return P
+
+
+def _progetti_info() -> dict[str, dict] | None:
+    ""
+
+
+
+    try:
+        P = _motore_progetti()
+        out = {}
+        for pid, p in P.proiezione(P.eventi()).items():
+
+            s = P.stato_s(p) if callable(getattr(P, "stato_s", None)) else "aperto"
+            out[pid] = {
+                "nome": str(p.get("nome") or pid),
+                "padre": p.get("padre"),
+                "a_vista": not p.get("fuori_campione") and not p.get("riservato"),
+
+                "riservato": bool(p.get("riservato")),
+                "chiuso": s.startswith("chiuso:"),
+                "pausa": s == "pausa",
+            }
+        return out
+
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _progetti_nomi() -> dict[str, str] | None:
+    ""
+
+
+    info = _progetti_info()
+    return None if info is None else {pid: _nome_a_vista(pid, info) for pid in info}
+
+
+def _area_personale(area_id: str | None, aree: Aree | None = None) -> bool:
+    ""
+
+
+
+    if not area_id or area_id == SENZA_AREA:
+        return False
+    personali = {_piega(x) for x in getattr(C, "AREE_PERSONALI", ()) or () if isinstance(x, str)}
+    if not personali:
+        return False
+    aree = aree or _aree()
+    return _piega(aree.nome(aree.finale(area_id))) in personali
+
+
+
+TASK_CHIUSE_IN_SCHEDA = 20
+
+
+def task_dei_progetti(pids) -> dict[str, dict]:
+    ""
+
+
+
+
+
+
+
+    voluti = {p for p in pids if p}
+    out = {
+        pid: {"aperte": [], "chiuse": [], "conti": {"aperte": 0, "chiuse": 0}, "per_tipo": {}}
+        for pid in voluti
+    }
+    if not voluti:
+        return out
+    ev = _eventi()
+    tutte = _carica(ev)
+    imp = _imp()
+    aree = Aree(imp, _valori_area(ev))
+    oggi = C._adesso()
+    limite = (oggi - timedelta(days=FATTE_GIORNI)).strftime("%Y-%m-%d")
+    chiuse: dict[str, list[dict]] = {pid: [] for pid in voluti}
+    for t in tutte.values():
+        pid = t.get("progetto")
+        if pid not in voluti or t.get("eliminata"):
+            continue
+        sd = _stato_di(imp, t["stato"])
+        voce = {
+            "id": t["id"],
+            "titolo": t.get("titolo") or "",
+            "stato": {
+                "chiave": sd["id"],
+                "nome": sd["nome"],
+                "tipo": sd["tipo"],
+                "colore": sd["colore"],
+                "segno": sd["segno"],
+            },
+            "priorita": PRIORITA.get(t.get("priorita"), "P2"),
+            "scadenza": _breve(t.get("scadenza"), oggi, True)[0] or None,
+
+
+            "scadenza_iso": t.get("scadenza") or None,
+            "ereditato": bool(t.get("progetto_ereditato")),
+        }
+        if _area_personale(t.get("area"), aree):
+            voce["personale"] = True
+        o = out[pid]
+        if _chiuso(imp, t["stato"]):
+            o["conti"]["chiuse"] += 1
+            quando = t.get("chiusa") or t.get("cambiata") or ""
+            if quando[:10] >= limite:
+                voce["chiusa_il"] = _quando_alle(quando, oggi, False) if quando else None
+                chiuse[pid].append(
+                    (voce, _ms_di_campo(t, "chiusa") or _ms_di_campo(t, "cambiata") or 0)
+                )
+        else:
+            o["conti"]["aperte"] += 1
+            o["per_tipo"][sd["tipo"]] = o["per_tipo"].get(sd["tipo"], 0) + 1
+            o["aperte"].append(
+                (voce, (t.get("priorita", 2), t.get("scadenza") is None, t.get("scadenza") or ""))
+            )
+    for pid, o in out.items():
+        o["aperte"] = [
+            v for v, _ in sorted(o["aperte"], key=lambda x: (x[1], x[0]["titolo"].lower()))
+        ]
+        o["chiuse"] = [
+            v
+            for v, _ in sorted(chiuse[pid], key=lambda x: x[1], reverse=True)[
+                :TASK_CHIUSE_IN_SCHEDA
+            ]
+        ]
+    return out
+
+
+def _progetto_ereditato() -> str | None:
+    ""
+
+
+
+
+
+
+
+
+
+    sid = (os.environ.get("CLAUDE_CODE_SESSION_ID") or "").strip()
+    if not sid or os.environ.get("SB_APP_RUN_UNICO") == "1":
+        return None
+    try:
+        return _motore_progetti().progetto_della_sessione(sid)
+
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _nome_progetto(pid: str, nomi: dict[str, str] | None) -> str:
+    ""
+
+    return (nomi or {}).get(pid) or TESTI["progetto_non_trovato"]
+
+
+def _id_progetto(valore: str, nomi: dict[str, str] | None = None) -> str:
+    ""
+
+    v = valore.strip()
+    if not _ID_PROGETTO.fullmatch(v):
+        raise Errore("errore_progetto")
+    nomi = _progetti_nomi() if nomi is None else nomi
+    if not nomi or v not in nomi:
+        raise Errore("errore_progetto")
+    return v
+
+
+def _verbo_progetto(arg: str, valore: str, era: str | None) -> dict:
+    ""
+
+
+    if _vuoto(valore):
+        raise Errore("errore_valore")
+    nomi = None if valore.strip() == "togli" else _progetti_nomi()
+    pid = None if valore.strip() == "togli" else _id_progetto(valore, nomi or {})
+    era_val = None
+    if era is not None:
+        era_val = None if era.strip() in ("togli", "") else era.strip()
+    quanti = len(_ids(arg))
+    if pid is None:
+        return _gesto(arg, "progetto", None, TESTI["esito_progetto_tolto"],
+                      TESTI["esito_progetto_tolto_tante"].format(n=numero(quanti)), False, "progetto",
+                      era={"progetto": era_val} if era is not None else None)
+    nome = _nome_progetto(pid, nomi)
+    return _gesto(arg, "progetto", pid, TESTI["esito_progetto"].format(progetto=nome),
+                  TESTI["esito_progetto_tante"].format(n=numero(quanti), progetto=nome), False, "progetto",
+                  era={"progetto": era_val} if era is not None else None)
+
+
+def _leggi_pulizia(valore: str) -> str | None:
+    ""
+
+    v = (valore or "").strip().casefold()
+    if v == "togli":
+        return None
+    if v not in PULIZIE:
+        raise Errore("errore_pulizia")
+    return v
+
+
+def _verbo_pulizia(arg: str, valore: str) -> dict:
+    ""
+
+
+    segno = _leggi_pulizia(valore)
+    quanti = len(_ids(arg))
+    if segno is None:
+        return _gesto(arg, "pulizia", None, TESTI["esito_pulizia_tolta"],
+                      TESTI["esito_pulizia_tolta_tante"].format(n=numero(quanti)), False, "pulizia")
+    return _gesto(arg, "pulizia", segno, TESTI[f"esito_pulizia_{segno}"],
+                  TESTI[f"esito_pulizia_{segno}_tante"].format(n=numero(quanti)), False, "pulizia")
+
+
+def task_della_pulizia(chiuse_dal_ms: int | None = None) -> dict:
+    ""
+
+
+
+
+    ev = _eventi()
+    tutte = _carica(ev)
+    imp = _imp()
+    aperte, chiuse = [], []
+    for t in tutte.values():
+        segno = t.get("pulizia")
+        if segno not in PULIZIE or t.get("eliminata"):
+            continue
+        sd = _stato_di(imp, t["stato"])
+        p = t.get("priorita") if t.get("priorita") in PRIORITA else 2
+        voce = {
+            "id": t["id"],
+            "titolo": t.get("titolo") or "",
+            "pulizia": segno,
+            "stato": {
+                "chiave": sd["id"],
+                "nome": sd["nome"],
+                "tipo": sd["tipo"],
+                "colore": sd["colore"],
+                "segno": sd["segno"],
+            },
+            "priorita": p,
+            "priorita_nome": PRIORITA[p],
+            "creata_ms": _ms_di_campo(t, "creata"),
+        }
+        if _chiuso(imp, t["stato"]):
+            quando = _ms_di_campo(t, "chiusa") or _ms_di_campo(t, "cambiata")
+            if chiuse_dal_ms is not None and quando is not None and quando >= chiuse_dal_ms:
+                chiuse.append({**voce, "chiusa_ms": quando})
+        else:
+            aperte.append(voce)
+    return {"aperte": aperte, "chiuse": chiuse}
 
 
 def _verbo_pianifica(resto: list[str]) -> dict:
@@ -5111,6 +6394,11 @@ def _valore_storia(campo: str, v, imp: dict, aree: Aree, oggi: datetime) -> str:
         return aree.nome(aree.finale(v))
     if campo == "pianificata":
         return _pianificata_parole(v, oggi)
+    if campo == "progetto":
+
+        return _nome_progetto(v, _progetti_nomi())
+    if campo == "pulizia":
+        return TESTI[f"pulizia_{v}"]
     return str(v)
 
 
@@ -5135,9 +6423,25 @@ def _frase_storia(e: dict, imp: dict, aree: Aree, oggi: datetime) -> str:
             frasi.append(TESTI["storia_descrizione"])
         elif k == "titolo":
             frasi.append(TESTI["storia_titolo"].format(valore=v))
-        elif v in (None, "") and k in ("scadenza", "stima", "area", "pianificata"):
+        elif v in (None, "") and k in (
+            "scadenza",
+            "stima",
+            "area",
+            "pianificata",
+            "progetto",
+            "pulizia",
+        ):
             frasi.append(TESTI[f"storia_{k}_tolta"])
-        elif k in ("stato", "priorita", "scadenza", "stima", "area", "pianificata"):
+        elif k in (
+            "stato",
+            "priorita",
+            "scadenza",
+            "stima",
+            "area",
+            "pianificata",
+            "progetto",
+            "pulizia",
+        ):
             frasi.append(TESTI[f"storia_{k}"].format(valore=_valore_storia(k, v, imp, aree, oggi)))
     return ". ".join(frasi)
 
@@ -5942,7 +7246,7 @@ def _valida(campo: str, valore, stretto: bool = True):
         if not isinstance(valore, dict):
             raise Errore("errore_valore")
         f = copy.deepcopy(FILTRO_VUOTO)
-        for k in ("priorita", "stato", "area"):
+        for k in ("priorita", "stato", "area", "progetto"):
             x = valore.get(k) or []
 
             f[k] = list(dict.fromkeys(
@@ -6174,7 +7478,8 @@ def esegui_vista(verbo: str, resto: list[str]) -> dict:
             return _esito(TESTI["esito_vista_eliminata"], ["vista-rimetti-tolta", vid], id=vid,
                           azione=TESTI["azione_vista"])
         if verbo == "vista-nome" and len(resto) == 2:
-            vecchio = v.get("nome") or _nome_vista(vid, v)
+            proprio = v.get("nome")
+            vecchio = proprio or _nome_vista(vid, v)
             nuovo = _nome_una_riga(resto[1])
             if not nuovo and not v.get("pronta"):
                 raise Errore("errore_nome_vuoto")
@@ -6191,7 +7496,11 @@ def esegui_vista(verbo: str, resto: list[str]) -> dict:
             _scrivi_vista(dati, vid, v)
             _salva_viste(dati)
 
-            if not v.get("pronta") or vecchio != TESTI.get(f"vista_{v['pronta']}"):
+
+
+
+            pronto_it = _TESTI.get(f"vista_{v.get('pronta')}", ("", ""))[0]
+            if not v.get("pronta") or (proprio and proprio != pronto_it):
                 indietro = vecchio
             else:
                 indietro = ""
@@ -6750,7 +8059,11 @@ def esegui(argv: list[str]) -> dict:
 
 
         era = None
-        if verbo in ("titolo", "descrizione", "area") and len(resto) >= 3 and resto[2] == "--era":
+        if (
+            verbo in ("titolo", "descrizione", "area", "progetto")
+            and len(resto) >= 3
+            and resto[2] == "--era"
+        ):
             if len(resto) != 4:
                 raise Errore("errore_valore")
             era, resto = resto[3], resto[:2]
@@ -6835,6 +8148,12 @@ def esegui(argv: list[str]) -> dict:
             return _verbo_commento_togli(resto[0])
         if verbo == "area" and len(resto) == 2:
             return _verbo_area(resto[0], resto[1], era)
+        if verbo == "progetto" and len(resto) == 2:
+
+            return _verbo_progetto(resto[0], resto[1], era)
+        if verbo == "pulizia" and len(resto) == 2:
+
+            return _verbo_pulizia(resto[0], resto[1])
         if verbo in ("titolo", "descrizione") and len(resto) == 2:
             if verbo == "titolo" and _vuoto(resto[1]):
                 raise Errore("errore_titolo")
@@ -6852,8 +8171,6 @@ def esegui(argv: list[str]) -> dict:
             )
         if verbo in ("elimina", "ripristina") and len(resto) == 1:
             return _verbo_segna(resto[0], verbo, False)
-        if verbo == "importa":
-            return importa()
         return {"ok": False, "errore": TESTI["errore_comando"]}
     except Errore as e:
         out = {"ok": False, "errore": TESTI[e.chiave], "sparita": e.chiave == "errore_sparita"}
@@ -6887,6 +8204,7 @@ def esegui(argv: list[str]) -> dict:
         )
         return {"ok": False, "errore": TESTI[chiave], "sparita": False, "riprova": False,
                 "dettaglio": type(e).__name__}
+
     except Exception as e:  # noqa: BLE001 the app always expects JSON, never a traceback
         return {
             "ok": False,
@@ -6967,68 +8285,6 @@ def json_per_app(risposta) -> bytes:
             return json.dumps(
                 {"ok": False, "errore": TESTI["errore_motore"], "sparita": False}
             ).encode("utf-8")
-
-
-
-
-
-def _pulita(testo: str) -> str:
-    ""
-
-    testo = re.sub(r"^\s*Area:[^·\n]*(?:·\s*)?", "", (testo or "").strip())
-    righe = [r for r in testo.splitlines() if not r.lstrip().startswith("Fonte:")]
-    return re.sub(r"\n{3,}", "\n\n", C._PALLINI.sub("", "\n".join(righe))).strip()
-
-
-def importa() -> dict:
-    ""
-
-    if not C.LISTA:
-        return {"ok": False, "errore": C.TESTI["errore_lista"]}
-    gia = {(t.get("origine") or {}).get("id") for t in _carica().values()}
-    pagina_n, nuove = 0, 0
-    while pagina_n < 20:
-        d = C._api(
-            "GET", f"/list/{C.LISTA}/task?page={pagina_n}&include_closed=false&subtasks=true"
-        )
-        for t in d.get("tasks", []):
-            if t.get("id") in gia:
-                continue
-            prio = (t.get("priority") or {}).get("priority")
-            testo = t.get("text_content") or t.get("description") or ""
-            ms = int(t["due_date"]) if t.get("due_date") else None
-            nata = C._da_ms(int(t["date_created"])) if t.get("date_created") else C._adesso()
-            crea(
-                {
-                    "titolo": C._titolo(t.get("name") or ""),
-                    "descrizione": _pulita(testo),
-                    "priorita": DA_CLICKUP.get(prio, 3),
-                    "scadenza": C._da_ms(ms).strftime("%Y-%m-%d") if ms else None,
-                    "stima": round(int(t["time_estimate"]) / 60000)
-                    if t.get("time_estimate")
-                    else None,
-                    "area": C._area({"name": t.get("name") or "", "description": testo}),
-                    "origine": {
-                        "fonte": "clickup",
-                        "id": t.get("id"),
-                        "url": t.get("url"),
-                        "nome": t.get("name"),
-                        "priorita": prio,
-
-                        "descrizione": testo,
-                    },
-                },
-                da="importa-clickup",
-                quando=nata.isoformat(timespec="seconds"),
-            )
-            nuove += 1
-        if d.get("last_page", True) or not d.get("tasks"):
-            break
-        pagina_n += 1
-    if not nuove:
-        return _esito(TESTI["esito_importate_zero"], importate=0)
-    chiave = "esito_importate_uno" if nuove == 1 else "esito_importate_tanti"
-    return _esito(TESTI[chiave].format(n=numero(nuove)), importate=nuove)
 
 
 if __name__ == "__main__":

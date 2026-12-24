@@ -1,0 +1,17 @@
+{
+ "ENTITY_PATTERNS": [],
+ "CATEGORIE_IN_PIU": {
+  "FUNDRAISING": [
+   "\\bvoce finta\\b"
+  ],
+  "LEGAL": [
+   "\\bvoce finta\\b"
+  ],
+  "PRODUCT": [
+   "\\bvoce finta\\b"
+  ],
+  "STRATEGY": [
+   "\\bvoce finta\\b"
+  ]
+ }
+}

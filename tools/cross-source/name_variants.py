@@ -15,10 +15,17 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sys
 from pathlib import Path
 
 import jellyfish
 from rapidfuzz import fuzz
+
+
+_TOOLS = str(Path(__file__).resolve().parent.parent)
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)
+import dati_propri  # noqa: E402
 
 log = logging.getLogger("sbk.name-variants")
 
@@ -143,9 +150,7 @@ NAME_VARIANTS: dict[str, list[str]] = {
     "Panagiotis": ["Panos", "Takis"],
     "Athanasios": ["Thanasis", "Nassos"],
     "Eleftheria": ["Efthi", "Liberty"],
-    "Eleni": ["Elena", "Lena"],
 
-    "Nataliya": ["Natalia", "Natasha", "Nat"],
     "Aleksandr": ["Alexander", "Alex", "Sasha", "Alessandro"],
     "Dmitri": ["Dima", "Dimitri", "Dmitry"],
     "Natalia": ["Natasha", "Natalya", "Natalie"],
@@ -177,6 +182,36 @@ NAME_VARIANTS: dict[str, list[str]] = {
     "Heinrich": ["Heinz", "Henry", "Enrico"],
     "Maximilian": ["Max", "Massimiliano"],
 }
+
+
+def _con_le_varianti_proprie(base: dict[str, list[str]], proprie) -> dict[str, list[str]]:
+    ""
+
+
+    voci = list(base.items())
+    for p in proprie if isinstance(proprie, list) else []:
+        if not (
+            isinstance(p, dict)
+            and isinstance(p.get("nome"), str)
+            and isinstance(p.get("varianti"), list)
+        ):
+            continue
+        voci = [v for v in voci if v[0] != p["nome"]]
+        dopo = p.get("dopo")
+        i = (
+            0
+            if dopo is None
+            else next((k + 1 for k, (c, _) in enumerate(voci) if c == dopo), len(voci))
+        )
+        voci.insert(i, (p["nome"], [str(v) for v in p["varianti"]]))
+    return dict(voci)
+
+
+
+
+NAME_VARIANTS = _con_le_varianti_proprie(
+    NAME_VARIANTS, dati_propri.carica("name_variants", "VARIANTI_PROPRIE", [], facoltativa=True)
+)
 
 
 
@@ -283,7 +318,6 @@ TOP_SURNAMES = frozenset(
         "grassi",
         "carbone",
         "testa",
-        "ferrari",
         "damato",
         "palmieri",
         "sartori",
@@ -300,6 +334,8 @@ TOP_SURNAMES = frozenset(
         "orlando",
         "riva",
     }
+
+    | set(dati_propri.carica("name_variants", "COGNOMI_IN_PIU", [], facoltativa=True))
 )
 
 MIN_NAME_LENGTH_FOR_FUZZY = 5

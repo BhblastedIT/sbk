@@ -33,6 +33,50 @@ class NonRiparabile(Exception):
     ""
 
 
+
+
+
+PREFISSO_EPISODIO = "ep_"
+
+
+def _e_episodio(entity_id: str) -> bool:
+    return entity_id.startswith(PREFISSO_EPISODIO)
+
+
+def _episodio_dal_tar(tar: Path, episode_id: str) -> tuple[dict, str]:
+    ""
+    trovati: list[str] = []
+    with tarfile.open(tar, "r:gz") as t:
+        for m in t:
+            if m.isfile() and m.name.endswith(f"/{episode_id}.json") and "/episodes/" in m.name:
+                trovati.append(m.name)
+        if not trovati:
+            raise NonRiparabile(f"{episode_id} is not in {tar.name}")
+        trovati.sort(key=lambda n: (n.split("/")[-2] == "unknown", n))
+        f = t.extractfile(trovati[0])
+        if f is None:
+            raise NonRiparabile(f"{episode_id}: the member {trovati[0]} cannot be read")
+        return json.loads(f.read().decode("utf-8")), trovati[0]
+
+
+def _dove_rimettere_l_episodio(membro: str, knowledge_dir: Path) -> Path:
+    ""
+    parti = membro.split("/")
+    dentro = parti[parti.index("episodes") :]
+    if ".." in dentro or "" in dentro:
+        raise NonRiparabile(f"member with a path that cannot be put back: {membro}")
+    return knowledge_dir.joinpath(*dentro)
+
+
+def _riassunto_episodio(d: dict) -> dict:
+    return {
+        "occurred_at": d.get("occurred_at"),
+        "fatti": d.get("n_facts"),
+        "ingested_at": d.get("ingested_at"),
+        "source_file": d.get("source_file"),
+    }
+
+
 def tar_piu_recente(cartelle=CARTELLE_TAR):
     ""
     candidati = [t for c in cartelle if c.exists() for t in c.glob("*.tar.gz")]
@@ -64,8 +108,15 @@ def _riassunto(d: dict) -> dict:
     }
 
 
-def ripara(entity_id: str, *, tar=None, entities_dir=None, applica: bool = False) -> dict:
+def ripara(
+    entity_id: str, *, tar=None, entities_dir=None, knowledge_dir=None, applica: bool = False
+) -> dict:
     ""
+
+
+
+
+
 
 
 
@@ -75,14 +126,26 @@ def ripara(entity_id: str, *, tar=None, entities_dir=None, applica: bool = False
     tar = Path(tar) if tar else tar_piu_recente()
     if not tar or not Path(tar).exists():
         raise NonRiparabile(f"no tar available in {[str(c) for c in CARTELLE_TAR]}")
-    salvato, membro = _dal_tar(Path(tar), entity_id)
-
-    base = Path(entities_dir) if entities_dir else KNOWLEDGE_ENTITIES_DIR
-    tipo = salvato.get("entity_type") or membro.split("/")[-2]
-    vivo_path = base / tipo / f"{entity_id}.json"
+    if _e_episodio(entity_id):
+        salvato, membro = _episodio_dal_tar(Path(tar), entity_id)
+        kb = Path(knowledge_dir) if knowledge_dir else KNOWLEDGE_ENTITIES_DIR.parent
+        vivo_path = _dove_rimettere_l_episodio(membro, kb)
+        altrove = sorted(
+            str(p)
+            for p in (kb / "episodes").glob(f"*/{entity_id}.json")
+            if p.resolve() != vivo_path.resolve()
+        )
+        riassunto = _riassunto_episodio
+    else:
+        salvato, membro = _dal_tar(Path(tar), entity_id)
+        base = Path(entities_dir) if entities_dir else KNOWLEDGE_ENTITIES_DIR
+        tipo = salvato.get("entity_type") or membro.split("/")[-2]
+        vivo_path = base / tipo / f"{entity_id}.json"
+        altrove = []
+        riassunto = _riassunto
     try:
         vivo = json.loads(vivo_path.read_text(encoding="utf-8"))
-        stato_vivo = {"leggibile": True, **_riassunto(vivo)}
+        stato_vivo = {"leggibile": True, **riassunto(vivo)}
     except (OSError, ValueError) as e:
         stato_vivo = {"leggibile": False, "perche": str(e)[:120], "esiste": vivo_path.exists()}
 
@@ -91,12 +154,18 @@ def ripara(entity_id: str, *, tar=None, entities_dir=None, applica: bool = False
         "tar": str(tar),
         "membro": membro,
         "vivo_path": str(vivo_path),
-        "dal_tar": _riassunto(salvato),
+        "dal_tar": riassunto(salvato),
         "vivo": stato_vivo,
         "applicato": False,
     }
+    if altrove:
+        esito["vivo_altrove"] = altrove
     if not applica:
         return esito
+    if altrove:
+        raise NonRiparabile(
+            f"{entity_id} is already in {', '.join(altrove)}: putting it back in {vivo_path} would make a duplicate"
+        )
 
     accantonato = None
     if vivo_path.exists():
@@ -139,6 +208,11 @@ def main() -> int:
     print(f"tar      {esito['tar']}")
     print(f"from tar {esito['dal_tar']}")
     print(f"live     {esito['vivo']}")
+    print(f"dove     {esito['vivo_path']}")
+    if esito.get("vivo_altrove"):
+        print(
+            f"already in {', '.join(esito['vivo_altrove'])}: --apply would make a duplicate and stops"
+        )
     if not a.apply:
         print("\n(dry-run: nothing written)  to restore: --apply")
         return 0

@@ -1,0 +1,12 @@
+[
+ {
+  "filename": "Audio Clip (2026-11-19 08_15_00).m4a",
+  "slug": "audio-clip-2026-11-19-08-15-00",
+  "duration_seconds": 95.0,
+  "duration_minutes": 1.58,
+  "segment_count": 1,
+  "transcript_length": 68,
+  "transcript_path": "{DATO}/voice-memos/transcripts/audio-clip-2026-11-19-08-15-00.json",
+  "status": "transcribed"
+ }
+]

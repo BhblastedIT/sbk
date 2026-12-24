@@ -42,16 +42,33 @@ def _segs():
     ]
 
 
-def test_raw_body_matches_original_speaker_and_drops_embeddingkey():
+def test_raw_body_matches_original_speaker_and_keeps_embeddingkey():
     body, changed = build_patch_body(_segs(), [RenameOp("Speaker 1", "Nomeuno")])
     assert changed == 2
     tr = body["trans_result"]
     assert body["support_mul_summ"] is True
     assert [s["speaker"] for s in tr] == ["Nomeuno", "Speaker 2", "Nomeuno"]
 
-    assert all("embeddingKey" not in s for s in tr)
+
+    assert [s["embeddingKey"] for s in tr] == ["k1", "k2", "k3"]
 
     assert [s["original_speaker"] for s in tr] == ["Speaker 1", "Speaker 2", "Speaker 1"]
+
+
+def test_polish_rinomina_lascia_i_nomi_di_riga():
+
+    segs = _segs() + [
+        {
+            "start_time": 3,
+            "end_time": 4,
+            "content": "d",
+            "speaker": "Nomedue",
+            "original_speaker": "Speaker 1",
+        }
+    ]
+    new, changed = build_polish_segments(segs, [RenameOp("Speaker 1", "Nomeuno")])
+    assert changed == 2
+    assert [s["speaker"] for s in new] == ["Nomeuno", "Speaker 2", "Nomeuno", "Nomedue"]
 
 
 def test_polish_body_keeps_all_fields():

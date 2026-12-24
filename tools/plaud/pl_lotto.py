@@ -26,6 +26,14 @@
 
 
 
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import argparse
@@ -35,16 +43,29 @@ import os
 import random
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from tools.plaud.regole.nomi import OWNER_CANONICO  # noqa: E402
+from tools import dati_propri  # noqa: E402
+from tools import titolare as _titolare  # noqa: E402
+from tools.plaud import pl_conferme as C  # noqa: E402
+from tools.plaud.regole.nomi import DIMINUTIVI, PROV_PLAUD_O_TITOLARE, norm  # noqa: E402
+
+
+
+_MOTORE = str(Path(__file__).resolve().parents[1] / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F  # noqa: E402
 
 DATA = Path(
-    os.environ.get("SBK_DATA") or os.environ.get("SBK_DATA_ROOT") or Path.home() / ".sbk-data"
+    os.environ.get("SBK_DATA")
+    or os.environ.get("SBK_DATA_ROOT")
+    or Path.home() / ".sbk-data"
 ).expanduser()
 RAW = DATA / "plaud" / "raw"
 QUADRO = DATA / "plaud" / "quadro"
@@ -52,9 +73,10 @@ LOTTO = QUADRO / "lotto-verifiche.json"
 CONFERME = QUADRO / "conferme-owner.jsonl"
 PROPOSTE = QUADRO / "proposte.json"
 
-# You, from sbk.config.json "owner" (normalised like the Plaud rules do).
-OWNER = OWNER_CANONICO
+OWNER = dati_propri.carica("sb_plaud", "OWNER", "") or F("il proprietario", "the owner")
 
+
+_NOME_TITOLARE = (dati_propri.carica("sb_plaud", "NOME_OWNER", "").split() or ["the owner"])[0]
 
 MINUTI_MAX_REGISTRAZIONE = 180
 MINUTI_MIN_VOCE = 0.5
@@ -68,13 +90,42 @@ BLOCCHI = [
     ("etichetta Plaud", 6, "Plaud says it is this person. Is that right?"),
 ]
 
-SI = re.compile(r"^(si|sì|ok|giusto|esatto|corretto|è lui|è lei|e' lui|e' lei)\b", re.I)
-NON_SO = re.compile(r"^(non so|non lo so|boh|forse|non ricordo|non saprei)\b", re.I)
-NON_CERA = re.compile(r"non (c'era|c’era|era presente|era li|era lì)", re.I)
-MISTA = re.compile(
-    r"(voce mista|più persone|piu' persone|piu persone|parlano in due|due persone)", re.I
+
+
+ALIAS = dati_propri.carica("pl_lotto", "ALIAS", {})
+
+
+
+
+SOPRANNOMI = dati_propri.carica("pl_lotto", "SOPRANNOMI", {})
+
+_SI = r"(?:s[iì]|ok|okay|giusto|esatto|corretto|certo|confermo)"
+_NO = r"(?:no|nono)"
+_SEP = r"[\s,;]+"
+_PRIMA = rf"(?:(?:{_SI}|{_NO}){_SEP})*(?:ma{_SEP})?"
+SI = re.compile(
+    rf"{_SI}(?:{_SEP}(?:{_SI}|è lui|è lei|proprio lui|proprio lei))*|è lui|è lei|è proprio lui|è proprio lei"
 )
-NO_E = re.compile(r"^(no[,.]?\s*)?(è|e'|é)\s+(.+)$", re.I)
+SONO_IO = re.compile(rf"(?P<pre>(?:(?:{_SI}|{_NO}){_SEP})*)(?:ma{_SEP})?sono io")
+NON_SONO_IO = re.compile(rf"{_PRIMA}non (?:sono io|ero io)")
+NON_SO = re.compile(
+    r"(?:non so|non lo so|boh|forse|non ricordo|non mi ricordo|non saprei)(?: (?:chi è|chi sia|di chi è))?"
+)
+NON_CERA = re.compile(
+    rf"(?:{_NO}{_SEP})?(?:(?P<chi>[^,;]+?)\s+)?non (?:c'era|era presente|era l[iì])(?: proprio)?"
+)
+MISTA = re.compile(
+    rf"(?:{_NO}{_SEP})?(?:(?:è|sono|ci sono|parlano)\s+)?(?:una\s+)?"
+    r"(?:voce mista|mista|misto|pi[uù]'? persone|pi[uù]'? voci|due persone|tre persone|due voci|in due|in tre)"
+)
+NON_PERSONA = re.compile(
+    rf"(?P<pre>(?:(?:{_SI}|{_NO}){_SEP})*)(?P<ma>ma{_SEP})?(?:(?:è|sono)\s+)?(?:solo\s+)?(?P<cosa>[^,;]+)"
+)
+SCELTA = re.compile(r"(?:la |il |scelta )?([1-9])[)°]?")
+NO = re.compile(rf"{_NO}(?:{_SEP}non è(?: lui| lei)?)?|non è lui|non è lei")
+NON_E = re.compile(rf"(?:{_NO}{_SEP})?non è (?P<x>[^,;]+)")
+E_X = re.compile(rf"(?P<pre>(?:(?:{_SI}|{_NO}){_SEP})*)(?P<ma>ma{_SEP})?è (?P<x>[^,;]+)")
+SI_X = re.compile(rf"{_SI}{_SEP}(?P<x>[^,;]+)")
 
 
 
@@ -146,15 +197,8 @@ def _scrivi(p: Path, doc: dict) -> None:
 
 
 def _gia_confermate() -> set[tuple[str, str]]:
-    gia = set()
-    if CONFERME.exists():
-        for line in CONFERME.read_text().splitlines():
-            try:
-                c = json.loads(line)
-                gia.add((c["file_id"], c["slot"]))
-            except (json.JSONDecodeError, KeyError):
-                continue
-    return gia
+    ""
+    return set(C.stato(p=CONFERME)["voci"])
 
 
 def _fascia(f: float, lo: float, hi: float) -> bool:
@@ -213,7 +257,8 @@ def scegli(
 
     metti("seconda voce", [v for v in owner if owner_su.get(v["file_id"], 0) >= 2], 4 * scala)
 
-    altri = [v for v in vv if v["proposta"]["nome"] != OWNER]
+
+    altri = [v for v in vv if v["proposta"]["nome"] != OWNER and not v.get("non_persona")]
     n0 = len(presi)
     metti(
         "altre persone",
@@ -235,7 +280,7 @@ def scegli(
             v
             for v in vv
             if v["classe"] == "nome"
-            and v.get("provenienza") == "Plaud o il proprietario"
+            and v.get("provenienza") == PROV_PLAUD_O_TITOLARE
             and (v.get("minuti") or 0) >= 1
         ],
         6 * scala,
@@ -316,55 +361,233 @@ def nuovo(quante: int) -> None:
     print(f"batch of {len(voci)} items in {LOTTO}", dict(Counter(x["blocco"] for x in voci)))
 
 
-def interpreta(v: dict, testo: str) -> dict | None:
+
+
+
+def nomi_noti() -> dict:
     ""
-    t = testo.strip()
-    proposto = v.get("nome_proposto_norm") or v["nome_proposto"]
-    if NON_SO.match(t):
+
+    noti = {}
+    for v in C.stato(p=CONFERME)["voci"].values():
+        for n in [v["nome"], *v["non_e"]]:
+            if n and not C.non_persona(n):
+                noti.setdefault(norm(n), n)
+    omonimi = set()
+    q = QUADRO / "quadro.json"
+    if q.exists():
+        for r in json.loads(q.read_text()).get("registrazioni") or []:
+            for v in r.get("voci") or []:
+                n = norm(v.get("etichetta"))
+                if v.get("classe") == "nome" and len(n.split()) >= 2:
+                    omonimi.add(n)
+    return {"noti": noti, "omonimi": omonimi}
+
+
+def _pezzi(n: str) -> list[str]:
+    return [DIMINUTIVI.get(t, t) for t in norm(n).split()]
+
+
+def _chiama(t: list[str], nome: str) -> bool:
+    ""
+
+    if len(t) == 1:
+        p = norm(nome).split()
+        return bool(p) and t[0] in (p[0], p[-1])
+    p = _pezzi(nome)
+    return sorted(p) == sorted(t) or (len(t) < len(p) and t in (p[: len(t)], p[-len(t) :]))
+
+
+def riconosci(x: str, v: dict, nomi: dict | None = None) -> str | None:
+    ""
+
+    n = re.sub(r"^(?:il|la|l')\s+", "", norm(x))
+    if not n or C.non_persona(n):
+        return None
+    if n in ALIAS:
+        return ALIAS[n]
+    nomi = nomi or {}
+    mostrati = {norm(m): m for m in (_proposto(v), *(v.get("scelte") or [])) if m}
+    altri = {norm(m): bello(m) for m in v.get("candidati") or [] if norm(m)}
+    altri |= nomi.get("noti") or {}
+    altri |= {norm(m): m for m in (*ALIAS.values(), *SOPRANNOMI.values())}
+    tutti = altri | mostrati
+    if n in tutti and len(n.split()) >= 2:
+        return tutti[n]
+
+    t = n.split() if len(n.split()) == 1 else _pezzi(n)
+    trovati = {m for m in tutti if _chiama(t, m)}
+    if n in SOPRANNOMI:
+        trovati.add(norm(SOPRANNOMI[n]))
+    if len(trovati) != 1:
+        return None
+    solo = trovati.pop()
+    if solo not in mostrati and any(o != solo and _chiama(t, o) for o in nomi.get("omonimi") or ()):
+        return None
+    return tutti[solo]
+
+
+def _proposto(v: dict) -> str:
+    n = norm(v.get("nome_proposto_norm") or v.get("nome_proposto"))
+    if n == OWNER:
+        return bello(OWNER)
+    return v.get("nome_proposto") or bello(v.get("nome_proposto_norm"))
+
+
+def _pulita(testo: str) -> str:
+    testo = unicodedata.normalize("NFC", testo).replace("’", "'")
+    t = re.sub(r"\s+", " ", testo).strip().lower()
+    t = re.sub(r"(?<![a-zàèéìòù])(?:e'|é)(?=\s)", "è", t)
+    return t.strip(" .!?…,;")
+
+
+def interpreta(v: dict, testo: str, nomi: dict | None = None) -> dict | None:
+    ""
+
+    t = _pulita(testo)
+    proposto = _proposto(v)
+    e_owner = norm(proposto) == OWNER
+    if not t:
+        return None
+    if NON_SO.fullmatch(t):
         return {"non_so": True}
-    if MISTA.search(t):
+    if "?" in testo:
+        return None
+    if MISTA.fullmatch(t):
         return {"voce_mista": True}
-    if NON_CERA.search(t):
-        return {"non_e": proposto, "non_c_era": proposto}
-    if re.fullmatch(r"[123]", t) and v.get("scelte"):
-        i = int(t) - 1
-        return {"nome": v["scelte"][i]} if i < len(v["scelte"]) else None
-    if SI.match(t):
-        return {"nome": proposto}
-    m = NO_E.match(t)
-    if m:
-        altro = m.group(3).strip(" .,")
-        return {"non_e": proposto, "nome": altro} if altro else {"non_e": proposto}
-    if re.fullmatch(r"no[.!]?", t, re.I):
-        return {"non_e": proposto}
+    if NON_SONO_IO.fullmatch(t):
+        return {"non_e": bello(OWNER)}
+    if m := SONO_IO.fullmatch(t):
+        si, no = re.search(_SI, m["pre"]), re.search(rf"\b{_NO}\b", m["pre"])
+        if (si and proposto and not e_owner) or (no and e_owner):
+            return None
+        return _nome(bello(OWNER), proposto)
+    if m := NON_CERA.fullmatch(t):
+        chi = (m["chi"] or "").strip()
+        chi = proposto if chi in ("", "lui", "lei") else riconosci(chi, v, nomi)
+        return {"non_e": chi, "non_c_era": chi} if chi and not C.non_persona(chi) else None
+    if m := SCELTA.fullmatch(t):
+        i = int(m[1]) - 1
+        return _proposta_giusta(v["scelte"][i]) if i < len(v.get("scelte") or []) else None
+    if (m := NON_PERSONA.fullmatch(t)) and (cosa := C.non_persona(m["cosa"])):
+        si, no = re.search(_SI, m["pre"]), re.search(rf"\b{_NO}\b", m["pre"])
+        uguale = C.non_persona(proposto) == cosa
+        if (uguale and no) or (not uguale and si and not m["ma"] and proposto):
+            return None
+        return {"non_persona": cosa, **({"fondo": True} if cosa == "rumore" else {})}
+    if SI.fullmatch(t):
+        return _proposta_giusta(proposto)
+    if NO.fullmatch(t):
+        return {"non_e": proposto} if proposto else None
+    if m := NON_E.fullmatch(t):
+        x = riconosci(m["x"], v, nomi)
+        return {"non_e": x} if x else None
+    if m := E_X.fullmatch(t):
+        x = riconosci(m["x"], v, nomi)
+        if not x:
+            return None
+        si, no = re.search(_SI, m["pre"]), re.search(rf"\b{_NO}\b", m["pre"])
+        uguale = norm(x) == norm(proposto)
+        if uguale and (no or m["ma"]):
+            return None
+        if not uguale and si and not m["ma"] and proposto:
+            return None
+        return _nome(x, proposto)
+    if m := SI_X.fullmatch(t):
+        x = riconosci(m["x"], v, nomi)
+        return _nome(x, proposto) if x and norm(x) == norm(proposto) else None
+    if x := riconosci(t, v, nomi):
+        return _nome(x, proposto)
     return None
+
+
+def _proposta_giusta(proposto: str) -> dict | None:
+    ""
+    if not proposto:
+        return None
+    cosa = C.non_persona(proposto)
+    if cosa:
+        return {"non_persona": cosa, **({"fondo": True} if cosa == "rumore" else {})}
+    return {"nome": proposto}
+
+
+def _nome(x: str, proposto: str) -> dict:
+    if not proposto or norm(x) == norm(proposto):
+        return {"nome": x}
+    return {"non_e": proposto, "nome": x}
 
 
 def risposta(n: int, testo: str) -> dict | None:
     lotto = json.loads(LOTTO.read_text())
     v = next(x for x in lotto["voci"] if x["n"] == n)
-    conf = interpreta(v, testo)
+    da = f"lotto-{lotto['creato'][:10]}-voce-{n}"
+    conf = interpreta(v, testo, nomi_noti())
     if conf is None:
-        print(f"I don't understand «{testo}» for item {n}: nothing recorded")
+        libera = C.aggiungi_libera(testo, via="chat", da=da, file_id=v["file_id"], slot=v["slot"], p=CONFERME)
+        v["risposta"] = testo.strip()
+        _scrivi(LOTTO, lotto)
+        print(f"I do not understand “{testo}” for item {n}: kept whole, to be understood ({libera['id']})")
         return None
-    riga = {
-        "file_id": v["file_id"],
-        "slot": v["slot"],
-        **conf,
-        "quando": dt.date.today().isoformat(),
-        "fonte": f"you, verification batch of {lotto['creato'][:10]}, item {n} ({v.get('blocco', '')}): «{testo.strip()}»",
-    }
-    with CONFERME.open("a") as f:
-        f.write(json.dumps(riga, ensure_ascii=False) + "\n")
+    [riga] = C.aggiungi(
+        [
+            {
+                "file_id": v["file_id"],
+                "slot": v["slot"],
+                **conf,
+                "via": "chat",
+                "da": da,
+                "testo": testo,
+                "fonte": F(
+                    f"{_titolare.T.it.Nome}, lotto di verifiche del {lotto['creato'][:10]}, voce {n} ({v.get('blocco', '')}): «{testo.strip()}»",
+                    f"{_titolare.T.en.Nome}, verification batch of {lotto['creato'][:10]}, item {n} ({v.get('blocco', '')}): «{testo.strip()}»",
+                ),
+            }
+        ],
+        p=CONFERME,
+    )
     v["risposta"] = testo.strip()
     _scrivi(LOTTO, lotto)
     print("recorded", riga)
     return riga
 
 
-def main() -> int:
+
+
+
+def trova_voce(file_id: str, slot: str) -> tuple[str, str]:
+    ""
+    q = QUADRO / "quadro.json"
+    if not q.exists():
+        raise C.RigaNonValida("the quadro is not there, I cannot check that the voice exists")
+    regs = [r for r in json.loads(q.read_text())["registrazioni"] if r["id"].startswith(file_id)]
+    if len(file_id) < 8 or len(regs) != 1:
+        raise C.RigaNonValida(f"{len(regs)} recordings start with «{file_id}», one is needed (at least 8 characters)")
+    voci = [v["voce"] for v in regs[0].get("voci") or []]
+    if slot not in voci:
+        raise C.RigaNonValida(
+            F(
+                f"{regs[0]['id'][:8]} non ha la voce «{slot}», ha {', '.join(voci) or 'nessuna voce'}",
+                f"{regs[0]['id'][:8]} has no voice '{slot}', it has {', '.join(voci) or 'no voices'}",
+            )
+        )
+    return regs[0]["id"], slot
+
+
+def conferma(file_id: str, slot: str, campi: dict, *, fonte: str, testo: str = "", domanda: str = "", via: str = "chat") -> dict:
+    fid, slot = trova_voce(file_id, slot)
+    detto = testo or " ".join(re.findall(r"«([^»]+)»", fonte)) or fonte
+    [riga] = C.aggiungi(
+        [{"file_id": fid, "slot": slot, **campi, "via": via, "da": domanda, "testo": detto, "fonte": fonte}],
+        p=CONFERME,
+    )
+    return riga
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        description=((__doc__ or "").strip().splitlines() or ["Plaud check batch"])[0]
+        description=F(
+            (__doc__ or "").partition("\n")[0],
+            "Plaud check batch: pick voices for you to confirm (--new) and record your answer to one of them (--answer N TEXT).",
+        )
     )
     ap.add_argument(
         "--new", dest="nuovo", action="store_true", help="pick a new batch of voices to confirm"
@@ -388,11 +611,58 @@ def main() -> int:
     ap.add_argument("--nuovo", dest="nuovo", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--quante", dest="quante", type=int, help=argparse.SUPPRESS)
     ap.add_argument("--risposta", dest="risposta", nargs=2, help=argparse.SUPPRESS)
-    a = ap.parse_args()
+    ap.add_argument("--conferma", nargs=2, metavar=("FILE_ID", "SLOT"))
+    ap.add_argument("--nome")
+    ap.add_argument("--non-e", dest="non_e")
+    ap.add_argument("--non-cera", dest="non_c_era")
+    ap.add_argument("--mista", dest="voce_mista", action="store_true")
+    ap.add_argument("--fondo", action="store_true")
+    ap.add_argument("--cameriere", action="store_true")
+    ap.add_argument("--non-so", dest="non_so", action="store_true")
+    ap.add_argument("--nota")
+    ap.add_argument(
+        "--fonte",
+        help=F(
+            f"da dove viene, con le parole {_titolare.T.it.di} fra «»",
+            "where it comes from, with your words in quotes",
+        ),
+    )
+    ap.add_argument(
+        "--testo",
+        default="",
+        help=F(
+            f"le parole {_titolare.T.it.di}, se non sono già in --fonte",
+            "your words, if they are not already in --fonte",
+        ),
+    )
+    ap.add_argument("--domanda", default="", help="id of the question or of the free answer")
+    ap.add_argument("--via", choices=C.VIE, default="chat")
+    ap.add_argument("--ritira", metavar="ID_RIGA")
+    a = ap.parse_args(argv)
     if a.nuovo:
         nuovo(a.quante)
     if a.risposta:
-        risposta(int(a.risposta[0]), a.risposta[1])
+        try:
+            risposta(int(a.risposta[0]), a.risposta[1])
+        except C.RigaNonValida as e:
+            print(f"refused, {e}. I did not write anything.", file=sys.stderr)
+            return 2
+    if a.conferma or a.ritira:
+        if not a.fonte:
+            ap.error("--fonte is needed, where the answer comes from")
+        campi = {k: getattr(a, k) for k in ("nome", "non_e", "non_c_era", "voce_mista", "fondo", "non_so", "nota") if getattr(a, k)}
+        if a.cameriere:
+            campi["non_persona"] = "cameriere"
+        if a.non_c_era and not a.non_e:
+            campi["non_e"] = a.non_c_era
+        try:
+            if a.conferma:
+                print("registrata", json.dumps(conferma(*a.conferma, campi, fonte=a.fonte, testo=a.testo, domanda=a.domanda, via=a.via), ensure_ascii=False))
+            else:
+                print("ritirata", json.dumps(C.ritira(a.ritira, via=a.via, testo=a.testo or a.fonte, da=a.domanda, p=CONFERME), ensure_ascii=False))
+        except C.RigaNonValida as e:
+            print(f"refused, {e}. I did not write anything.", file=sys.stderr)
+            return 2
     return 0
 
 

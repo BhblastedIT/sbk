@@ -6,7 +6,6 @@ with an edit tracker (--force downloads everything again).
 import argparse
 import json
 import logging
-import os
 import sys
 import threading
 import time
@@ -21,7 +20,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-NOTION_TOKEN = os.environ.get("NOTION_TOKEN")
+_TOOLS_DIR = Path(__file__).resolve().parent.parent
+if str(_TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TOOLS_DIR))
+from secrets_adapter import chiave_con_ripiego  # noqa: E402
+
+
+NOTION_TOKEN = chiave_con_ripiego("NOTION_TOKEN")
 
 
 def _richiedi_token() -> None:
@@ -33,9 +38,8 @@ def _richiedi_token() -> None:
         )
 
 
-_TOOLS_DIR = Path(__file__).resolve().parent.parent
-if str(_TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_DIR))
+import dati_propri  # noqa: E402
+
 from sbk_config import DATA_ROOT, get_last_run, mark_last_run  # noqa: E402
 
 NOTION_VERSION = "2022-06-28"
@@ -45,9 +49,8 @@ OUTPUT_DIR = DATA_ROOT / "notion"
 INDEX_PATH = OUTPUT_DIR / "notion-index.json"
 
 
-SKIP_DB_IDS = {
-    "00000000-0000-0000-0000-000000000000",
-}
+
+SKIP_DB_IDS = set(dati_propri.carica("no-l0-download", "SKIP_DB_IDS", []))
 
 
 REQUEST_DELAY = 0.4

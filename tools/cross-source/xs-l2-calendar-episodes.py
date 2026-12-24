@@ -20,10 +20,16 @@ if str(_TOOLS_DIR) not in sys.path:
 
 from episode_schema import (  # noqa: E402
     Participant,  # noqa: E402
+    anno_di,
+    copie_episodio,
     episode_id_for,
     episode_to_dict,
+    indice_episodi,
     make_episode,
     participant_to_dict,
+    percorso_episodio,
+    togli_i_doppioni,
+    togli_le_altre_copie,
 )
 
 from sbk_config import DATA_ROOT, safe_write_json  # noqa: E402
@@ -60,21 +66,26 @@ def build_email_index() -> tuple[dict[str, str], dict[str, str]]:
 
 
 def _year_of(occurred_at: str | None) -> str:
-    if occurred_at and len(occurred_at) >= 4 and occurred_at[:4].isdigit():
-        return occurred_at[:4]
-    return "unknown"
+    return anno_di(occurred_at)
 
 
-def _episode_path(episode_id: str, occurred_at: str | None) -> Path:
-    return EPISODES_DIR / _year_of(occurred_at) / f"{episode_id}.json"
+def _episode_path(
+    episode_id: str, occurred_at: str | None, indice: dict[str, list[str]] | None = None
+) -> Path:
+    ""
+
+    return percorso_episodio(episode_id, occurred_at, EPISODES_DIR, indice)
 
 
 def run(dry_run: bool) -> dict:
     email2pid, pid2name = build_email_index()
     log.info("Index email->person_id: %d", len(email2pid))
+    indice = indice_episodi(EPISODES_DIR)
 
     created = 0
     updated = 0
+    spostati = 0
+    doppioni_tolti = 0
     parts_added = 0
     seen_events = 0
     illeggibili: list[str] = []
@@ -103,18 +114,39 @@ def run(dry_run: bool) -> dict:
                 continue
 
             eid = episode_id_for("calendar_event", ev_id)
-            path = _episode_path(eid, occurred)
+            path = _episode_path(eid, occurred, indice)
+            sorgente = (
+                path
+                if path.exists()
+                else next((p for p in copie_episodio(eid, EPISODES_DIR, indice) if p != path), None)
+            )
 
-            if path.exists():
+            if sorgente is not None:
 
 
 
                 try:
-                    d = json.loads(path.read_text(encoding="utf-8"))
+                    d = json.loads(sorgente.read_text(encoding="utf-8"))
                 except (OSError, ValueError) as e:
-                    illeggibili.append(str(path))
-                    log.error("  unreadable episode, skipped: %s (%s)", path, type(e).__name__)
+                    illeggibili.append(str(sorgente))
+                    log.error(
+                        "  unreadable episode, skipped: %s (%s)", sorgente, type(e).__name__
+                    )
                     continue
+                if sorgente != path:
+
+                    if not d.get("occurred_at"):
+                        d["occurred_at"] = occurred
+                    spostati += 1
+                    if not dry_run:
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        safe_write_json(path, d, indent=1, ensure_ascii=False)
+                        togli_le_altre_copie(eid, path, EPISODES_DIR, indice)
+                elif not dry_run:
+
+                    doppioni_tolti += len(togli_i_doppioni(eid, path, EPISODES_DIR, indice))
+                elif len(copie_episodio(eid, EPISODES_DIR, indice)) > 1:
+                    doppioni_tolti += 1
                 by_pid = {p.get("person_id") for p in d.get("participants", [])}
                 new = [pid for pid in resolved_pids if pid not in by_pid]
                 if not new:
@@ -145,12 +177,16 @@ def run(dry_run: bool) -> dict:
                 parts_added += len(resolved_pids)
                 created += 1
                 if not dry_run:
+                    path.parent.mkdir(parents=True, exist_ok=True)
                     safe_write_json(path, episode_to_dict(ep), indent=1, ensure_ascii=False)
+                    indice[eid] = [path.parent.name]
 
     return {
         "seen_events": seen_events,
         "created": created,
         "updated": updated,
+        "spostati": spostati,
+        "doppioni_tolti": doppioni_tolti,
         "parts_added": parts_added,
         "illeggibili": illeggibili,
     }
@@ -176,6 +212,7 @@ def main() -> None:
     log.info("  Events seen:                %d", res["seen_events"])
     log.info("  Calendar episodes created:  %d", res["created"])
     log.info("  Episodes updated:           %d", res["updated"])
+    log.info("  Episodes moved to their year: %d", res["spostati"])
     log.info("  Participant 'attended':     %d", res["parts_added"])
     if res["illeggibili"]:
         log.error(

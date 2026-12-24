@@ -18,7 +18,7 @@ from pathlib import Path
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
-
+import dati_propri  # noqa: E402
 import pandas as pd
 
 from sbk_config import (
@@ -29,7 +29,6 @@ from sbk_config import (
     SLACK_DIR,
     TACTIQ_DIR,
     safe_write_json,
-    user_cfg,
 )
 
 log = logging.getLogger("xs-l2-sqi")
@@ -86,15 +85,8 @@ _NOISE_LOCAL_PATTERNS = {
 }
 
 
-# Your own Slack user id: slack.own_user_id in sbk.config.json (the same key the monitor
-# and tools/slack_auth.py read). Empty = your participation in channels is not scored.
-# This step stays offline, so it does not ask Slack (auth.test) when the key is empty.
-_own_slack = user_cfg("slack.own_user_id", "") or ""
-OWNER_SLACK_IDS = {
-    str(s).strip().lower()
-    for s in (_own_slack if isinstance(_own_slack, list) else [_own_slack])
-    if str(s).strip()
-}
+
+OWNER_SLACK_IDS = set(dati_propri.carica("xs-l2-signal-quality", "OWNER_SLACK_IDS", []))
 
 
 

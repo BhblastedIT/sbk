@@ -73,6 +73,8 @@ if str(QUI) not in sys.path:
 import sb_attivita as A  # noqa: E402
 import sb_cose as C  # noqa: E402
 import sb_own_claude  # noqa: E402
+from sb_forma import elenco, virgolette  # noqa: E402
+from sb_lingua import Coppie, F, L, scegli  # noqa: E402
 
 VENV = ROOT / ".venv" / "bin" / "python"
 ISTRUZIONI = QUI / "attivita" / "SESSIONE-VOCE.md"
@@ -107,18 +109,28 @@ TESTO_MAX = 20_000
 
 RILEGGI_S = 5
 
-STATI = {
-    "in_trascrizione": ("Transcribing it", False),
-    "aspetta_memoria": ("I'll transcribe it as soon as the Mac has free memory", False),
-    "da_verificare": ("I'm not sure I understood", True),
-    "in_coda": ("Waiting for the previous request to finish", False),
-    "in_elaborazione": ("Working on it", False),
-    "fatta": ("Done", True),
-    "ti_chiede": ("I have a question for you", True),
-    "non_riuscita": ("It didn't succeed", True),
+_STATI: Coppie = {
+    "in_trascrizione": (("Lo sto trascrivendo", "Transcribing it"), False),
+    "aspetta_memoria": (
+        (
+            "Lo trascrivo appena il Mac ha memoria libera",
+            "I'll transcribe it as soon as the Mac has free memory",
+        ),
+        False,
+    ),
+    "da_verificare": (("Non sono sicuro di aver capito", "I'm not sure I understood"), True),
+    "in_coda": (
+        ("Aspetta che finisca la richiesta di prima", "Waiting for the previous request to finish"),
+        False,
+    ),
+    "in_elaborazione": (("Ci sto lavorando", "Working on it"), False),
+    "fatta": (("Fatta", "Done"), True),
+    "ti_chiede": (("Ho una domanda per te", "I have a question for you"), True),
+    "non_riuscita": (("Non è riuscita", "It didn't succeed"), True),
 
-    "non_si_puo": ("I can't do this yet", True),
+    "non_si_puo": (("Questo non lo so ancora fare", "I can't do this yet"), True),
 }
+STATI = scegli(_STATI)
 
 SOGLIA = int(os.environ.get("SB_VOCE_SOGLIA") or 5)
 
@@ -146,7 +158,7 @@ VERBI_PROPOSTA = (
     "vista-imposta",
 )
 
-TESTI = {
+_TESTI: Coppie = {
     "stato_in_trascrizione": STATI["in_trascrizione"][0],
     "stato_aspetta_memoria": STATI["aspetta_memoria"][0],
     "stato_da_verificare": STATI["da_verificare"][0],
@@ -156,8 +168,8 @@ TESTI = {
     "stato_ti_chiede": STATI["ti_chiede"][0],
     "stato_non_riuscita": STATI["non_riuscita"][0],
     "stato_non_si_puo": STATI["non_si_puo"][0],
-    "stato_da_confermare": "To confirm",
-    "stato_sconosciuto": "I don't know where it stands",
+    "stato_da_confermare": ("Da confermare", "To confirm"),
+    "stato_sconosciuto": ("Non so a che punto è", "I don't know where it stands"),
 
 
     **{
@@ -175,129 +187,271 @@ TESTI = {
             "lavoro_da_minuti",
         )
     },
-    "da_confermare_aiuto": "Before doing it I need your yes. If it's right confirm it, otherwise correct the request.",
-    "proposta_riga": "«{titolo}» {cosa}",
-    "proposta_altre": "and {n} more",
-    "proposta_altra": "and one more",
-    "quando_alle": "{giorno} at {ora}",
-    "proposta_perde": "The current description «{testo}» will be lost",
-    "gia_fatto_uno": "Before asking you I already made one change, you see it below.",
-    "gia_fatto_tanti": "Before asking you I already made {n} changes, you see them below.",
-    "non_si_puo_senza_perche": "I can't do this by voice yet.",
-    "ricevuta_si": "OK, I'll do it.",
-    "stato_annullata": "Cancelled",
-    "ricevuta_audio": "I heard you. I'll transcribe it and then work on it, here I'll tell you what I did.",
-    "ricevuta_testo": "Got it. I'll work on it and here I'll tell you what I did.",
+    "da_confermare_aiuto": (
+        "Prima di farlo mi serve il tuo sì. Se è giusto confermalo, se no correggi la richiesta.",
+        "Before doing it I need your yes. If it's right confirm it, otherwise correct the request.",
+    ),
+    "proposta_riga": ("«{titolo}» {cosa}", "“{titolo}” {cosa}"),
+    "proposta_altre": ("e altre {n}", "and {n} more"),
+    "proposta_altra": ("e un'altra", "and one more"),
+    "quando_alle": ("{giorno} alle {ora}", "{giorno} at {ora}"),
+    "proposta_perde": (
+        "Si perde la descrizione di adesso «{testo}»",
+        "The current description “{testo}” will be lost",
+    ),
+    "gia_fatto_uno": (
+        "Prima di chiedertelo ho già fatto un cambio, lo vedi qui sotto.",
+        "Before asking you I already made one change, you see it below.",
+    ),
+    "gia_fatto_tanti": (
+        "Prima di chiedertelo ho già fatto {n} cambi, li vedi qui sotto.",
+        "Before asking you I already made {n} changes, you see them below.",
+    ),
+    "non_si_puo_senza_perche": (
+        "Questa cosa a voce non la so ancora fare.",
+        "I can't do this by voice yet.",
+    ),
+    "ricevuta_si": ("Va bene, lo faccio.", "OK, I'll do it."),
+    "stato_annullata": ("Annullata", "Cancelled"),
+    "ricevuta_audio": (
+        "Ti ho sentito. Lo trascrivo e poi ci lavoro, qui ti dico cosa ho fatto.",
+        "I heard you. I'll transcribe it and then work on it, here I'll tell you what I did.",
+    ),
+    "ricevuta_testo": (
+        "Ricevuto. Ci lavoro e qui ti dico cosa ho fatto.",
+        "Got it. I'll work on it and here I'll tell you what I did.",
+    ),
 
-    "ricevuta_gia": "I'd already received this request, I'm working on it.",
-    "ricevuta_conferma": "OK, I'll work on it with these words.",
-    "ricevuta_riprova": "Retrying.",
-    "titolo_sezione": "Voice requests",
-    "aiuto_sezione": "What you asked by voice or wrote here. A session reads it, acts on the tasks and leaves you the answer.",
-    "vuoto": "You haven't asked anything by voice yet.",
-    "ho_sentito": "I heard «{testo}»",
-    "hai_scritto": "You wrote «{testo}»",
-    "dubbio_corta": "I heard little speech.",
-    "dubbio_lingua": "I'm not sure of the language.",
-    "dubbio_parole": "I guessed at several words.",
-    "senza_parlato": "I heard no words in the audio.",
-    "da_verificare_aiuto": "Before acting check above. If it's right confirm it, otherwise correct it.",
-    "conferma": "It's right, go ahead",
-    "correggi": "Correct",
-    "riprova": "Retry",
-    "ascolta": "Listen",
-    "annulla": "Undo everything",
-    "aiuto_annulla": "Restores all the tasks this request touched to how they were.",
-    "rispondi": "Reply",
-    "aiuto_rispondi": "Your reply goes to the same request, with the earlier question.",
-    "nessun_gesto": "I didn't change anything.",
-    "gesto_nuova": "Added «{titolo}»",
-    "gesto_fatta": "Marked done «{titolo}»",
-    "gesto_riaperta": "Reopened «{titolo}»",
-    "gesto_stato": "«{titolo}» now has status {valore}",
-    "gesto_priorita": "«{titolo}» is now {valore}",
-    "gesto_data": "«{titolo}» is now due {valore}",
-    "gesto_data_tolta": "Removed the date from «{titolo}»",
-    "gesto_stima": "«{titolo}» now has an estimated time of {valore}",
-    "gesto_stima_tolta": "Removed the estimated time from «{titolo}»",
-    "gesto_titolo": "New title «{titolo}»",
-    "gesto_descrizione": "Changed the description of «{titolo}»",
-    "gesto_descrizione_aggiunta": "In «{titolo}» I added «{testo}»",
-    "gesto_area": "«{titolo}» is now in {valore}",
-    "gesto_elimina": "Deleted «{titolo}»",
-    "gesto_ripristina": "Put back in the list «{titolo}»",
-    "gesto_altro": "Changed «{titolo}»",
-    "motivo_ricetta": "I can't find audio transcription on the Mac. Write the request instead of saying it.",
+    "ricevuta_gia": (
+        "Questa richiesta l'avevo già ricevuta, ci sto lavorando.",
+        "I'd already received this request, I'm working on it.",
+    ),
+    "ricevuta_conferma": (
+        "Va bene, ci lavoro con queste parole.",
+        "OK, I'll work on it with these words.",
+    ),
+    "ricevuta_riprova": ("Riprovo.", "Retrying."),
+    "titolo_sezione": ("Richieste a voce", "Voice requests"),
+    "aiuto_sezione": (
+        "Quello che hai chiesto a voce o scritto qui. Una sessione lo legge, agisce sulle task e ti lascia la risposta.",
+        "What you asked by voice or wrote here. A session reads it, acts on the tasks and leaves you the answer.",
+    ),
+    "vuoto": ("Non hai ancora chiesto niente a voce.", "You haven't asked anything by voice yet."),
+    "ho_sentito": ("Ho sentito «{testo}»", "I heard “{testo}”"),
+    "hai_scritto": ("Hai scritto «{testo}»", "You wrote “{testo}”"),
+    "dubbio_corta": ("Ho sentito poca voce.", "I heard little speech."),
+    "dubbio_lingua": ("Non sono sicuro della lingua.", "I'm not sure of the language."),
+    "dubbio_parole": ("Diverse parole le ho indovinate.", "I guessed at several words."),
+    "senza_parlato": ("Nell'audio non ho sentito parole.", "I heard no words in the audio."),
+    "da_verificare_aiuto": (
+        "Prima di agire controlla qui sopra. Se è giusto confermalo, se no correggilo.",
+        "Before acting check above. If it's right confirm it, otherwise correct it.",
+    ),
+    "conferma": ("È giusto, procedi", "It's right, go ahead"),
+    "correggi": ("Correggi", "Correct"),
+    "riprova": ("Riprova", "Retry"),
+    "ascolta": ("Ascolta", "Listen"),
+    "annulla": ("Annulla tutto", "Undo everything"),
+    "aiuto_annulla": (
+        "Rimette com'erano tutte le task che questa richiesta ha toccato.",
+        "Restores all the tasks this request touched to how they were.",
+    ),
+    "rispondi": ("Rispondi", "Reply"),
+    "aiuto_rispondi": (
+        "La tua risposta va alla stessa richiesta, con la domanda di prima.",
+        "Your reply goes to the same request, with the earlier question.",
+    ),
+    "nessun_gesto": ("Non ho cambiato niente.", "I didn't change anything."),
+    "gesto_nuova": ("Aggiunta «{titolo}»", "Added “{titolo}”"),
+    "gesto_fatta": ("Segnata fatta «{titolo}»", "Marked done “{titolo}”"),
+    "gesto_riaperta": ("Riaperta «{titolo}»", "Reopened “{titolo}”"),
+    "gesto_stato": ("«{titolo}» ora ha lo stato {valore}", "“{titolo}” now has status {valore}"),
+    "gesto_priorita": ("«{titolo}» ora è {valore}", "“{titolo}” is now {valore}"),
+    "gesto_data": ("«{titolo}» ora scade {valore}", "“{titolo}” is now due {valore}"),
+    "gesto_data_tolta": ("Tolta la data a «{titolo}»", "Removed the date from “{titolo}”"),
+    "gesto_stima": (
+        "«{titolo}» ora ha un tempo stimato di {valore}",
+        "“{titolo}” now has an estimated time of {valore}",
+    ),
+    "gesto_stima_tolta": (
+        "Tolto il tempo stimato a «{titolo}»",
+        "Removed the estimated time from “{titolo}”",
+    ),
+    "gesto_titolo": ("Nuovo titolo «{titolo}»", "New title “{titolo}”"),
+    "gesto_descrizione": (
+        "Cambiata la descrizione di «{titolo}»",
+        "Changed the description of “{titolo}”",
+    ),
+    "gesto_descrizione_aggiunta": (
+        "In «{titolo}» ho aggiunto «{testo}»",
+        "In “{titolo}” I added “{testo}”",
+    ),
+    "gesto_area": ("«{titolo}» ora è in {valore}", "“{titolo}” is now in {valore}"),
+    "gesto_elimina": ("Eliminata «{titolo}»", "Deleted “{titolo}”"),
+    "gesto_ripristina": ("Rimessa nella lista «{titolo}»", "Put back in the list “{titolo}”"),
+    "gesto_altro": ("Cambiata «{titolo}»", "Changed “{titolo}”"),
+    "motivo_ricetta": (
+        "Sul Mac non trovo la trascrizione degli audio. Scrivi la richiesta invece di dirla.",
+        "I can't find audio transcription on the Mac. Write the request instead of saying it.",
+    ),
 
-    "motivo_ricetta_commento": "I can't find audio transcription on the Mac. Write the comment instead of saying it.",
-    "motivo_audio": "I couldn't read the audio. Try saying it again, or write it.",
-    "motivo_whisper": "Transcription failed. Try again, or write it.",
-    "motivo_memoria": "The Mac had no free memory to transcribe it. Try again later, or write it.",
-    "motivo_memoria_sessione": "The Mac had no free memory to run the session. Press Retry later.",
+    "motivo_ricetta_commento": (
+        "Sul Mac non trovo la trascrizione degli audio. Scrivi il commento invece di dirlo.",
+        "I can't find audio transcription on the Mac. Write the comment instead of saying it.",
+    ),
+    "motivo_audio": (
+        "Non sono riuscito a leggere l'audio. Riprova a dirlo, oppure scrivilo.",
+        "I couldn't read the audio. Try saying it again, or write it.",
+    ),
+    "motivo_whisper": (
+        "La trascrizione non è riuscita. Riprova, oppure scrivilo.",
+        "Transcription failed. Try again, or write it.",
+    ),
+    "motivo_memoria": (
+        "Il Mac non ha avuto memoria libera per trascriverlo. Riprova fra un po', oppure scrivilo.",
+        "The Mac had no free memory to transcribe it. Try again later, or write it.",
+    ),
+    "motivo_memoria_sessione": (
+        "Il Mac non ha avuto memoria libera per farci lavorare la sessione. Premi Riprova fra un po'.",
+        "The Mac had no free memory to run the session. Press Retry later.",
+    ),
     "motivo_spento": sb_own_claude.OFF_MESSAGE.format(what="what you dictated or wrote and your task list"),
     "motivo_claude_manca": sb_own_claude.MISSING_MESSAGE,
-    "motivo_senza_esito": "The session closed without telling me what it did.",
-    "motivo_tempo": "The session took too long and was stopped.",
-    "motivo_processo": "The work stopped halfway. Press Retry.",
-    "motivo_proposta_storta": "I wanted to ask you for confirmation, but I couldn't prepare it properly. Press Retry.",
-    "motivo_gesti_diversi": "The session says it did things I can't find among the changes. Look at the actions below.",
-    "errore_audio": "I can't find the audio to send.",
-    "errore_testo": "Write what you want me to do.",
-    "errore_sparita": "This request no longer exists.",
-    "errore_dentro": "A voice request doesn't start another one.",
-    "errore_non_da_verificare": "This request isn't awaiting a confirmation.",
-    "errore_non_riprova": "This request isn't stuck, no need to retry.",
-    "errore_in_corso": "I'm still working on it. Undo when I'm done.",
-    "errore_gia_annullata": "You already undid this request.",
+    "motivo_senza_esito": (
+        "La sessione si è chiusa senza dirmi cosa ha fatto.",
+        "The session closed without telling me what it did.",
+    ),
+    "motivo_tempo": (
+        "La sessione ci ha messo troppo ed è stata fermata.",
+        "The session took too long and was stopped.",
+    ),
+    "motivo_processo": (
+        "Il lavoro si è fermato a metà. Premi Riprova.",
+        "The work stopped halfway. Press Retry.",
+    ),
+    "motivo_proposta_storta": (
+        "Volevo chiederti una conferma, ma non sono riuscito a prepararla bene. Premi Riprova.",
+        "I wanted to ask you for confirmation, but I couldn't prepare it properly. Press Retry.",
+    ),
+    "motivo_gesti_diversi": (
+        "La sessione dice di aver fatto cose che non trovo fra i cambi. Guarda i gesti qui sotto.",
+        "The session says it did things I can't find among the changes. Look at the actions below.",
+    ),
+    "errore_audio": ("Non trovo l'audio da mandare.", "I can't find the audio to send."),
+    "errore_testo": ("Scrivi cosa vuoi che faccia.", "Write what you want me to do."),
+    "errore_sparita": ("Questa richiesta non c'è più.", "This request no longer exists."),
+    "errore_dentro": (
+        "Una richiesta a voce non ne fa partire un'altra.",
+        "A voice request doesn't start another one.",
+    ),
+    "errore_non_da_verificare": (
+        "Questa richiesta non aspetta una conferma.",
+        "This request isn't awaiting a confirmation.",
+    ),
+    "errore_non_riprova": (
+        "Questa richiesta non è ferma, non serve riprovare.",
+        "This request isn't stuck, no need to retry.",
+    ),
+    "errore_in_corso": (
+        "Ci sto ancora lavorando. Annulla quando ho finito.",
+        "I'm still working on it. Undo when I'm done.",
+    ),
+    "errore_gia_annullata": (
+        "Questa richiesta l'hai già annullata.",
+        "You already undid this request.",
+    ),
 
-    "errore_annullata_non_riparte": "You undid this request. If you still need it, ask again.",
+    "errore_annullata_non_riparte": (
+        "Questa richiesta l'hai annullata. Se ti serve ancora, chiedila di nuovo.",
+        "You undid this request. If you still need it, ask again.",
+    ),
 
-    "errore_testo_lungo": "It's too long for one request. Write it shorter, or split it into several requests.",
-    "errore_comando": "I can't make this change.",
-    "errore_motore": "Something didn't respond as it should. Try again.",
-    "annullato_zero": "There was nothing to restore.",
+    "errore_testo_lungo": (
+        "È troppo lungo per una richiesta. Scrivilo più corto, o dividilo in più richieste.",
+        "It's too long for one request. Write it shorter, or split it into several requests.",
+    ),
+    "errore_comando": ("Questo cambio non lo so fare.", "I can't make this change."),
+    "errore_motore": (
+        "Qualcosa non ha risposto come doveva. Riprova.",
+        "Something didn't respond as it should. Try again.",
+    ),
+    "annullato_zero": ("Non c'era niente da rimettere com'era.", "There was nothing to restore."),
 
-    "annullato_niente_dopo_una": "I restored nothing, you changed «{titolo}» afterwards.",
-    "annullato_niente_dopo_tante": "I restored nothing, you changed {titoli} afterwards.",
-    "annullato_in_parte_una": "{fatto} What you changed afterwards in «{titolo}» I left as is.",
-    "annullato_in_parte_tante": "{fatto} What you changed afterwards in {titoli} I left as is.",
-    "saltata_in_parte": "«{titolo}» I only partly restored, the rest you changed afterwards.",
-    "annullato_uno": "I restored one task.",
-    "annullato_tanti": "I restored {n} tasks.",
-    "saltata": "«{titolo}» I didn't touch, you changed it afterwards.",
+    "annullato_niente_dopo_una": (
+        "Non ho rimesso niente, «{titolo}» l'hai cambiata tu dopo.",
+        "I restored nothing because you changed “{titolo}” afterwards.",
+    ),
+    "annullato_niente_dopo_tante": (
+        "Non ho rimesso niente, {titoli} le hai cambiate tu dopo.",
+        "I restored nothing because you changed {titoli} afterwards.",
+    ),
+    "annullato_in_parte_una": (
+        "{fatto} Quello che hai cambiato tu dopo in «{titolo}» l'ho lasciato così.",
+        "{fatto} I left what you changed afterwards in “{titolo}” as it is.",
+    ),
+    "annullato_in_parte_tante": (
+        "{fatto} Quello che hai cambiato tu dopo in {titoli} l'ho lasciato così.",
+        "{fatto} I left what you changed afterwards in {titoli} as it is.",
+    ),
+    "saltata_in_parte": (
+        "«{titolo}» l'ho rimessa solo in parte, il resto l'hai cambiato tu dopo.",
+        "I only partly restored “{titolo}” because you changed the rest afterwards.",
+    ),
+    "annullato_uno": ("Ho rimesso com'era una task.", "I restored one task."),
+    "annullato_tanti": ("Ho rimesso com'erano {n} task.", "I restored {n} tasks."),
+    "saltata": (
+        "«{titolo}» non l'ho toccata, l'hai cambiata dopo.",
+        "I didn't touch “{titolo}” because you changed it afterwards.",
+    ),
 
-    "gesto_nuova_con": "Added «{titolo}», {campi}",
-    "gesto_campo_priorita": "{valore}",
-    "gesto_campo_scade": "due {valore}",
-    "gesto_campo_pianificata": "scheduled {valore}",
-    "gesto_campo_stima": "{valore}",
-    "gesto_campo_area": "in {valore}",
-    "gesto_campo_stato": "{valore}",
-    "gesto_pianificata": "«{titolo}» is scheduled {valore}",
-    "gesto_pianificata_tolta": "Removed from the calendar «{titolo}»",
-    "gesto_commento": "On «{titolo}» I left the comment «{testo}»",
-    "gesto_commento_tolto": "Removed a comment from «{titolo}»",
-    "gesto_vista": "Changed the view «{nome}»",
-    "gesto_campi": "«{titolo}» {cambi}",
-    "gesto_e": " and ",
-    "gesto_e_fatta": "is done",
-    "gesto_e_riaperta": "is reopened",
-    "gesto_e_stato": "now has status {valore}",
-    "gesto_e_priorita": "is now {valore}",
-    "gesto_e_data": "is now due {valore}",
-    "gesto_e_data_tolta": "no longer has a date",
-    "gesto_e_stima": "has an estimated time of {valore}",
-    "gesto_e_stima_tolta": "no longer has an estimated time",
-    "gesto_e_area": "is now in {valore}",
-    "gesto_e_pianificata": "is scheduled {valore}",
-    "gesto_e_pianificata_tolta": "is no longer in the calendar",
-    "annullato_vista": "I restored the view.",
-    "annullato_viste": "I restored {n} views.",
-    "errore_task_sparita": "This task no longer exists.",
-    "motivo_task_sparita": "The comment's task no longer exists. The dictation stays saved.",
-    "stato_commento_scritto": "Comment written",
-    "ricevuta_commento": "I heard you. I'll transcribe it and write it as a comment.",
+    "gesto_nuova_con": ("Aggiunta «{titolo}», {campi}", "Added “{titolo}”, {campi}"),
+    "gesto_campo_priorita": ("{valore}", "{valore}"),
+    "gesto_campo_scade": ("scade {valore}", "due {valore}"),
+    "gesto_campo_pianificata": ("pianificata {valore}", "scheduled {valore}"),
+    "gesto_campo_stima": ("{valore}", "{valore}"),
+    "gesto_campo_area": ("in {valore}", "in {valore}"),
+    "gesto_campo_stato": ("{valore}", "{valore}"),
+    "gesto_pianificata": ("«{titolo}» è pianificata {valore}", "“{titolo}” is scheduled {valore}"),
+    "gesto_pianificata_tolta": (
+        "Tolta dal calendario «{titolo}»",
+        "Removed from the calendar “{titolo}”",
+    ),
+    "gesto_commento": (
+        "Su «{titolo}» ho lasciato il commento «{testo}»",
+        "On “{titolo}” I left the comment “{testo}”",
+    ),
+    "gesto_commento_tolto": (
+        "Tolto un commento da «{titolo}»",
+        "Removed a comment from “{titolo}”",
+    ),
+    "gesto_vista": ("Cambiata la vista «{nome}»", "Changed the view “{nome}”"),
+    "gesto_campi": ("«{titolo}» {cambi}", "“{titolo}” {cambi}"),
+    "gesto_e": (" e ", " and "),
+    "gesto_e_fatta": ("è fatta", "is done"),
+    "gesto_e_riaperta": ("è riaperta", "is reopened"),
+    "gesto_e_stato": ("ora ha lo stato {valore}", "now has status {valore}"),
+    "gesto_e_priorita": ("ora è {valore}", "is now {valore}"),
+    "gesto_e_data": ("ora scade {valore}", "is now due {valore}"),
+    "gesto_e_data_tolta": ("non ha più la data", "no longer has a date"),
+    "gesto_e_stima": ("ha un tempo stimato di {valore}", "has an estimated time of {valore}"),
+    "gesto_e_stima_tolta": ("non ha più il tempo stimato", "no longer has an estimated time"),
+    "gesto_e_area": ("ora è in {valore}", "is now in {valore}"),
+    "gesto_e_pianificata": ("è pianificata {valore}", "is scheduled {valore}"),
+    "gesto_e_pianificata_tolta": ("non è più nel calendario", "is no longer in the calendar"),
+    "annullato_vista": ("Ho rimesso com'era la vista.", "I restored the view."),
+    "annullato_viste": ("Ho rimesso com'erano {n} viste.", "I restored {n} views."),
+    "errore_task_sparita": ("Questa task non c'è più.", "This task no longer exists."),
+    "motivo_task_sparita": (
+        "La task del commento non c'è più. Il dettato resta salvato.",
+        "The comment's task no longer exists. The dictation stays saved.",
+    ),
+    "stato_commento_scritto": ("Commento scritto", "Comment written"),
+    "ricevuta_commento": (
+        "Ti ho sentito. Lo trascrivo e lo scrivo come commento.",
+        "I heard you. I'll transcribe it and write it as a comment.",
+    ),
 }
+TESTI = scegli(_TESTI)
 
 
 class Errore(Exception):
@@ -569,7 +723,8 @@ def _parti(rid: str) -> int | None:
         catena(rid)
         return None
     cart = casa() / rid
-    log = open(cart / "processo.log", "a")  # noqa: SIM115 stays open in the child process
+
+    log = open(cart / "processo.log", "a")  # noqa: SIM115
     p = subprocess.Popen(
         [
             str(VENV if VENV.exists() else sys.executable),
@@ -663,7 +818,8 @@ def _trascrivi(cart: Path, richiesta: dict) -> str | None:
     ""
     try:
         m = _ricetta()
-    except Exception as e:  # noqa: BLE001 the request must not stay silent
+
+    except Exception as e:  # noqa: BLE001
         chiave = "motivo_ricetta_commento" if richiesta.get("commento") else "motivo_ricetta"
         _stato(cart, stato="non_riuscita", motivo=TESTI[chiave], dettaglio=repr(e)[:300])
         return None
@@ -686,12 +842,18 @@ def _trascrivi(cart: Path, richiesta: dict) -> str | None:
         try:
             esito = m.whisper(wav, uscita, INTERVALLO_TENTATIVI_S)
         except Exception as e:  # noqa: BLE001
-            esito = {"esito": f"error {e!r}"}
+            esito = {"esito": F(f"errore {e!r}", f"error {e!r}")}
         if not isinstance(esito, dict):
-            esito = {"esito": f"error, whisper returned {type(esito).__name__}"}
+            esito = {
+                "esito": F(
+                    f"errore, whisper ha dato {type(esito).__name__}",
+                    f"error, whisper returned {type(esito).__name__}",
+                )
+            }
         try:
             esito["durata_s"] = _durata(m.durata(audio))
-        except Exception:  # noqa: BLE001 the duration decides nothing
+
+        except Exception:  # noqa: BLE001
             esito["durata_s"] = None
         _scrivi(uscita / "esito-trascrizione.json", esito)
         e = str(esito.get("esito") or "")
@@ -754,8 +916,16 @@ def _breve(t: dict, imp: dict | None = None, aree=None, oggi: datetime | None = 
     return out
 
 
-def contesto(rid: str, testo: str, via: str, dopo: str = "") -> dict:
-    oggi = C._adesso()
+def contesto(rid: str, testo: str, via: str, dopo: str = "", detto_il: str = "") -> dict:
+    ""
+
+    ora_vera = C._adesso()
+    try:
+        oggi = datetime.fromisoformat(detto_il) if detto_il else ora_vera
+        if oggi.tzinfo is None and ora_vera.tzinfo is not None:
+            oggi = oggi.replace(tzinfo=ora_vera.tzinfo)
+    except ValueError:
+        oggi = ora_vera
     cache = _letti()
     tutte = list(cache[1].values())
     imp, aree = _imp_aree(cache)
@@ -788,6 +958,8 @@ def contesto(rid: str, testo: str, via: str, dopo: str = "") -> dict:
         "detto": testo,
         "adesso": oggi.isoformat(timespec="seconds"),
         "oggi": f"{C.GIORNI[oggi.weekday()]} {oggi.day} {C.MESI[oggi.month - 1]} {oggi.year}, {oggi.date().isoformat()}",
+
+        "ripresa_il": ora_vera.date().isoformat() if ora_vera.date() != oggi.date() else "",
 
         "aree": [d["nome"] for d in aree.visibili()],
         "stati": [
@@ -872,9 +1044,11 @@ def _ultima_con_cambi(rid: str, cache=None) -> dict | None:
 
 def _primo_messaggio(cart: Path, ctx: dict) -> str:
     istruzioni = ISTRUZIONI.read_text(encoding="utf-8")
-    return (
+    return L(
+        f"{istruzioni}\n\n## La tua cartella\n\n{cart}\n\nESITO.json va scritto lì, in {cart / 'ESITO.json'}.\n\n"
+        f"## Il contesto\n\n```json\n{json.dumps(ctx, ensure_ascii=False)}\n```\n",
         f"{istruzioni}\n\n## Your folder\n\n{cart}\n\nWrite ESITO.json there, in {cart / 'ESITO.json'}.\n\n"
-        f"## The context\n\n```json\n{json.dumps(ctx, ensure_ascii=False)}\n```\n"
+        f"## The context\n\n```json\n{json.dumps(ctx, ensure_ascii=False)}\n```\n",
     )
 
 
@@ -953,7 +1127,10 @@ def comando_claude(cart: Path, rid: str) -> list[str]:
         "--model",
         sb_own_claude.model(MODELLO),
         "-n",
-        f"Voice activity {rid[11:13]}:{rid[13:15]}",
+        L(
+            f"Voce attività {rid[11:13]}:{rid[13:15]}",
+            f"Voice activity {rid[11:13]}:{rid[13:15]}",
+        ),
     ]
 
 
@@ -965,7 +1142,10 @@ def _con_memoria(fai):
     sys.path.insert(0, str(ROOT / "tools"))
     import sbk_resources as sr
 
-    soglia = min(float(os.environ.get("SB_SOGLIA_AMMISSIONE") or 65) / 100, sr.SEG_YIELD - 0.02)
+    soglia = min(
+        float(os.environ.get("SB_SOGLIA_AMMISSIONE") or round(sr.SEG_ADMIT_MAX * 100)) / 100,
+        sr.SEG_YIELD - 0.02,
+    )
     scadenza = time.time() + 1800
     while True:
         pressione = sr.pressure().seg_ratio
@@ -978,7 +1158,12 @@ def _con_memoria(fai):
                 lz.release()
         if time.time() > scadenza:
             return None
-        _log(f"Mac pressure at {pressione * 100:.0f}%, waiting")
+        _log(
+            F(
+                f"pressione del Mac al {pressione * 100:.0f}%, aspetto",
+                f"memory pressure on the Mac at {pressione * 100:.0f}%, waiting",
+            )
+        )
         time.sleep(60)
 
 
@@ -1066,7 +1251,13 @@ def _sessione(cart: Path, rid: str, richiesta: dict, testo: str) -> int:
         _stato(cart, stato="non_riuscita", motivo=TESTI[chiave])
         return 2
     with _turno(rid):
-        ctx = contesto(rid, testo, richiesta["via"], richiesta.get("dopo") or "")
+        ctx = contesto(
+            rid,
+            testo,
+            richiesta["via"],
+            richiesta.get("dopo") or "",
+            richiesta.get("creata") or "",
+        )
         _scrivi(cart / "CONTESTO.json", ctx)
         uscita = _con_memoria(lambda ctx=ctx: _una_sessione(cart, rid, ctx))
         if uscita is None:
@@ -1137,7 +1328,10 @@ def _una_sessione(cart: Path, rid: str, ctx: dict):
                 finale["da"] = "risposta della sessione"
                 _scrivi(cart / "ESITO.json", finale)
     _log(
-        f"claude closed, exit {uscita}, {secondi} s, {risultato.get('num_turns') or '?'} turns"
+        F(
+            f"claude ha chiuso, uscita {uscita}, {secondi} s, {risultato.get('num_turns') or '?'} turni",
+            f"claude closed, exit {uscita}, {secondi} s, {risultato.get('num_turns') or '?'} turns",
+        )
     )
     return _chiudi(cart, rid, finale, risultato, uscita, secondi)
 
@@ -1322,7 +1516,12 @@ def catena(rid: str) -> int:
     cart = casa() / rid
     with _lucchetto(cart / ".processo.lock", aspetta=False) as mio:
         if not mio:
-            _log("another process is already working on this request")
+            _log(
+                F(
+                    "un altro processo lavora già su questa richiesta",
+                    "another process is already working on this request",
+                )
+            )
             return 0
 
 
@@ -1358,7 +1557,8 @@ def _catena_dentro(cart: Path, rid: str) -> int:
         return _scrivi_commento(cart, rid, richiesta, testo)
     try:
         return _sessione(cart, rid, richiesta, testo)
-    except Exception as e:  # noqa: BLE001 the request must not stay silent
+
+    except Exception as e:  # noqa: BLE001
         _stato(cart, stato="non_riuscita", motivo=TESTI["motivo_processo"], dettaglio=repr(e)[:300])
         raise
 
@@ -1645,8 +1845,8 @@ def gesti(rid: str, cache=None) -> list[dict]:
 
 
 def _elenco(titoli: list[str]) -> str:
-    t = [f"«{x}»" for x in titoli]
-    return t[0] if len(t) == 1 else ", ".join(t[:-1]) + " and " + t[-1]
+
+    return elenco([virgolette(x) for x in titoli])
 
 
 def _rimetti(task: dict, tid: str, indietro: dict, da: str) -> None:
@@ -1892,9 +2092,9 @@ def _quando(iso: str) -> str:
         return ""
     oggi = C._adesso()
     giorno = (
-        "today"
+        L("oggi", "today")
         if d.date() == oggi.date()
-        else "yesterday"
+        else L("ieri", "yesterday")
         if d.date() == (oggi - timedelta(days=1)).date()
         else C._il(d, oggi)
     )
@@ -2049,7 +2249,7 @@ def voce_di(cart: Path, riprendi: bool = True, cache=None) -> dict:
         "riprova": ["voce-riprova", cart.name] if stato == "non_riuscita" and not an else None,
 
 
-        "rispondi": ["voce-testo", "<your answer>", "--dopo", cart.name]
+        "rispondi": ["voce-testo", "<la tua risposta>", "--dopo", cart.name]
         if stato == "ti_chiede" or (stato == "non_si_puo" and not an and _propone(s.get("motivo")))
         else None,
         "annullate": an.get("saltate") or [] if an else [],
@@ -2235,7 +2435,8 @@ def esegui(argv: list[str]) -> dict:
         return {"ok": False, "errore": TESTI["errore_comando"]}
     except Errore as e:
         return {"ok": False, "errore": TESTI[e.chiave]}
-    except Exception as e:  # noqa: BLE001 the app always expects JSON, never a traceback
+
+    except Exception as e:  # noqa: BLE001
         return {"ok": False, "errore": TESTI["errore_motore"], "dettaglio": type(e).__name__}
 
 

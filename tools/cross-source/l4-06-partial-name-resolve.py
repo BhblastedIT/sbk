@@ -18,6 +18,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import dati_propri  # noqa: E402
 import pandas as pd  # noqa: E402
 from entity_dedup_index import normalize_name  # noqa: E402
 
@@ -48,9 +49,16 @@ SLACK_USERS_FILE = DATA_ROOT / "slack" / "slack-users.json"
 COMPANY_LISTS_FILE = DATA_ROOT / "common" / "company-lists.json"
 
 
-# Minimal fallback set: public vendors plus your own organisations ("organisations" in
+# Minimal fallback set: public vendors plus your own organisations (own data, and "organisations" in
 # sbk.config.json). Real company names are loaded from COMPANY_LISTS_FILE when it exists.
-_KNOWN_COMPANIES_FALLBACK = set(OWN_ORG_NAMES) | {
+_KNOWN_COMPANIES_FALLBACK = {
+    *dati_propri.carica(
+        "l4-06-partial-name-resolve", "AZIENDE_PROPRIE", [], facoltativa=True
+    ),
+    *OWN_ORG_NAMES,
+    *dati_propri.carica(
+        "l4-06-partial-name-resolve", "AZIENDE_TERZI", []
+    ),
     # public vendors
     "meta",
     "google",

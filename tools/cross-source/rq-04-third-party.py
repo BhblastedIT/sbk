@@ -24,7 +24,15 @@ from sbk_config import (
     KNOWLEDGE_RELATIONSHIPS_DIR,
     PERSONIO_DIR,
     RQ_DIR,
+    safe_write_json,
 )
+
+
+
+_MOTORE = str(_TOOLS_DIR / "secondbrain")
+if _MOTORE not in sys.path:
+    sys.path.append(_MOTORE)
+from sb_lingua import F, L  # noqa: F401
 
 log = logging.getLogger("rq-04")
 
@@ -258,12 +266,30 @@ def main():
         if detail_file.exists():
             try:
                 detail = json.loads(detail_file.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+
+            except Exception as e:  # noqa: BLE001
+                log.warning(
+                    F(
+                        "scheda del rapporto illeggibile, non la riscrivo: %s (%s)",
+                        "relationship card can't be read, not rewriting it: %s (%s)",
+                    ),
+                    detail_file.name,
+                    e,
+                )
+                continue
+            if not isinstance(detail, dict):
+                log.warning(
+                    F(
+                        "scheda del rapporto non e' un oggetto, non la riscrivo: %s",
+                        "relationship card is not an object, not rewriting it: %s",
+                    ),
+                    detail_file.name,
+                )
+                continue
 
         detail["warm_intros"] = intros
         detail["warm_intros_updated"] = datetime.now(UTC).isoformat()
-        detail_file.write_text(json.dumps(detail, indent=2), encoding="utf-8")
+        safe_write_json(detail_file, detail)
         updated += 1
 
     log.info("Updated %d relationship detail JSONs with warm intros", updated)

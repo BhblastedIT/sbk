@@ -23,13 +23,7 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 from text_utils import normalize_name  # noqa: E402
 
-from sbk_config import (  # noqa: E402
-    ENRICHED_DIR,
-    OWNER_SPEAKER_LABELS,
-    TACTIQ_DIR,
-    TACTIQ_RAW_DIR,
-    safe_write_parquet,
-)
+from sbk_config import ENRICHED_DIR, TACTIQ_DIR, TACTIQ_RAW_DIR, safe_write_parquet  # noqa: E402
 
 RAW_DIR = TACTIQ_RAW_DIR
 PROCESSED_DIR = TACTIQ_DIR
@@ -37,8 +31,39 @@ PROCESSED_DIR = TACTIQ_DIR
 log = logging.getLogger("tactiq-enrich")
 
 
-# Your names and speaker labels, from sbk.config.json (owner, own_names).
-OWNER_NAMES = {normalize_name(x) for x in OWNER_SPEAKER_LABELS}
+
+import dati_propri  # noqa: E402
+
+
+
+
+_NOME_DI_BATTESIMO = dati_propri.carica(
+    "tq-l1-enrich", "NOME_DI_BATTESIMO", "owner", facoltativa=True
+)
+SEGNO_DEL_TITOLARE = dati_propri.carica(
+    "tq-l1-enrich", "SEGNO_DEL_TITOLARE", "_owner_", facoltativa=True
+)
+CHIAVE_TITOLARE = dati_propri.carica(
+    "tq-l1-enrich", "CHIAVE_TITOLARE", "is_owner", facoltativa=True
+)
+CHIAVE_SEGMENTI_TITOLARE = dati_propri.carica(
+    "tq-l1-enrich", "CHIAVE_SEGMENTI_TITOLARE", "owner_segments", facoltativa=True
+)
+CHIAVE_CARATTERI_TITOLARE = dati_propri.carica(
+    "tq-l1-enrich", "CHIAVE_CARATTERI_TITOLARE", "owner_chars", facoltativa=True
+)
+CHIAVE_CORPUS_TITOLARE = dati_propri.carica(
+    "tq-l1-enrich", "CHIAVE_CORPUS_TITOLARE", "owner_corpus", facoltativa=True
+)
+CHIAVE_PARLANTI_NON_TITOLARE = dati_propri.carica(
+    "tq-l1-enrich", "CHIAVE_PARLANTI_NON_TITOLARE", "unique_speakers_non_owner", facoltativa=True
+)
+FILE_CORPUS_TITOLARE = dati_propri.carica(
+    "tq-l1-enrich", "FILE_CORPUS_TITOLARE", "owner-speech-corpus-tactiq.json", facoltativa=True
+)
+
+
+OWNER_NAMES = set(dati_propri.carica("tq-l1-enrich", "OWNER_NAMES", []))
 
 
 NOISE_SPEAKERS = {
@@ -47,17 +72,21 @@ NOISE_SPEAKERS = {
     "unknown speaker",
     "read.ai meeting notes",
     "read.ai",
-    "notetaker",
+    *dati_propri.carica(
+        "tq-l1-enrich", "BOT_CON_NOME", []
+    ),
     "otter.ai",
     "fireflies.ai",
     "meeting notes",
-    "security bot",
+    *dati_propri.carica(
+        "tq-l1-enrich", "BOT_DELLO_SPAZIO", [], facoltativa=True
+    ),
 }
 
 
 
 
-def is_owner_name(name: str) -> bool:
+def is_owner(name: str) -> bool:
     ""
     n = normalize_name(name)
     return n in OWNER_NAMES
@@ -349,7 +378,7 @@ def build_speakers(meetings: list[dict]) -> pd.DataFrame:
         rows.append(
             {
                 "speaker_name": speaker,
-                "is_owner": is_owner_name(speaker),
+                CHIAVE_TITOLARE: is_owner(speaker),
                 "meetings_count": agg["meetings"],
                 "blocks_total": agg["blocks_total"],
                 "chars_total": agg["chars_total"],
@@ -362,7 +391,9 @@ def build_speakers(meetings: list[dict]) -> pd.DataFrame:
 
     df = pd.DataFrame(rows)
     df.sort_values("blocks_total", ascending=False, inplace=True)
-    log.info(f"Speakers: {len(df)} unique ({df['is_owner'].sum()} owner variants)")
+    log.info(
+        f"Speakers: {len(df)} unique ({df[CHIAVE_TITOLARE].sum()} {_NOME_DI_BATTESIMO} variants)"
+    )
     return df
 
 
@@ -395,7 +426,7 @@ def build_contacts(meetings: list[dict], speakers_df: pd.DataFrame) -> pd.DataFr
         speaker_count = len(m["speaker_stats"])
 
         for speaker in m["speaker_stats"]:
-            if is_owner_name(speaker) or is_noise_speaker(speaker):
+            if is_owner(speaker) or is_noise_speaker(speaker):
                 continue
             agg = speaker_agg[speaker]
             agg["meetings"] += 1
@@ -460,17 +491,15 @@ def build_interactions(meetings: list[dict]) -> pd.DataFrame:
 
     for m in meetings:
         date = m["created_date"]
-        speakers = [
-            s for s in m["speaker_stats"] if not is_owner_name(s) and not is_noise_speaker(s)
-        ]
+        speakers = [s for s in m["speaker_stats"] if not is_owner(s) and not is_noise_speaker(s)]
 
 
-        has_owner = any(is_owner_name(s) for s in m["speaker_stats"])
+        has_owner = any(is_owner(s) for s in m["speaker_stats"])
 
         for speaker in speakers:
             if has_owner:
 
-                key = tuple(sorted(["_OWNER_", speaker]))
+                key = tuple(sorted([SEGNO_DEL_TITOLARE, speaker]))
                 e = edges[key]
                 e["meeting_count"] += 1
                 e["total_blocks"] += m["speaker_stats"].get(speaker, {}).get("blocks", 0)
@@ -528,7 +557,7 @@ def build_owner_corpus(meetings: list[dict]) -> dict:
 
 
 
-    log.info("Phase 6: Building owner speech corpus...")
+    log.info(f"Phase 6: Building {_NOME_DI_BATTESIMO} speech corpus...")
 
     corpus_meetings = []
     total_segments = 0
@@ -537,7 +566,7 @@ def build_owner_corpus(meetings: list[dict]) -> dict:
     for m in meetings:
         owner_blocks = []
         for b in m["blocks"]:
-            if is_owner_name(b["speaker"]) and b["text"]:
+            if is_owner(b["speaker"]) and b["text"]:
                 owner_blocks.append(
                     {
                         "text": b["text"],
@@ -559,8 +588,8 @@ def build_owner_corpus(meetings: list[dict]) -> dict:
                     "platform": m["platform"],
                     "language": m["language"],
                     "duration_min": m["duration_min"],
-                    "owner_segments": len(owner_blocks),
-                    "owner_chars": sum(b["chars"] for b in owner_blocks),
+                    CHIAVE_SEGMENTI_TITOLARE: len(owner_blocks),
+                    CHIAVE_CARATTERI_TITOLARE: sum(b["chars"] for b in owner_blocks),
                     "segments": owner_blocks,
                 }
             )
@@ -575,7 +604,7 @@ def build_owner_corpus(meetings: list[dict]) -> dict:
     }
 
     log.info(
-        f"Owner corpus: {len(corpus_meetings)} meetings, {total_segments} segments, {total_chars:,} chars"
+        f"{_NOME_DI_BATTESIMO} corpus: {len(corpus_meetings)} meetings, {total_segments} segments, {total_chars:,} chars"
     )
     return corpus
 
@@ -607,7 +636,7 @@ def build_summary(
 
 
     top_speakers = speakers_df.head(20)[
-        ["speaker_name", "is_owner", "meetings_count", "blocks_total", "chars_total"]
+        ["speaker_name", CHIAVE_TITOLARE, "meetings_count", "blocks_total", "chars_total"]
     ].to_dict("records")
 
 
@@ -621,7 +650,7 @@ def build_summary(
             "meetings": len(meetings),
             "blocks": sum(m["total_blocks"] for m in meetings),
             "unique_speakers": len(speakers_df),
-            "unique_speakers_non_owner": total_speakers_non_owner,
+            CHIAVE_PARLANTI_NON_TITOLARE: total_speakers_non_owner,
             "resolved_to_email": resolved_count,
             "unresolved": total_speakers_non_owner - resolved_count,
             "interaction_edges": len(interactions_df),
@@ -635,7 +664,7 @@ def build_summary(
         "platforms": dict(platforms.most_common()),
         "languages": dict(languages.most_common()),
         "top_speakers": top_speakers,
-        "owner_corpus": {
+        CHIAVE_CORPUS_TITOLARE: {
             "meetings": corpus["total_meetings"],
             "segments": corpus["total_segments"],
             "chars": corpus["total_chars"],
@@ -728,7 +757,7 @@ def main():
     if "corpus" in steps_to_run:
         corpus = build_owner_corpus(meetings)
         if not args.dry_run:
-            out = PROCESSED_DIR / "owner-speech-corpus-tactiq.json"
+            out = PROCESSED_DIR / FILE_CORPUS_TITOLARE
             out.write_text(json.dumps(corpus, ensure_ascii=False, indent=2))
             log.info(f"  Saved → {out}")
 

@@ -3,6 +3,7 @@
 attachment history plus the knowledge-base and NLP facts, one JSON per person in enriched/person-deep-context/.
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -100,6 +101,38 @@ def _normalize_name(name: str) -> str:
     return " ".join(name.lower().strip().split())
 
 
+def prime_dalla_classifica(scores: pd.DataFrame, top_n: int) -> list[dict]:
+    ""
+
+
+
+
+
+
+
+    if scores is None or scores.empty or top_n <= 0:
+        return []
+    if "person" not in scores.columns or "score_v3" not in scores.columns:
+        return []
+    righe = scores[scores["person"].astype(str).str.startswith("p_")]
+    righe = righe[righe["score_v3"].notna()]
+    if righe.empty:
+        return []
+    righe = righe.sort_values(["score_v3", "person"], ascending=[False, True]).head(top_n)
+    tipi = (
+        righe["relationship_type"] if "relationship_type" in righe.columns else [None] * len(righe)
+    )
+    return [
+        {
+            "person_id": str(pid),
+            "rank": i,
+            "score": _safe_float(sc),
+            "type": tp if isinstance(tp, str) and tp else None,
+        }
+        for i, (pid, sc, tp) in enumerate(zip(righe["person"], righe["score_v3"], tipi), 1)
+    ]
+
+
 
 
 
@@ -140,6 +173,22 @@ class DataStore:
     @property
     def top_people(self) -> list[dict]:
         return self._load_json("top_people", RQ_DIR / "top-150-people.json")
+
+    def prime(self, top_n: int) -> tuple[list[dict], str]:
+        ""
+
+
+
+
+
+
+
+
+        lista = prime_dalla_classifica(self.composite_scores, top_n)
+        if lista:
+            self._cache["top_people"] = lista
+            return lista, "classifica"
+        return list(self.top_people)[:top_n], "ripiego"
 
     @property
     def interactions(self) -> pd.DataFrame:
@@ -897,7 +946,13 @@ def _build_knowledge_facts(profile: dict, person_id: str) -> None:
         seen_av = set()
         deduped = []
         for f in matched_facts:
-            key = (f["attribute"], f["value"])
+
+
+
+            valore = f["value"]
+            if isinstance(valore, list | dict):
+                valore = json.dumps(valore, sort_keys=True, ensure_ascii=False, default=str)
+            key = (f["attribute"], valore)
             if key not in seen_av:
                 seen_av.add(key)
                 deduped.append(f)
@@ -989,21 +1044,6 @@ def _build_nlp_facts(
 
 
 
-def _top_from_scores(top_n: int) -> list[dict]:
-    """The top people by RQ score when there is no top-150-people.json (nothing writes it)."""
-    for fname in ("composite-scores-v3.parquet", "composite-scores-v2.parquet", "composite-scores.parquet"):
-        fpath = RQ_DIR / fname
-        if not fpath.exists():
-            continue
-        df = pd.read_parquet(fpath)
-        col = "score_v3" if "score_v3" in df.columns else "score"
-        if "person_id" not in df.columns or col not in df.columns:
-            continue
-        df = df[df["person_id"].fillna("").astype(str) != ""].sort_values(col, ascending=False)
-        log.info("No top-150-people.json: top people from %s", fname)
-        return [{"person_id": str(pid)} for pid in df["person_id"].head(top_n)]
-    return []
-
 
 def run(
     top_n: int = 100,
@@ -1031,15 +1071,23 @@ def run(
         log.info("Building profile for single person: %s", person_id)
     else:
 
-        top_list = data.top_people or _top_from_scores(top_n)
+        top_list, da_dove = data.prime(top_n)
         if not top_list:
             # A first install: no people ranking yet (the RQ scores come later in the same run).
             log.info(
-                "No people ranking yet (rq/top-150-people.json or RQ scores): nothing to build"
+                "No people ranking yet (rq/composite-scores-v3.parquet or rq/top-150-people.json): "
+                "nothing to build"
             )
             return []
+        if da_dove == "ripiego":
+            log.warning("composite-scores-v3.parquet unusable: falling back to top-150-people.json")
         target_pids = [p["person_id"] for p in top_list[:top_n] if p.get("person_id")]
-        log.info("Building profiles for top %d people (%d with person_id)", top_n, len(target_pids))
+        log.info(
+            "Building profiles for top %d people (%d with person_id, from %s)",
+            top_n,
+            len(target_pids),
+            "live scores" if da_dove == "classifica" else "top-150-people.json",
+        )
 
 
     log.info("Building email -> person_id index...")
@@ -1154,7 +1202,7 @@ def main():
         "--person",
         type=str,
         default=None,
-        help="Build profile for a single person_id (e.g., p_78de142e)",
+        help="Build profile for a single person_id (e.g., p_00000000)",
     )
     parser.add_argument(
         "--dry-run",

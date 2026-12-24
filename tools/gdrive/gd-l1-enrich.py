@@ -22,7 +22,31 @@ import pandas as pd
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
-from sbk_config import DATA_ROOT, OWN_EMAILS, safe_write_parquet
+import dati_propri  # noqa: E402
+
+from sbk_config import (
+    ASSENTE,
+    DATA_ROOT,
+    casella_principale_del_titolare,
+    ripiego_dal_titolare,
+    safe_write_parquet,
+)
+
+
+
+_REFUSO_UTENTE = dati_propri.carica("gd-l1-enrich", "REFUSO_UTENTE", "")
+_UTENTE = dati_propri.carica("gd-l1-enrich", "UTENTE", "")
+
+
+
+
+_EMAIL_PRINCIPALE = ripiego_dal_titolare(
+    "gd-l1-enrich",
+    "EMAIL_PRINCIPALE",
+    dati_propri.carica("gd-l1-enrich", "EMAIL_PRINCIPALE", ASSENTE, facoltativa=True),
+    casella_principale_del_titolare(),
+    "",
+)
 
 
 
@@ -76,6 +100,21 @@ DOC_CATEGORIES = {
 }
 
 
+
+
+_CATEGORIE_DI_CASA = dati_propri.carica("gd-l1-enrich", "CATEGORIE_DI_CASA", {}, facoltativa=True)
+if isinstance(_CATEGORIE_DI_CASA, dict):
+    for _categoria, _espressioni in _CATEGORIE_DI_CASA.items():
+        if isinstance(_espressioni, list):
+            DOC_CATEGORIES[_categoria] = [e for e in _espressioni if isinstance(e, str) and e]
+
+
+for _categoria, _espressioni in dati_propri.carica(
+    "gd-l1-enrich", "CATEGORIE_IN_PIU", {}, facoltativa=True
+).items():
+    DOC_CATEGORIES.setdefault(_categoria, []).extend(_espressioni)
+
+
 def classify_document(name: str, mime: str) -> str:
     ""
     name_lower = name.lower()
@@ -121,9 +160,63 @@ SCHEDA = (
     "motivo",
     "letto_il",
     "caratteri",
+    "impronta",
 )
 
+
+COLONNE = (*SCHEDA[:-2], "caratteri", "testo", "impronta")
+
 TETTO_MEMORIA = 2_000_000
+
+
+
+
+
+ESTENSIONI_FOGLI = frozenset({".xlsx", ".xlsm", ".xls", ".ods", ".csv"})
+MIME_FOGLIO = "application/vnd.google-apps.spreadsheet"
+
+
+
+PICCO_PROCESSO_FOGLIO = 126_896 * 1024
+
+LETTURE_PER_PROCESSO = 50
+
+_POOL_FOGLI = None
+
+
+def e_un_foglio(percorso: Path, voce: dict) -> bool:
+    return percorso.suffix.lower() in ESTENSIONI_FOGLI or voce.get("mimeType") == MIME_FOGLIO
+
+
+def _tetto_per(percorso: Path, voce: dict) -> int:
+    ""
+    return MAX_CHARS if e_un_foglio(percorso, voce) else TETTO_MEMORIA
+
+
+def _impronta_foglio(fonte: bytes | Path) -> str | None:
+    ""
+
+
+
+
+    import hashlib
+    import io
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(
+            io.BytesIO(fonte) if isinstance(fonte, bytes | bytearray) else fonte
+        ) as z:
+            voci = sorted(
+                (i.filename, i.CRC, i.file_size)
+                for i in z.infolist()
+                if not i.filename.startswith("docProps/")
+            )
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return None
+    return hashlib.md5(repr(voci).encode("utf-8")).hexdigest()
+
+
 
 SCRIVI_OGNI = 200
 
@@ -134,12 +227,17 @@ IN_VOLO_PER_LETTORE = 4
 BLOCCO_DOCUMENTI = 2000
 
 
+CHIAVE_DOCUMENTI = ["file_id"]
+
+
 def _percorso(local_path: str) -> Path | None:
     ""
     if not local_path:
         return None
     p = Path(local_path)
 
+    if not p.exists() and _REFUSO_UTENTE and _REFUSO_UTENTE in str(p):
+        p = Path(str(p).replace(_REFUSO_UTENTE, _UTENTE))
     return p if p.exists() else None
 
 
@@ -166,6 +264,9 @@ def apri_memoria(*, sola_lettura: bool = False) -> sqlite3.Connection:
         "stato TEXT, tipo TEXT, lettore TEXT, versione TEXT, motivo TEXT, letto_il TEXT, caratteri INTEGER, "
         "testo BLOB)"
     )
+    if "impronta" not in _colonne(con):
+        con.execute("ALTER TABLE testi ADD COLUMN impronta TEXT NULL")
+        con.commit()
     if nuovo:
         os.chmod(MEMORIA, 0o600)
     _porta_dentro_il_parquet(con)
@@ -187,14 +288,20 @@ def _riga_db(r: dict) -> tuple:
         r.get("letto_il") or "",
         len(testo),
         zlib.compress(testo.encode("utf-8"), 6) if testo else None,
+        r.get("impronta") or None,
     )
+
+
+def _colonne(con: sqlite3.Connection) -> set[str]:
+    return {r[1] for r in con.execute("PRAGMA table_info(testi)")}
 
 
 def scrivi_righe(con: sqlite3.Connection, righe: list[dict], *, sostituisci: bool = True) -> None:
     ""
     verbo = "INSERT OR REPLACE" if sostituisci else "INSERT OR IGNORE"
     con.executemany(
-        f"{verbo} INTO testi VALUES ({', '.join('?' * 12)})", [_riga_db(r) for r in righe]
+        f"{verbo} INTO testi ({', '.join(COLONNE)}) VALUES ({', '.join('?' * len(COLONNE))})",
+        [_riga_db(r) for r in righe],
     )
     con.commit()
 
@@ -219,7 +326,10 @@ def _porta_dentro_il_parquet(con: sqlite3.Connection) -> None:
 
 def carica_memoria(con: sqlite3.Connection) -> dict[str, dict]:
     ""
-    cur = con.execute(f"SELECT {', '.join(SCHEDA)} FROM testi")
+
+    ce = _colonne(con)
+    campi = [c if c in ce else f"NULL AS {c}" for c in SCHEDA]
+    cur = con.execute(f"SELECT {', '.join(campi)} FROM testi")
     return {r[0]: dict(zip(SCHEDA, r, strict=True)) for r in cur}
 
 
@@ -272,7 +382,12 @@ def _leggi_uno(voce: dict, percorso: Path) -> dict:
     from lettura_documenti import leggi_bytes
 
     dati = percorso.read_bytes()
-    r = leggi_bytes(voce.get("name") or percorso.name, dati, 0, TETTO_MEMORIA)
+    nome = voce.get("name") or percorso.name
+    tetto = _tetto_per(percorso, voce)
+    foglio = e_un_foglio(percorso, voce)
+    r = _leggi_nei_processi(nome, dati, tetto) if foglio and _POOL_FOGLI is not None else None
+    if r is None:
+        r = leggi_bytes(nome, dati, 0, tetto)
     return {
         "file_id": voce.get("id", ""),
         "modified": str(voce.get("modifiedTime", "")),
@@ -285,7 +400,71 @@ def _leggi_uno(voce: dict, percorso: Path) -> dict:
         "testo": r.testo,
         "motivo": r.motivo,
         "letto_il": datetime.now(UTC).isoformat(timespec="seconds"),
+
+        "impronta": _impronta_foglio(dati) if foglio else None,
     }
+
+
+def _leggi_nei_processi(nome: str, dati: bytes, tetto: int):
+    ""
+
+
+
+
+    global _POOL_FOGLI
+    from concurrent.futures.process import BrokenProcessPool
+
+    from lettura_documenti import leggi_bytes
+
+    pool = _POOL_FOGLI
+    if pool is None:
+        return None
+    try:
+        return pool.submit(leggi_bytes, nome, dati, 0, tetto).result()
+    except BrokenProcessPool:
+        log.warning("  the sheet pool broke: the remaining sheets are read in threads")
+        _POOL_FOGLI = None
+        return None
+
+
+
+
+def _apri_pool_fogli(processi: int) -> None:
+    global _POOL_FOGLI
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    _POOL_FOGLI = ProcessPoolExecutor(
+        max_workers=processi,
+        mp_context=multiprocessing.get_context("spawn"),
+        max_tasks_per_child=LETTURE_PER_PROCESSO,
+    )
+
+
+def _chiudi_pool_fogli(*, subito: bool = False) -> None:
+    global _POOL_FOGLI
+    pool, _POOL_FOGLI = _POOL_FOGLI, None
+    if pool is not None:
+        pool.shutdown(wait=not subito, cancel_futures=True)
+
+
+def _stesso_contenuto(riga: dict | None, voce: dict, percorso: Path) -> bool:
+    ""
+
+
+
+    from lettura_documenti import VERSIONI
+
+    if not riga or riga.get("stato") == "errore" or riga.get("percorso") != str(percorso):
+        return False
+    if riga.get("versione") != VERSIONI.get(riga.get("tipo") or "", "1"):
+        return False
+    md5_drive = voce.get("md5Checksum")
+    if md5_drive and riga.get("md5"):
+        return md5_drive == riga.get("md5")
+    if not riga.get("impronta") or not e_un_foglio(percorso, voce):
+        return False
+    return _impronta_foglio(percorso) == riga.get("impronta")
 
 
 def _scheda(riga: dict) -> dict:
@@ -297,7 +476,11 @@ def _scheda(riga: dict) -> dict:
 
 
 def aggiorna_memoria(
-    index: list[dict], memoria: dict[str, dict], con: sqlite3.Connection, lavoratori: int = 1
+    index: list[dict],
+    memoria: dict[str, dict],
+    con: sqlite3.Connection,
+    lavoratori: int = 1,
+    processi: int = 0,
 ) -> dict:
     ""
 
@@ -306,28 +489,97 @@ def aggiorna_memoria(
 
 
 
-    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+
+
+
+    da_leggere = []
+    uguali: list[tuple[str, str]] = []
+    for voce in index:
+        if not voce.get("downloaded"):
+            continue
+        riga = memoria.get(voce.get("id", ""))
+        if _aggiornata(riga, voce):
+            continue
+        percorso = _percorso(voce.get("local_path", ""))
+        if percorso is None:
+            continue
+        if _stesso_contenuto(riga, voce, percorso):
+            uguali.append((str(voce.get("modifiedTime", "")), voce.get("id", "")))
+            riga["modified"] = uguali[-1][0]
+            continue
+        da_leggere.append((voce, percorso))
+    if uguali:
+        con.executemany("UPDATE testi SET modified = ? WHERE file_id = ?", uguali)
+        con.commit()
+        log.info(f"Files with the new date and the same content: {len(uguali)}, not read again")
+    conti = {
+        "da_leggere": len(da_leggere),
+        "letti": 0,
+        "fermato": None,
+        "uguali_con_data_nuova": len(uguali),
+        "fogli_nei_processi": 0,
+    }
+    if not da_leggere:
+        return conti
+    fogli = sum(1 for voce, p in da_leggere if e_un_foglio(p, voce))
+    if processi > 0 and fogli:
+        from sbk_resources import Lease, total_ram_bytes
+
+        need = processi * PICCO_PROCESSO_FOGLIO / total_ram_bytes()
+        with Lease("gd-l1-enrich-fogli", need_frac=need) as posto:
+            if posto is None:
+                log.info(
+                    f"Sheets: {fogli}, the budget has no room for {processi} processes: they are read in threads"
+                )
+                return _leggi_tutti(da_leggere, memoria, con, lavoratori, conti)
+
+
+            concesso = getattr(posto, "grant_bytes", None)
+            entrano = (
+                processi
+                if concesso is None
+                else max(1, min(processi, int(concesso // PICCO_PROCESSO_FOGLIO)))
+            )
+            log.info(
+                f"Sheets: {fogli}, read by {entrano} processes"
+                + (
+                    f" (asked {processi}, the budget had room for {entrano})"
+                    if entrano < processi
+                    else ""
+                )
+            )
+            conti["fogli_nei_processi"] = fogli
+            _apri_pool_fogli(entrano)
+            try:
+                return _leggi_tutti(da_leggere, memoria, con, lavoratori, conti)
+            finally:
+                _chiudi_pool_fogli()
+    return _leggi_tutti(da_leggere, memoria, con, lavoratori, conti)
+
+
+def _leggi_tutti(
+    da_leggere: list[tuple[dict, Path]],
+    memoria: dict[str, dict],
+    con: sqlite3.Connection,
+    lavoratori: int,
+    conti: dict,
+) -> dict:
+    ""
+    from concurrent.futures import FIRST_COMPLETED, CancelledError, ThreadPoolExecutor, wait
 
     try:
         from sbk_resources import pressure
-    except ImportError:  # pragma: no cover - outside the repo
+
+    except ImportError:  # pragma: no cover
         pressure = None
 
-    da_leggere = []
-    for voce in index:
-        if not voce.get("downloaded") or _aggiornata(memoria.get(voce.get("id", "")), voce):
-            continue
-        percorso = _percorso(voce.get("local_path", ""))
-        if percorso is not None:
-            da_leggere.append((voce, percorso))
-    conti = {"da_leggere": len(da_leggere), "letti": 0, "fermato": None}
-    if not da_leggere:
-        return conti
     lavoratori = max(1, lavoratori)
     log.info(f"Reading: {len(da_leggere)} files to read, {lavoratori} at a time")
     coda = iter(da_leggere)
     in_volo: dict = {}
     da_scrivere: list[dict] = []
+    pool_fermato = False
 
     def _prendi(futuro, voce: dict) -> None:
         try:
@@ -368,14 +620,42 @@ def aggiorna_memoria(
             if conti["fermato"]:
                 for futuro in in_volo:
                     futuro.cancel()
+
+                pool_fermato = _POOL_FOGLI is not None
+                _chiudi_pool_fogli(subito=True)
                 break
 
     for futuro, voce in in_volo.items():
-        if futuro.done() and not futuro.cancelled():
-            _prendi(futuro, voce)
+        if not futuro.done() or futuro.cancelled():
+            continue
+        if pool_fermato and isinstance(futuro.exception(), CancelledError | RuntimeError):
+            continue
+        _prendi(futuro, voce)
     if da_scrivere:
         scrivi_righe(con, da_scrivere)
     return conti
+
+
+def _scrivi_conto(giro: dict, in_elenco: int) -> None:
+    ""
+
+    letti = int(giro.get("letti") or 0)
+    print(f"[conti] gd-l1-enrich: nuovi={letti} su={in_elenco} unita=file", flush=True)
+    try:
+        from conto_lavoro import Conto, scrivi
+
+    except ImportError:  # pragma: no cover
+        return
+    da_riprendere = max(0, int(giro.get("da_leggere") or 0) - letti) if giro.get("fermato") else 0
+    scrivi(
+        Conto(
+            "file",
+            letti,
+            davanti=in_elenco,
+            invariati=max(0, in_elenco - letti - da_riprendere),
+            da_riprendere=da_riprendere,
+        )
+    )
 
 
 def load_index() -> list[dict]:
@@ -461,7 +741,7 @@ def scrivi_documenti(docs_df: pd.DataFrame, con: sqlite3.Connection | None, perc
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from sbk_config import _backup_file
+    from sbk_config import metti_al_posto
 
     percorso.parent.mkdir(parents=True, exist_ok=True)
     tmp = percorso.with_name(percorso.name + ".tmp")
@@ -477,10 +757,11 @@ def scrivi_documenti(docs_df: pd.DataFrame, con: sqlite3.Connection | None, perc
             scrittore.write_table(pa.Table.from_pandas(blocco, schema=schema, preserve_index=False))
         scrittore.close()
         scrittore = None
-        if percorso.exists():
-            _backup_file(percorso, keep=3)
-        os.replace(tmp, percorso)
-        os.chmod(percorso, 0o600)
+
+
+
+        if metti_al_posto(tmp, percorso, chiave=CHIAVE_DOCUMENTI):
+            os.chmod(percorso, 0o600)
     finally:
         if scrittore is not None:
             scrittore.close()
@@ -522,9 +803,8 @@ def build_interactions(docs_df: pd.DataFrame) -> pd.DataFrame:
     ""
 
 
-    # your own mailboxes (sbk.config.json "own_emails"), to skip your own documents
-    my_emails = set(OWN_EMAILS)
-    my_primary = sorted(my_emails)[0] if my_emails else "owner"
+
+    my_emails = set(dati_propri.carica("gd-l1-enrich", "MY_EMAILS", []))
 
     interactions = defaultdict(lambda: {"doc_count": 0, "categories": set(), "last_date": None})
 
@@ -534,7 +814,7 @@ def build_interactions(docs_df: pd.DataFrame) -> pd.DataFrame:
             continue
 
 
-        key = (owner, my_primary)
+        key = (owner, _EMAIL_PRINCIPALE)
         interactions[key]["doc_count"] += 1
         interactions[key]["categories"].add(row["category"])
         mod = row["modified"]
@@ -642,8 +922,10 @@ def main():
             lavoratori = cpu_workers()
         except ImportError:  # pragma: no cover
             lavoratori = 2
-        giro = aggiorna_memoria(index, memoria, con, lavoratori)
+
+        giro = aggiorna_memoria(index, memoria, con, lavoratori, processi=lavoratori)
         log.info(f"Text memory: {len(memoria)} files, read in this run {giro['letti']}")
+        _scrivi_conto(giro, len(index))
 
 
     docs_df = build_documents(index, with_text=with_text, memoria=memoria)

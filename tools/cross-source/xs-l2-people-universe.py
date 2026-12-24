@@ -7,8 +7,10 @@ enriched/people-universe.parquet.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
+import os
 import re
 
 
@@ -751,8 +753,92 @@ def _names_match(name_a: str, name_b: str) -> bool:
     return True
 
 
+
+
+
+
+_BLOCCO_CONFRONTI = 1024
+_FILI_CONFRONTI = 4
+
+
+
+
+
+_SPAZI_UN_BYTE = re.compile("[\t\n\x0b\x0c\r\x1c-\x1f ]+")
+
+
+def _parole_ordinate(nome: str) -> str:
+    ""
+
+
+
+
+    if ("\x85" in nome or "\xa0" in nome) and max(map(ord, nome)) <= 0xFF:
+        parti = _SPAZI_UN_BYTE.split(nome)
+    else:
+        parti = nome.split()
+    return " ".join(sorted(p for p in parti if p))
+
+
+def _vicini(domande: list[str], scelte: list[str], soglia: float) -> list[list[int]]:
+    ""
+    import numpy as np
+    from rapidfuzz import process
+
+    out: list[list[int]] = [[] for _ in domande]
+    if not domande or not scelte:
+        return out
+    for i0 in range(0, len(domande), _BLOCCO_CONFRONTI):
+        m = process.cdist(
+            domande[i0 : i0 + _BLOCCO_CONFRONTI],
+            scelte,
+            scorer=fuzz.ratio,
+            processor=None,
+            score_cutoff=soglia,
+            dtype=np.float32,
+            workers=_FILI_CONFRONTI,
+        )
+        righe, colonne = np.nonzero(m)
+        for r, c in zip(righe.tolist(), colonne.tolist(), strict=True):
+            out[i0 + r].append(c)
+    return out
+
+
+def _cognome_compatibile(a_lower: str, b_lower: str) -> bool:
+    ""
+    if a_lower == b_lower:
+        return True
+    a_parts = a_lower.split()
+    b_parts = b_lower.split()
+    if len(a_parts) >= 2 and len(b_parts) >= 2:
+        if fuzz.ratio(a_parts[-1], b_parts[-1]) < LAST_NAME_THRESHOLD:
+            return False
+    return True
+
+
+def _aggiungi(entity: PersonEntity, m: PersonMention) -> None:
+    ""
+    entity.aliases.add(m.name)
+    entity.sources.add(m.source_id)
+    entity.source_types.add(m.source_type)
+    if m.context and len(entity.contexts) < 5:
+        entity.contexts.append(m.context)
+    entity.mention_count += 1
+    if len(m.name) > len(entity.canonical_name):
+        entity.canonical_name = m.name
+
+
 def cluster_mentions(all_mentions: list[PersonMention]) -> list[PersonEntity]:
     ""
+
+
+
+
+
+
+
+
+
 
     email_groups: dict[str, PersonEntity] = {}
     name_only: list[PersonMention] = []
@@ -782,27 +868,62 @@ def cluster_mentions(all_mentions: list[PersonMention]) -> list[PersonEntity]:
             name_only.append(m)
 
 
+    ents = list(email_groups.values())
+    q_nomi = list(dict.fromkeys(m.name.lower() for m in name_only))
+    q_idx = {n: i for i, n in enumerate(q_nomi)}
+    q_tok = [_parole_ordinate(n) for n in q_nomi]
+    a_nomi = list(dict.fromkeys(a.lower() for e in ents for a in e.aliases))
+    a_tok = [_parole_ordinate(n) for n in a_nomi]
+
+
+    va = _vicini(q_tok, a_tok, FUZZY_THRESHOLD)
+    cand: list[list[str]] = [
+        [a_nomi[c] for c in va[i] if _cognome_compatibile(q_nomi[i], a_nomi[c])]
+        for i in range(len(q_nomi))
+    ]
+
+
+    ondata = [i for i in range(len(q_nomi)) if cand[i]]
+    possibili = set(ondata)
+    while ondata:
+        fuori = [i for i in range(len(q_nomi)) if i not in possibili]
+        if not fuori:
+            break
+        v = _vicini([q_tok[i] for i in fuori], [q_tok[j] for j in ondata], FUZZY_THRESHOLD)
+        nuova = [
+            i
+            for k, i in enumerate(fuori)
+            if any(_cognome_compatibile(q_nomi[i], q_nomi[ondata[c]]) for c in v[k])
+        ]
+        possibili.update(nuova)
+        ondata = nuova
+
+    p_lista = sorted(possibili)
+    p_tok = [q_tok[i] for i in p_lista]
+    vp = _vicini(p_tok, p_tok, FUZZY_THRESHOLD)
+    for k, i in enumerate(p_lista):
+        cand[i] += [
+            q_nomi[p_lista[c]] for c in vp[k] if _cognome_compatibile(q_nomi[i], q_nomi[p_lista[c]])
+        ]
+
+    padrone: dict[str, int] = {}
+    for j, e in enumerate(ents):
+        for a in e.aliases:
+            padrone.setdefault(a.lower(), j)
     remaining: list[PersonMention] = []
     for m in name_only:
-        matched = False
-        m_lower = m.name.lower()
-        for entity in email_groups.values():
-            for alias in entity.aliases:
-                if _names_match(m.name, alias):
-                    entity.aliases.add(m.name)
-                    entity.sources.add(m.source_id)
-                    entity.source_types.add(m.source_type)
-                    if m.context and len(entity.contexts) < 5:
-                        entity.contexts.append(m.context)
-                    entity.mention_count += 1
-                    if len(m.name) > len(entity.canonical_name):
-                        entity.canonical_name = m.name
-                    matched = True
-                    break
-            if matched:
-                break
-        if not matched:
+        q = m.name.lower()
+        best = None
+        for u in cand[q_idx[q]]:
+            p = padrone.get(u)
+            if p is not None and (best is None or p < best):
+                best = p
+        if best is None:
             remaining.append(m)
+            continue
+        _aggiungi(ents[best], m)
+        if padrone.get(q, best + 1) > best:
+            padrone[q] = best
 
 
 
@@ -814,26 +935,24 @@ def cluster_mentions(all_mentions: list[PersonMention]) -> list[PersonEntity]:
 
     name_entities: list[PersonEntity] = []
     for _block_key, block_mentions in name_blocks.items():
+        b_nomi = list(dict.fromkeys(m.name.lower() for m in block_mentions))
+        b_idx = {n: i for i, n in enumerate(b_nomi)}
+        b_tok = [_parole_ordinate(n) for n in b_nomi]
+        vb = _vicini(b_tok, b_tok, FUZZY_THRESHOLD)
         block_entities: list[PersonEntity] = []
+        padrone_blocco: dict[str, int] = {}
         for m in block_mentions:
-            matched = False
-            m_lower = m.name.lower()
-            for entity in block_entities:
-                for alias in entity.aliases:
-                    if fuzz.token_sort_ratio(m_lower, alias.lower()) >= FUZZY_THRESHOLD:
-                        entity.aliases.add(m.name)
-                        entity.sources.add(m.source_id)
-                        entity.source_types.add(m.source_type)
-                        if m.context and len(entity.contexts) < 5:
-                            entity.contexts.append(m.context)
-                        entity.mention_count += 1
-                        if len(m.name) > len(entity.canonical_name):
-                            entity.canonical_name = m.name
-                        matched = True
-                        break
-                if matched:
-                    break
-            if not matched:
+            q = m.name.lower()
+            best = None
+            for c in vb[b_idx[q]]:
+                p = padrone_blocco.get(b_nomi[c])
+                if p is not None and (best is None or p < best):
+                    best = p
+            if best is not None:
+                _aggiungi(block_entities[best], m)
+                if padrone_blocco.get(q, best + 1) > best:
+                    padrone_blocco[q] = best
+            else:
                 entity = PersonEntity(
                     canonical_name=m.name,
                     aliases={m.name},
@@ -844,6 +963,7 @@ def cluster_mentions(all_mentions: list[PersonMention]) -> list[PersonEntity]:
                     first_seen=m.date,
                     last_seen=m.date,
                 )
+                padrone_blocco.setdefault(q, len(block_entities))
                 block_entities.append(entity)
         name_entities.extend(block_entities)
 
@@ -856,6 +976,22 @@ def cluster_mentions(all_mentions: list[PersonMention]) -> list[PersonEntity]:
 
 
 
+
+
+
+
+COLONNE = (
+    "person_id",
+    "canonical_name",
+    "aliases",
+    "emails",
+    "source_types",
+    "source_count",
+    "mention_count",
+    "context",
+    "first_seen",
+    "last_seen",
+)
 
 
 def build_dataframe(entities: list[PersonEntity]) -> pd.DataFrame:
@@ -878,7 +1014,7 @@ def build_dataframe(entities: list[PersonEntity]) -> pd.DataFrame:
                 "last_seen": e.last_seen,
             }
         )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=list(COLONNE))
 
 
 def enrich_temporal_data(df: pd.DataFrame) -> pd.DataFrame:
@@ -943,36 +1079,49 @@ def enrich_temporal_data(df: pd.DataFrame) -> pd.DataFrame:
 
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Build People Universe Index")
-    parser.add_argument("--dry-run", action="store_true", help="Print stats without writing")
-    parser.add_argument("--verbose", "-v", action="store_true", help="Verbose output")
-    parser.add_argument("--force", action="store_true", help="Bypass incremental guard")
-    args = parser.parse_args()
-
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(name)s %(levelname)s %(message)s",
-        datefmt="%H:%M:%S",
-    )
 
 
-    _guard_inputs = [
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def ingressi() -> list[Path]:
+    ""
+
+
+
+    return [
         ENRICHED_DIR / "contacts-merged.parquet",
         ENRICHED_DIR / "entity-map.json",
         ENTITIES_FILE,
+        DATA_ROOT / "attio" / "people-raw.json",
+        DATA_ROOT / "attio" / "transcripts",
+        DATA_ROOT / "exports" / "network-graph.json",
+        DATA_ROOT / "personio" / "processed" / "employees.parquet",
+        DATA_ROOT / "plaud" / "processed" / "_speaker_overrides.json",
+        DATA_ROOT / "plaud" / "processed" / "_full_results_v2.json",
+        DATA_ROOT / "tactiq" / "raw",
+        DATA_ROOT / "notion" / "databases",
+        DATA_ROOT / "slack" / "slack-users.json",
+        DATA_ROOT / "linkedin" / "processed" / "contacts-linkedin.parquet",
+        DATA_ROOT / "docusign" / "contracts-metadata.json",
+        DATA_ROOT / "l3" / "nlp" / "relationship-facts.parquet",
     ]
-    if not args.force and not check_inputs_changed("people-universe", _guard_inputs):
-        log.info("Incremental: inputs unchanged, skipping")
-        mark_last_run("people-universe")
-        return
-
-    log.info("Building People Universe Index...")
-    t0 = time.time()
 
 
-    all_mentions: list[PersonMention] = []
-    extractors = [
+def estrattori() -> list[tuple[str, object]]:
+    ""
+    return [
         ("contacts-merged", extract_contacts_merged),
         ("attio", extract_attio_people),
         ("network-graph", extract_network_graph),
@@ -987,30 +1136,119 @@ def main() -> None:
         ("attio-transcripts", extract_attio_transcripts),
     ]
 
-    for name, extractor in extractors:
+
+def costruisci() -> tuple[pd.DataFrame, list[tuple[str, str]], int]:
+    ""
+    tutte: list[PersonMention] = []
+    caduti: list[tuple[str, str]] = []
+    for name, extractor in estrattori():
         try:
-            mentions = extractor()
-            all_mentions.extend(mentions)
-        except Exception as exc:
-            log.error(f"Error extracting {name}: {exc}")
-
-    log.info(f"Total mentions collected: {len(all_mentions)}")
-
-
-    entities = cluster_mentions(all_mentions)
-    log.info(f"Unique entities after clustering: {len(entities)}")
+            tutte.extend(extractor())
+        except Exception as exc:  # noqa: BLE001
+            log.error("Extractor %s failed: %s: %s", name, type(exc).__name__, exc)
+            caduti.append((name, f"{type(exc).__name__}: {exc}"))
+    entities = cluster_mentions(tutte)
+    df = enrich_temporal_data(build_dataframe(entities))
+    return df, caduti, len(tutte)
 
 
-    df = build_dataframe(entities)
+@contextlib.contextmanager
+def _posto(nome: str = "xs-l2-people-universe"):
+    ""
 
 
-    df = enrich_temporal_data(df)
 
 
+
+    import sbk_resources as R
+
+    b = R.budget()
+    lz = R.Lease(nome, need_frac=max(0.01, b.job_bytes / max(1, b.total_ram)))
+    if lz.acquire():
+        pass
+    elif R.pressure().seg_ratio < R.SEG_OK:
+        lz.registra(lz.need_frac)
+    else:
+        yield None
+        return
+    try:
+        yield lz
+    finally:
+        lz.release()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build People Universe Index")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Read and count, write nothing, print no names"
+    )
+    parser.add_argument("--verbose", "-v", action="store_true", help="Verbose output")
+    parser.add_argument("--force", action="store_true", help="Bypass incremental guard")
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(name)s %(levelname)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+
+    _guard_inputs = ingressi()
+    invariati = not check_inputs_changed("people-universe", _guard_inputs)
+    if invariati and not args.force and not args.dry_run:
+        log.info("Incremental: inputs unchanged, skipping")
+        mark_last_run("people-universe")
+        return 0
+    if invariati and args.dry_run:
+        log.info("[DRY RUN] inputs unchanged: a real run would skip (counting anyway)")
+
+    if os.environ.get("SBK_CODA_RUN"):
+
+        return _costruisci_e_scrivi(args, _guard_inputs)
+    from sbk_resources import EXIT_BUSY
+
+    with _posto() as lz:
+        if lz is None:
+            log.warning("No room in the shared memory budget and pressure not low: retry later")
+            return EXIT_BUSY
+        return _costruisci_e_scrivi(args, _guard_inputs)
+
+
+def _costruisci_e_scrivi(args, _guard_inputs: list[Path]) -> int:
+    log.info("Building People Universe Index...")
+    t0 = time.time()
+    df, caduti, n_menzioni = costruisci()
+    log.info(f"Total mentions collected: {n_menzioni}")
+    log.info(f"Unique entities after clustering: {len(df)}")
+    _stampa_conti(df, time.time() - t0)
+
+    if caduti:
+        log.error(
+            "Not written: %d extractor(s) failed, the previous file stays: %s",
+            len(caduti),
+            "; ".join(f"{n} ({p})" for n, p in caduti),
+        )
+        return 1
+    if args.dry_run:
+        log.info("[DRY RUN] %d people, nothing written (would write to %s)", len(df), OUTPUT_PATH)
+        return 0
+    if df.empty:
+        log.error("Not written: no people found in any input, the previous file stays")
+        return 1
+
+
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    safe_write_parquet(df, OUTPUT_PATH, index=False)
+    save_input_checkpoint("people-universe", _guard_inputs)
+    mark_last_run("people-universe")
+    log.info(f"Written {len(df)} entities to {OUTPUT_PATH}")
+    return 0
+
+
+def _stampa_conti(df: pd.DataFrame, elapsed: float) -> None:
+    ""
     with_email = len(df[df["emails"] != ""])
     multi_source = len(df[df["source_count"] > 1])
-    elapsed = time.time() - t0
-
     log.info("Stats:")
     log.info(f"  Total people: {len(df)}")
     log.info(f"  With email: {with_email}")
@@ -1026,27 +1264,16 @@ def main() -> None:
     log.info(f"  With first_seen: {with_first_seen} ({with_first_seen * 100 // max(len(df), 1)}%)")
     log.info(f"  Time: {elapsed:.1f}s")
 
-    if args.dry_run:
-        log.info("[DRY RUN] Would write to %s", OUTPUT_PATH)
-
-        print("\n--- Sample (top 20) ---")
-        print(df.head(20).to_string(index=False))
-        return
-
-
-    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    safe_write_parquet(df, OUTPUT_PATH, index=False)
-    save_input_checkpoint("people-universe", _guard_inputs)
-    mark_last_run("people-universe")
-    log.info(f"Written {len(df)} entities to {OUTPUT_PATH}")
-
 
 from pipeline_decorator import pipeline_step
 
 
 @pipeline_step(name="l2-people-universe", source="people-universe", stage="l2", mark_run=False)
 def _pipeline_run():
-    main()
+
+    rc = main()
+    if rc:
+        _sys.exit(rc)
 
 
 if __name__ == "__main__":

@@ -68,6 +68,9 @@ from sbk_config import (
 log = logging.getLogger("sbk-l3")
 
 
+AVVISA = str(_TOOLS_DIR / "util" / "sb-avvisa.py")
+
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -96,32 +99,6 @@ PROVIDER_CONFIG = {
         "models": {
             "haiku": "claude-haiku-4-5-20251001",
             "sonnet": "claude-sonnet-4-5-20250929",
-        },
-    },
-    "gemini": {
-        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "api_key_env": "GOOGLE_API_KEY",
-        "default_model": "gemini-2.5-flash",
-        "models": {
-            "flash": "gemini-2.5-flash",
-            "pro": "gemini-2.5-pro",
-        },
-    },
-    "deepseek": {
-        "base_url": "https://api.deepseek.com",
-        "api_key_env": "DEEPSEEK_API_KEY",
-        "default_model": "deepseek-chat",
-        "models": {
-            "chat": "deepseek-chat",
-            "reasoner": "deepseek-reasoner",
-        },
-    },
-    "openai": {
-        "api_key_env": "OPENAI_API_KEY",
-        "default_model": "gpt-4o-mini",
-        "models": {
-            "mini": "gpt-4o-mini",
-            "4o": "gpt-4o",
         },
     },
 }
@@ -180,90 +157,6 @@ MAX_RETRIES = 3
 RETRY_DELAYS = [2, 5, 15]
 
 
-def _call_openai_compat(
-    prompt: str,
-    system: str,
-    model: str,
-    max_tokens: int,
-    temperature: float,
-    provider: str,
-) -> str:
-    ""
-    from openai import APIStatusError, OpenAI, RateLimitError
-
-    config = PROVIDER_CONFIG[provider]
-    api_key = os.environ.get(config["api_key_env"])
-    if not api_key:
-        raise RuntimeError(f"{config['api_key_env']} not set in environment")
-
-    client_kwargs = {"api_key": api_key}
-    if "base_url" in config:
-        client_kwargs["base_url"] = config["base_url"]
-    client = OpenAI(**client_kwargs)
-
-    messages = []
-    if system:
-        messages.append({"role": "system", "content": system})
-    messages.append({"role": "user", "content": prompt})
-
-    kwargs = {
-        "model": model,
-        "max_tokens": max_tokens,
-        "temperature": temperature,
-        "messages": messages,
-    }
-
-    for attempt in range(MAX_RETRIES):
-        try:
-            response = client.chat.completions.create(**kwargs)
-
-
-            usage = response.usage
-            if usage:
-                _track_api_usage(
-                    model,
-                    usage.prompt_tokens or 0,
-                    usage.completion_tokens or 0,
-                    provider=provider,
-                )
-
-                try:
-                    from monitoring.api_ledger import log_api_call
-
-                    log_api_call(
-                        service=provider,
-                        method=f"{model}.chat.completions.create",
-                        direction="READ",
-                        caller="xs_l3_common.call_claude",
-                        tokens_in=usage.prompt_tokens or 0,
-                        tokens_out=usage.completion_tokens or 0,
-                    )
-                except Exception:
-                    pass
-
-
-            choice = response.choices[0]
-            return choice.message.content or ""
-
-        except RateLimitError:
-            delay = RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)]
-            log.warning(
-                f"[{provider}] Rate limited, retrying in {delay}s "
-                f"(attempt {attempt + 1}/{MAX_RETRIES})"
-            )
-            time.sleep(delay)
-
-        except APIStatusError as e:
-            if e.status_code >= 500:
-                delay = RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)]
-                log.warning(f"[{provider}] API error {e.status_code}, retrying in {delay}s")
-                time.sleep(delay)
-            else:
-                raise
-
-    raise RuntimeError(f"{provider} API failed after {MAX_RETRIES} retries")
-
-
 def call_claude(
     prompt: str,
     system: str = "",
@@ -287,22 +180,9 @@ def call_claude(
 
 
     if provider not in PROVIDER_CONFIG:
-        raise ValueError(f"Unknown provider: {provider}. Valid: {list(PROVIDER_CONFIG.keys())}")
-
-
-    if provider != "anthropic":
-
-        if model.startswith("claude-") or model == DEFAULT_MODEL:
-            model = PROVIDER_CONFIG[provider]["default_model"]
-        return _call_openai_compat(
-            prompt=prompt,
-            system=system,
-            model=model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            provider=provider,
+        raise ValueError(
+            f"Fornitore «{provider}» tolto dal codice il 3/12/2026 (SCELTE P4 punto 2): resta solo anthropic"
         )
-
 
     import anthropic
     from xs_anthropic_client import classify_error, get_client
@@ -711,16 +591,16 @@ class SBKData:
         try:
             from rapidfuzz import fuzz
 
+            nomi, persone, _per_prima_parola = self._nomi_dei_contatti()
             best_score = 0
             best_pid = None
-            for _, row in self.contacts.iterrows():
-                contact_name = str(row.get("name", "")).lower()
+            for contact_name, pid in zip(nomi, persone, strict=True):
                 if not contact_name:
                     continue
                 score = fuzz.token_sort_ratio(name_lower, contact_name)
                 if score > best_score and score >= 85:
                     best_score = score
-                    best_pid = row.get("person_id")
+                    best_pid = pid
             if best_pid:
                 return best_pid
         except ImportError:
@@ -728,18 +608,38 @@ class SBKData:
 
 
         if " " not in name_lower and len(name_lower) >= 3:
-            first_name_matches = []
-            for _, row in self.contacts.iterrows():
-                contact_name = str(row.get("name", "")).lower()
-                if not contact_name:
-                    continue
-                parts = contact_name.split()
-                if parts and parts[0] == name_lower:
-                    first_name_matches.append(row.get("person_id"))
+            _nomi, _persone, per_prima_parola = self._nomi_dei_contatti()
+            first_name_matches = per_prima_parola.get(name_lower, [])
             if len(first_name_matches) == 1:
                 return first_name_matches[0]
 
         return None
+
+    def _nomi_dei_contatti(self) -> tuple[list[str], list, dict[str, list]]:
+        ""
+
+
+
+
+        contatti = self.contacts
+        ricordo = getattr(self, "_nomi_dei_contatti_ricordo", None)
+        if ricordo is not None and ricordo[0] is contatti:
+            return ricordo[1], ricordo[2], ricordo[3]
+        nomi: list[str] = []
+        persone: list = []
+        per_prima_parola: dict[str, list] = {}
+        for _, row in contatti.iterrows():
+            contact_name = str(row.get("name", "")).lower()
+            pid = row.get("person_id")
+            nomi.append(contact_name)
+            persone.append(pid)
+            if not contact_name:
+                continue
+            parts = contact_name.split()
+            if parts:
+                per_prima_parola.setdefault(parts[0], []).append(pid)
+        self._nomi_dei_contatti_ricordo = (contatti, nomi, persone, per_prima_parola)
+        return nomi, persone, per_prima_parola
 
     def resolve_person(self, identifier: str) -> dict | None:
         ""
@@ -950,25 +850,29 @@ def notify_macos(
 
 
     try:
-        cmd = [
-            "terminal-notifier",
-            "-title",
-            title,
-            "-subtitle",
-            subtitle,
-            "-message",
-            message,
-            "-group",
-            group,
-            "-sound",
-            "default",
-        ]
-        if url:
-            cmd.extend(["-open", url])
-        subprocess.run(cmd, capture_output=True, timeout=5)
-        return
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass
+        if os.path.exists(AVVISA):
+            r = subprocess.run(
+                [
+                    "/usr/bin/python3",
+                    AVVISA,
+                    "--titolo",
+                    title,
+                    "--testo",
+                    message,
+                    "--sottotitolo",
+                    subtitle,
+                    "--da",
+                    "Pipeline SBK",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=40,
+            )
+            if r.returncode == 0:
+                return
+            log.warning(f"Notification via sb-avvisa failed: exit {r.returncode}")
+    except Exception as e:  # noqa: BLE001
+        log.warning(f"Notification via sb-avvisa failed: {type(e).__name__}")
 
 
 
@@ -1087,6 +991,35 @@ def setup_logging(verbose: bool = False, name: str = "sbk-l3"):
 
 
 
+def chiede_solo_aiuto(argv: list[str]) -> bool:
+    ""
+
+
+    return any(a in ("-h", "--help") for a in argv)
+
+
+def chiede_il_secco(argv: list[str]) -> bool:
+    ""
+
+    return "--dry-run" in argv
+
+
+def scrivi_misure_del_giro(
+    stadio: str, esiti: list, *, avvio: float, fermo: str | None = None
+) -> None:
+    ""
+
+
+    try:
+        import xs_abbonamento
+
+        xs_abbonamento.scrivi_misure(stadio, esiti, avvio=avvio, fermo=fermo)
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("sbk-l3").warning(
+            f"model measurements not written: {type(e).__name__}"
+        )
+
+
 def slugify(text: str, max_len: int = 50) -> str:
     ""
     import re
@@ -1100,11 +1033,7 @@ def slugify(text: str, max_len: int = 50) -> str:
 
 
 def compute_source_hash(text: str) -> str:
-    ""
-
-
-
-
+    """A short content hash of a text (start and end for long texts), for the deep-extract response cache."""
     import hashlib
 
     _SAMPLE_THRESHOLD = 20_000
@@ -1729,6 +1658,589 @@ def get_excluded_attio_meeting_ids() -> set[str]:
         if sel.winner != "attio" and sel.attio:
             excluded.add(sel.attio.meeting_id)
     return excluded
+
+
+
+
+
+
+
+
+
+
+
+
+
+SCELTA_DELLA_ZONA: dict[str, bool] = {
+    "analisi_parlato": True,
+    "indice_ricerca": True,
+    "estrazione": True,
+
+
+
+    "relazioni": True,
+    "fatti_profondi": True,
+}
+
+
+
+
+
+SEGNI_FUORI_DALLA_CATENA: dict[str, bool] = {
+
+
+    "sbagliata": True,
+
+
+    "in_parte": True,
+
+
+
+    "forse": True,
+
+
+
+    "inutile": True,
+}
+
+
+
+
+INUTILI_FUORI_DALLA_CATENA: dict[str, bool] = {
+    "quasi_niente": True,
+    "stesso_testo": True,
+
+
+    "sostituita_dai_pezzi": True,
+}
+
+
+
+STATI_CHE_TOLGONO = ("ok", "vecchio")
+
+
+
+_INSIEMI_DELLA_ZONA = ("tactiq", "attio", "tactiq_file", "attio_file")
+
+_SEGNI_INTERI = ("sbagliata", "forse", "inutile")
+
+
+_FONTE_DELLA_ZONA = {
+    "tactiq": "tactiq",
+    "attio_call": "attio",
+    "plaud": "plaud",
+    "voice_memo": "voicememos",
+}
+
+
+def _chiavi_della_cattura(c: dict) -> dict[str, str]:
+    ""
+
+    fonte = str(c.get("fonte") or "")
+    if fonte not in ("tactiq", "attio"):
+        return {}
+    fuori = {}
+    if c.get("chiave_catena"):
+        fuori[fonte] = str(c["chiave_catena"])
+    if c.get("testo_in"):
+        fuori[f"{fonte}_file"] = Path(str(c["testo_in"])).stem
+    return fuori
+
+
+def scelte_della_zona(chiamante: str, *, radice: Path | None = None) -> dict | None:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    if chiamante not in SCELTA_DELLA_ZONA:
+        raise ValueError(
+            f"unknown caller: {chiamante!r}, there are {sorted(SCELTA_DELLA_ZONA)}"
+        )
+    if not SCELTA_DELLA_ZONA[chiamante]:
+        return None
+    from audio import au_scheda as _S
+
+    base = radice or _S.radice_dato()
+    fuori: dict = {
+        "tactiq": set(),
+        "attio": set(),
+        "segnati": set(),
+        "stato": "ok",
+        "registrazioni": 0,
+        "attio_file": set(),
+        "tactiq_file": set(),
+
+        "coperte": {k: set() for k in _INSIEMI_DELLA_ZONA},
+        "fuori_per_segno": {s: {k: set() for k in _INSIEMI_DELLA_ZONA} for s in _SEGNI_INTERI},
+        "tratti": {k: {} for k in _INSIEMI_DELLA_ZONA},
+        "conti": {
+            "sbagliata": 0,
+            "forse": 0,
+            "inutile": 0,
+            "in_parte": 0,
+            "in_parte_senza_tratti": 0,
+            "coperte": 0,
+            "coperte_tenute": 0,
+            "inutile_per_motivo": {},
+            "inutile_motivo_spento": 0,
+        },
+        "interruttori": dict(SEGNI_FUORI_DALLA_CATENA),
+        "interruttori_inutili": dict(INUTILI_FUORI_DALLA_CATENA),
+
+        "versione_segni": 0,
+
+
+        "file_fuori": {},
+        "file_per_segno": {s: {} for s in _SEGNI_INTERI},
+        "plaud_file": set(),
+        "voicememos_file": set(),
+
+
+        "catture_coperte": {},
+        "catture_fuori": set(),
+    }
+    p = _S.percorso("scelte", base)
+    try:
+        dati = json.loads(p.read_text(encoding="utf-8"))
+        quando = p.stat().st_mtime
+    except FileNotFoundError:
+        fuori["stato"] = "manca"
+    except (OSError, ValueError):
+        fuori["stato"] = "illeggibile"
+    if fuori["stato"] != "ok":
+        log.warning(f"Zone choice ({chiamante}): {fuori['stato']}, no exclusion")
+        return fuori
+
+
+    ultima = 0.0
+    for cartella, schema in (
+        (_S.percorso("tactiq_raw", base), "*.json"),
+        (base, "attio*/transcripts/*.json"),
+    ):
+        for f in cartella.glob(schema) if cartella.exists() else ():
+            if f.name.startswith("_"):
+                continue
+            try:
+                ultima = max(ultima, f.stat().st_mtime)
+            except OSError:
+                continue
+
+
+    vecchia = ultima > quando
+    if vecchia:
+        fuori["stato"] = "vecchio"
+
+
+    interruttori = fuori["interruttori"]
+    try:
+        fuori["versione_segni"] = int(dati.get("versione_segni") or 0)
+    except (TypeError, ValueError):
+        fuori["versione_segni"] = 0
+    segnate: dict[str, dict] = {}
+    for c in dati.get("segnate") or []:
+        if isinstance(c, dict) and c.get("id") and c.get("segno"):
+            segnate[str(c["id"])] = c
+    for r in dati.get("registrazioni") or []:
+        for c in r.get("catture") or []:
+            if isinstance(c, dict) and c.get("id") and c.get("segno"):
+                segnate.setdefault(str(c["id"]), c)
+    escono: dict[str, str] = {}
+    tagliate: set[str] = set()
+
+    def _esce(c: dict, segno: str) -> None:
+        escono[str(c["id"])] = segno
+        for k, v in _chiavi_della_cattura(c).items():
+            fuori["fuori_per_segno"][segno][k].add(v)
+        if c.get("fonte") and c.get("testo_in"):
+            fuori["file_per_segno"][segno].setdefault(str(c["fonte"]), set()).add(
+                Path(str(c["testo_in"])).stem
+            )
+
+    for cid, c in segnate.items():
+        segno = str(c.get("segno"))
+        chiavi = _chiavi_della_cattura(c)
+        if segno in _SEGNI_INTERI and interruttori.get(segno):
+            _esce(c, segno)
+            continue
+        if segno == "in_parte" and interruttori.get("in_parte"):
+            tratti = [list(t) for t in c.get("tratti_ora") or [] if len(t) == 2]
+            if tratti:
+                tagliate.add(cid)
+                for k, v in chiavi.items():
+                    fuori["tratti"][k][v] = tratti
+            else:
+                fuori["conti"]["in_parte_senza_tratti"] += 1
+
+        if c.get("chiave_catena"):
+            fuori["segnati"].add(str(c["chiave_catena"]))
+    if interruttori.get("inutile"):
+        for c in dati.get("inutili") or []:
+            if not isinstance(c, dict) or not c.get("id") or str(c["id"]) in escono:
+                continue
+            motivo = str(c.get("motivo") or "")
+            if not fuori["interruttori_inutili"].get(motivo):
+                fuori["conti"]["inutile_motivo_spento"] += 1
+                continue
+            _esce(c, "inutile")
+            per_motivo = fuori["conti"]["inutile_per_motivo"]
+            per_motivo[motivo] = per_motivo.get(motivo, 0) + 1
+    for segno in _SEGNI_INTERI:
+        fuori["conti"][segno] = sum(1 for s in escono.values() if s == segno)
+    fuori["conti"]["in_parte"] = len(tagliate)
+
+    for k in ("tactiq", "attio"):
+        fuori["segnati"] -= fuori["fuori_per_segno"]["inutile"][k]
+
+    for r in dati.get("registrazioni") or []:
+        fuori["registrazioni"] += 1
+        catture = [c for c in r.get("catture") or [] if isinstance(c, dict)]
+
+        testo_esce = any(
+            c.get("ruolo") in ("partenza", "pezzi")
+            and (str(c.get("id")) in escono or str(c.get("id")) in tagliate)
+            for c in catture
+        )
+        for c in catture:
+            chiave, fonte = str(c.get("chiave_catena") or ""), str(c.get("fonte") or "")
+
+            if vecchia or c.get("ruolo") != "coperta" or fonte not in ("tactiq", "attio"):
+                continue
+            if testo_esce:
+                fuori["conti"]["coperte_tenute"] += 1
+                continue
+            fuori["conti"]["coperte"] += 1
+
+
+            if c.get("testo_in"):
+                fuori["coperte"][f"{fonte}_file"].add(Path(str(c["testo_in"])).stem)
+            if chiave:
+                fuori["coperte"][fonte].add(chiave)
+
+
+
+
+    fuori["catture_fuori"] = set(escono)
+    if not vecchia:
+        for r in dati.get("registrazioni") or []:
+            catture = [c for c in r.get("catture") or [] if isinstance(c, dict)]
+            if any(
+                c.get("ruolo") in ("partenza", "pezzi")
+                and (str(c.get("id")) in escono or str(c.get("id")) in tagliate)
+                for c in catture
+            ):
+                continue
+            for c in catture:
+                if c.get("ruolo") == "coperta" and c.get("id") and c.get("fonte"):
+                    fuori["catture_coperte"].setdefault(str(c["fonte"]), set()).add(str(c["id"]))
+
+    for k in _INSIEMI_DELLA_ZONA:
+        fuori[k] = set(fuori["coperte"][k]).union(
+            *(fuori["fuori_per_segno"][s][k] for s in _SEGNI_INTERI)
+        )
+
+    for fonte in ("tactiq", "attio"):
+        fuori["file_fuori"][fonte] = set(fuori["coperte"][f"{fonte}_file"])
+    for per_fonte in fuori["file_per_segno"].values():
+        for fonte, nomi in per_fonte.items():
+            fuori["file_fuori"].setdefault(fonte, set()).update(nomi)
+
+
+    for fonte in ("plaud", "voicememos"):
+        fuori[f"{fonte}_file"] = set(fuori["file_fuori"].get(fonte) or ())
+    co = fuori["conti"]
+    if vecchia:
+        log.warning(
+            f"Scelta della zona ({chiamante}): più vecchia dell'ultima trascrizione, le coperte non si tolgono; "
+            f"escono lo stesso i testi sbagliati e inutili (D108), sbagliata {co['sbagliata']}, forse {co['forse']}, "
+            f"inutile {co['inutile']} {co['inutile_per_motivo']}, in parte coi tratti tolti {co['in_parte']}"
+        )
+        return fuori
+    log.info(
+        f"Zone choice ({chiamante}): {fuori['registrazioni']} recordings, covered "
+        f"{len(fuori['coperte']['tactiq'])} tactiq + {len(fuori['coperte']['attio'])} attio "
+        f"({len(fuori['coperte']['attio_file'])} files); out by mark wrong {co['sbagliata']}, "
+        f"forse {co['forse']}, inutile {co['inutile']} {co['inutile_per_motivo']}; in parte coi tratti tolti {co['in_parte']} "
+        f"(without excerpts {co['in_parte_senza_tratti']}); covered ones that stay because their text comes out "
+        f"{co['coperte_tenute']}"
+    )
+    return fuori
+
+
+def togli_coperte(docs: list[dict], chiamante: str) -> list[dict]:
+    ""
+
+
+
+
+
+
+
+
+
+
+
+
+    zona = scelte_della_zona(chiamante)
+    if zona is None or zona["stato"] not in STATI_CHE_TOLGONO:
+        return docs
+    file_fuori = zona.get("file_fuori") or {}
+    fuori = {
+        "tactiq": zona["tactiq_file"] | zona["tactiq"],
+        "attio_call": zona["attio_file"],
+
+        "plaud": set(file_fuori.get("plaud") or ()),
+        "voice_memo": set(file_fuori.get("voicememos") or ()),
+    }
+    tratti_di = {"tactiq": tratti_tactiq(zona)}
+    tenuti: list[dict] = []
+    tolti = dict.fromkeys(fuori, 0)
+    motivi: dict[str, int] = {}
+    tagliati = non_tagliati = 0
+    for d in docs:
+        fonte = str(d.get("source") or "")
+        stem = Path(str(d.get("file") or "")).stem
+        if fonte in fuori and stem in fuori[fonte]:
+            tolti[fonte] += 1
+            motivo = _motivo_di(stem, fonte, zona)
+            motivi[motivo] = motivi.get(motivo, 0) + 1
+            continue
+        tratti = tratti_di.get(fonte, {}).get(stem)
+        if tratti:
+            nuovo = _testo_tactiq_senza_tratti(d, tratti)
+            if nuovo is None:
+                non_tagliati += 1
+            elif len(nuovo.strip()) < 50:
+                tolti[fonte] += 1
+                motivi["in_parte"] = motivi.get("in_parte", 0) + 1
+                continue
+            elif nuovo != d.get("text"):
+
+                tagliati += 1
+                d = {
+                    **d,
+                    "text": nuovo,
+                    "taglio": impronta_del_taglio(tratti, zona.get("versione_segni")),
+                }
+        tenuti.append(d)
+    if any(tolti.values()) or tagliati or non_tagliati:
+        per_motivo = ", ".join(f"{k} {v}" for k, v in sorted(motivi.items())) or "nessuna"
+        altri = tolti["plaud"] + tolti["voice_memo"]
+        log.info(
+            f"Zone choice ({chiamante}): removed {tolti['tactiq']} tactiq and {tolti['attio_call']} attio "
+            f"calls covered or out by mark, {altri} among plaud and memos, {len(tenuti)} documents remain; by reason "
+            f"{per_motivo}; partial with the parts removed {tagliati}, not cut {non_tagliati}"
+        )
+    return tenuti
+
+
+def _motivo_di(stem: str, fonte: str, zona: dict) -> str:
+    ""
+
+    insiemi = ("tactiq_file", "tactiq") if fonte == "tactiq" else ("attio_file",)
+    per_segno = zona.get("fuori_per_segno") or {}
+    file_per_segno = zona.get("file_per_segno") or {}
+    for segno in _SEGNI_INTERI:
+        if any(stem in (per_segno.get(segno) or {}).get(k, ()) for k in insiemi):
+            return segno
+        if stem in (file_per_segno.get(segno) or {}).get(_FONTE_DELLA_ZONA.get(fonte, fonte), ()):
+            return segno
+    return "coperta"
+
+
+def fuori_dai_tratti(righe: list, tratti: list, tempo) -> list:
+    ""
+
+
+    if not tratti:
+        return list(righe)
+    fuori = []
+    for r in righe:
+        try:
+            t = tempo(r)
+        except (TypeError, ValueError, KeyError):
+            t = None
+        if t is not None and any(float(a) <= float(t) < float(b) for a, b in tratti):
+            continue
+        fuori.append(r)
+    return fuori
+
+
+
+IMPRONTA_TAGLIO_CARATTERI = 10
+
+
+def impronta_del_taglio(tratti: list, versione_segni: int | None = 0) -> str:
+    ""
+
+
+
+    import hashlib
+
+    norm = sorted([round(float(a), 3), round(float(b), 3)] for a, b in tratti or ())
+    base = json.dumps(
+        {"tratti": norm, "versione_segni": int(versione_segni or 0)}, separators=(",", ":")
+    )
+    return hashlib.sha1(base.encode("utf-8")).hexdigest()[:IMPRONTA_TAGLIO_CARATTERI]
+
+
+def chiave_con_taglio(chiave: str, doc: dict) -> str:
+    ""
+
+
+
+    taglio = str((doc or {}).get("taglio") or "")
+    return f"{chiave}__tagliato-{taglio}" if taglio else str(chiave)
+
+
+def tratti_tactiq(zona: dict | None) -> dict[str, list]:
+    ""
+
+    if not zona or zona.get("stato") not in STATI_CHE_TOLGONO:
+        return {}
+    t = zona.get("tratti") or {}
+    return {**(t.get("tactiq") or {}), **(t.get("tactiq_file") or {})}
+
+
+def taglia_in_parte(
+    docs: list[dict], zona: dict | str | None, *, chiave, righe: str, tempo
+) -> list[dict]:
+    ""
+
+
+
+    if isinstance(zona, str):
+        zona = scelte_della_zona(zona)
+    tratti = tratti_tactiq(zona)
+    if not tratti:
+        return docs
+    fuori: list[dict] = []
+    tagliati = tolte = usciti = 0
+    for d in docs:
+        t = tratti.get(str(chiave(d) or ""))
+        if not t:
+            fuori.append(d)
+            continue
+        prima = list(d.get(righe) or [])
+        dopo = fuori_dai_tratti(prima, t, tempo)
+        if len(dopo) == len(prima):
+            fuori.append(
+                d
+            )
+            continue
+        tagliati += 1
+        tolte += len(prima) - len(dopo)
+        if not dopo:
+            usciti += 1
+            continue
+
+        fuori.append(
+            {
+                **d,
+                righe: dopo,
+                "taglio": impronta_del_taglio(t, (zona or {}).get("versione_segni")),
+            }
+        )
+    if tagliati:
+        log.info(
+            f"Zone choice: partly with excerpts removed {tagliati}, lines removed {tolte}, gone out whole {usciti}"
+        )
+    return fuori
+
+
+def togli_per_file(docs: list[dict], zona: dict | str | None, *, fonte: str, chiave) -> list[dict]:
+    ""
+
+
+
+
+    if isinstance(zona, str):
+        zona = scelte_della_zona(zona)
+    if not zona or zona.get("stato") not in STATI_CHE_TOLGONO:
+        return docs
+    nomi = (zona.get("file_fuori") or {}).get(fonte) or set()
+    if not nomi:
+        return docs
+
+    tenuti = [d for d in docs if Path(str(chiave(d) or "")).name.removesuffix(".json") not in nomi]
+    if len(tenuti) < len(docs):
+        log.info(
+            f"Zone choice: removed {len(docs) - len(tenuti)} documents of {fonte} outside the chain"
+        )
+    return tenuti
+
+
+def _secondo_del_blocco(b: dict) -> float | None:
+    ""
+    ts = b.get("timestamp")
+    return float(ts) / 1000 if isinstance(ts, int | float) and ts else None
+
+
+def _testo_tactiq_senza_tratti(doc: dict, tratti: list) -> str | None:
+    ""
+
+
+
+    try:
+        data = json.loads(Path(str(doc.get("file") or "")).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    t = data.get("transcript", {})
+    if isinstance(t, dict):
+        blocchi = t.get("blocks", [])
+    elif isinstance(t, list):
+        blocchi = t
+    else:
+        blocchi = data.get("blocks", [])
+    righe: list[tuple[dict, str]] = []
+    for b in blocchi if isinstance(blocchi, list) else []:
+        if not isinstance(b, dict):
+            continue
+        voce = b.get("speakerName") or b.get("personName") or b.get("speaker") or "Speaker"
+        testo = b.get("transcript") or b.get("text") or b.get("content") or ""
+        if testo:
+            righe.append((b, f"{voce}: {testo}"))
+    if "\n".join(r for _, r in righe) != doc.get("text"):
+        return None
+    tenute = fuori_dai_tratti(righe, tratti, lambda r: _secondo_del_blocco(r[0]))
+    return "\n".join(r for _, r in tenute)
 
 
 def log_transcript_selection_report(selections: list[TranscriptSelection] | None = None) -> None:

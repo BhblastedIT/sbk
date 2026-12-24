@@ -571,15 +571,6 @@
    "santo": "Madonna del Rosario",
    "certezza": "alta"
   },
-  "salvatore": {
-   "mmdd": "08-06",
-   "santo": "Trasfigurazione",
-   "certezza": "media",
-   "alternative": [
-    "03-18"
-   ],
-   "nota": "03-18 San Salvatore da Horta"
-  },
   "sebastiano": {
    "mmdd": "01-20",
    "santo": "San Sebastiano",

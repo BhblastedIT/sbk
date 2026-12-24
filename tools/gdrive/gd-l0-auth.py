@@ -28,12 +28,16 @@ CLIENT_SECRET = google_oauth.client_file()
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
 
 
+
+_ESEMPIO_ACCOUNT = "work, personal"
+
+
 def main():
     parser = argparse.ArgumentParser(description="Google Drive OAuth — SBK")
     parser.add_argument(
         "--account",
         default="default",
-        help="Label of the account, e.g. work or personal (the same label as in emails/accounts.json). Default: 'default'",
+        help=f"Account name (e.g. {_ESEMPIO_ACCOUNT}). Default: 'default'",
     )
     args = parser.parse_args()
     account_name = args.account

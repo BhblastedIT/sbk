@@ -1,0 +1,236 @@
+{
+ "generato": "2026-11-29T14:01:45+01:00",
+ "obiettivo": {
+  "frase": "Ogni registrazione col nome giusto.",
+  "parole_di_owner": "frase finta",
+  "metodo": "A passi."
+ },
+ "totali": {
+  "registrazioni": 5,
+  "ore": 6,
+  "voci": 9,
+  "minuti_parlato": 148
+ },
+ "nomi": {
+  "voci_senza_nome": 2,
+  "minuti_senza_nome": 10,
+  "pct_minuti_senza_nome": 7,
+  "registrazioni_senza_nessun_nome": 0
+ },
+ "registrazioni": [
+  {
+   "id": "a1000000000000000000000000000001",
+   "titolo": "11-20 Riunione di avanzamento",
+   "data": "2026-11-20",
+   "inizio": "2026-11-20T10:00",
+   "durata_min": 45.0,
+   "tipo": "app",
+   "trascritta_da": "iPhone",
+   "registratore": "app (telefono o Mac)",
+   "voci": [
+    {
+     "voce": "Speaker 1",
+     "etichetta": "Utente Prova",
+     "classe": "owner",
+     "minuti": 20.0,
+     "livello": "confermato",
+     "prove": [],
+     "contro": [],
+     "avvisi": [],
+     "provenienza": "Owner",
+     "indizi_testo": [],
+     "nome_noto": "Utente Prova"
+    },
+    {
+     "voce": "Speaker 2",
+     "etichetta": "Persona Uno",
+     "classe": "nome",
+     "minuti": 18.0,
+     "livello": "solido",
+     "prove": [],
+     "contro": [],
+     "avvisi": [],
+     "provenienza": "noi",
+     "indizi_testo": [],
+     "nome_noto": "Persona Uno"
+    },
+    {
+     "voce": "Speaker 3",
+     "etichetta": "",
+     "classe": "generico",
+     "minuti": 5.0,
+     "livello": "senza nome",
+     "prove": [],
+     "contro": [],
+     "avvisi": [],
+     "provenienza": "-",
+     "indizi_testo": [],
+     "nome_noto": ""
+    }
+   ],
+   "una_voce_sola": false,
+   "contesto": {
+    "eventi": [
+     "Riunione di avanzamento"
+    ],
+    "invitati": 2,
+    "luogo": [],
+    "call": true,
+    "di_persona": false
+   },
+   "fatti_kb": 3
+  },
+  {
+   "id": "a1000000000000000000000000000002",
+   "titolo": "11-21 Telefonata",
+   "data": "2026-11-21",
+   "inizio": "2026-11-21T18:30",
+   "durata_min": 12.0,
+   "tipo": "registratore",
+   "trascritta_da": "flusso automatico",
+   "registratore": "Plaud Note Pro (0001)",
+   "voci": [
+    {
+     "voce": "Speaker 1",
+     "etichetta": "Utente Prova",
+     "classe": "owner",
+     "minuti": 7.0,
+     "livello": "confermato",
+     "prove": [],
+     "contro": [],
+     "avvisi": [],
+     "provenienza": "Owner",
+     "indizi_testo": [],
+     "nome_noto": "Utente Prova"
+    },
+    {
+     "voce": "Speaker 2",
+     "etichetta": "",
+     "classe": "generico",
+     "minuti": 5.0,
+     "livello": "senza nome",
+     "prove": [],
+     "contro": [],
+     "avvisi": [],
+     "provenienza": "-",
+     "indizi_testo": [],
+     "nome_noto": ""
+    }
+   ],
+   "una_voce_sola": false,
+   "contesto": {
+    "eventi": [],
+    "invitati": 0,
+    "luogo": [],
+    "call": false,
+    "di_persona": false
+   },
+   "fatti_kb": 0
+  },
+  {
+   "id": "a1000000000000000000000000000003",
+   "titolo": "11-10 Giornata in cantiere",
+   "data": "2026-11-10",
+   "inizio": "2026-11-10T09:00",
+   "durata_min": 200.0,
+   "tipo": "registratore",
+   "trascritta_da": null,
+   "registratore": "Plaud Note Pro (0001)",
+   "voci": [],
+   "una_voce_sola": false,
+   "contesto": {
+    "eventi": [],
+    "invitati": 0,
+    "luogo": [],
+    "call": false,
+    "di_persona": true
+   },
+   "fatti_kb": 0,
+   "sostituita_da": [
+    "a1000000000000000000000000000004"
+   ]
+  },
+  {
+   "id": "a1000000000000000000000000000004",
+   "titolo": "11-10 Giornata in cantiere (1)",
+   "data": "2026-11-10",
+   "inizio": "2026-11-10T09:00",
+   "durata_min": 100.0,
+   "tipo": "registratore",
+   "trascritta_da": "flusso automatico",
+   "registratore": "Plaud Note Pro (0001)",
+   "voci": [
+    {
+     "voce": "Speaker 1",
+     "etichetta": "Utente Prova",
+     "classe": "owner",
+     "minuti": 50.0,
+     "livello": "confermato",
+     "prove": [],
+     "contro": [],
+     "avvisi": [],
+     "provenienza": "Owner",
+     "indizi_testo": [],
+     "nome_noto": "Utente Prova"
+    },
+    {
+     "voce": "Speaker 2",
+     "etichetta": "Persona Due",
+     "classe": "nome",
+     "minuti": 40.0,
+     "livello": "una prova",
+     "prove": [],
+     "contro": [],
+     "avvisi": [],
+     "provenienza": "Plaud o il titolare",
+     "indizi_testo": [],
+     "nome_noto": ""
+    }
+   ],
+   "una_voce_sola": false,
+   "contesto": {
+    "eventi": [],
+    "invitati": 0,
+    "luogo": [],
+    "call": false,
+    "di_persona": true
+   },
+   "fatti_kb": 0
+  },
+  {
+   "id": "a1000000000000000000000000000005",
+   "titolo": "11-22 Promemoria",
+   "data": "2026-11-22",
+   "inizio": "2026-11-22T08:00",
+   "durata_min": 3.0,
+   "tipo": "app",
+   "trascritta_da": "iPhone",
+   "registratore": "app (telefono o Mac)",
+   "voci": [
+    {
+     "voce": "Speaker 1",
+     "etichetta": "Utente Prova",
+     "classe": "owner",
+     "minuti": 3.0,
+     "livello": "confermato",
+     "prove": [],
+     "contro": [],
+     "avvisi": [],
+     "provenienza": "Owner",
+     "indizi_testo": [],
+     "nome_noto": "Utente Prova"
+    }
+   ],
+   "una_voce_sola": true,
+   "contesto": {
+    "eventi": [],
+    "invitati": 0,
+    "luogo": [],
+    "call": false,
+    "di_persona": false
+   },
+   "fatti_kb": 0
+  }
+ ],
+ "storia": []
+}

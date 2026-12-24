@@ -172,9 +172,12 @@ Secrets never go here.
 | `drafts.family_names`, `drafts.client_domains` | optional: who counts as family or friends, and which mail domains are clients, for the drafts ([AI history](#ai-history)) |
 | `whatsapp`, `databases`, `github`, `imap_caldav`, `microsoft365`, `zoom`, `atlassian`, `contacts`, `fathom`, `fireflies`, `granola`, `hubspot`, `linear`, `linkedin`, `pipedrive`, `teams`, `telegram` | options of those plugins, described in their sections. `teams` has no app of its own: it uses `microsoft365.client_id` and `microsoft365.tenant` |
 
-These four fields (`owner`, `own_emails`, `own_names`, `own_person_id`) are the only place SBK learns
-who you are: no script, prompt or default sets your name, your address or your id, so set at least
-`owner` and `own_emails` before the first run.
+SBK learns who you are only from you: from the answers of the first run (`uv run python tools/primo_avvio.py`,
+which writes them to `<data root>/personal/data/`; [GETTING-STARTED.md](GETTING-STARTED.md#first-run-a-few-questions-about-you))
+and from these four fields (`owner`, `own_emails`, `own_names`, `own_person_id`). The first run's answers come
+first; `owner` and `own_emails` are the fallback, the nicknames in `own_names` are added, and `own_person_id` is read
+only here. No script, prompt or default sets your name, your address or your id, so answer the first run before
+the first pipeline run.
 
 The organisations and people SBK should know by name (your own companies, the nicknames you use,
 the people to profile, the names some plugins tag) are set in this file too, in the rows above: the
@@ -311,7 +314,11 @@ failing:
 **The paid stages use one key, `ANTHROPIC_API_KEY`** (in `.env` or your environment). Without it `--all`
 stops before them and says so. A key Anthropic refuses, or one out of credit, stops the stage with an
 error that names `ANTHROPIC_API_KEY`; nothing switches to another key. The macOS app's "Spending and API
-key" page shows only whether the key is set and where, never its value.
+key" page shows only whether the key is set and where, never its value. The paid stages are the
+three knowledge extractions (L3 Extract, Extract Relationships, Deep Extract), sent through
+Anthropic's batch API; `--all` asks before them, and if you answer no it marks them skipped and ends
+INCOMPLETE. Two more stages that call a model (Plaud readings, meeting topics) are not in this
+release: the plan lists them as left out.
 
 The download of every source in the
 registry, one after the other, is `uv run python tools/cross-source/xs-l0-refresh.py` (`--then-ingest`
@@ -543,9 +550,10 @@ people involved, and your name. The log first says `Sending signal '<topic>' (鈥
 never ask for it.
 
 `tools/monitoring/commitment-tracker.py --verify` is the same kind of tool: only with that flag (never
-with `--all` or the scheduled `--check --expire`) it sends each broken commitment (who, to whom, what,
+with `--stats` or the scheduled `--digest-slack`) it sends each overdue commitment (who, to whom, what,
 deadline, its context) with up to 10 later facts to Claude through the Anthropic API with your
-`ANTHROPIC_API_KEY`, and logs each one before sending; `--verify --dry-run` sends nothing.
+`ANTHROPIC_API_KEY`; `--verify --dry-run` sends nothing. The scheduled run (`--digest-slack`) sends the digest
+of commitments overdue or due within a day and calls no model.
 
 ---
 
@@ -2178,6 +2186,55 @@ through an MCP connector you create in your HubSpot account, limited to what you
 It lets an agent ask your CRM questions live during a session; it does not fill SBK's data folder, so
 the knowledge layer and the drafts still need the download above.
 
+### lemlist
+
+**Status** partial 路 not in the registry (`tools/sorgenti.py` has no `lemlist` entry). The scheduled
+download (`tools/cross-source/xs-l0-refresh.py`) does not run it and `xs-pipeline-run.py` has no lemlist
+step: you run the two scripts below by hand. The knowledge lane for it,
+`extract_from_lemlist` in `tools/cross-source/xs-l2-knowledge-extract.py`, is not in `EXTRACTORS` yet,
+so no kernel stage reads what it writes. No test covers it.
+**Reads** your lemlist team, read-only, GET calls only on `https://api.lemlist.com/api`: the team, its
+members and senders; every campaign, active and archived, with its details, sequences and senders; the
+leads of each campaign (the export, every state); the activity log (only the new activities on later
+runs, `--full` reads them all again); the tasks. The script refuses any path with `inbox` or
+`conversation` in it, so it never reads your lemlist inbox or the LinkedIn messages it syncs. Phones,
+pictures and Telegram handles are dropped before anything is written.
+**You need** an API key of your lemlist team.
+**Create it** In lemlist (app.lemlist.com) open your profile picture at the bottom left, **Settings**,
+the **Integrations** tab, **Generate a new API key**. Copy it at once: lemlist shows it only that time.
+Official steps: https://developer.lemlist.com/api-reference/getting-started/authentication. The plugin
+sends it the way that page says, HTTP Basic with an empty user name and the key as password.
+**Where the code looks** the names are `LEMLIST_API_KEY` in `.env` or the Keychain entry
+`sbk-lemlist/api-key` (`tools/secrets_adapter.py`). In this release `ll-l0-download.py` does not read
+them: it looks for its key in a helper file that is not shipped, so it stops with an error before any
+call to lemlist.
+```bash
+uv run python -c "import keyring, getpass; keyring.set_password('sbk-lemlist', 'api-key', getpass.getpass('value: '))"
+```
+**sbk.config.json** nothing. The data folder is `<data root>/lemlist/`, or the folder named by
+`SBK_LEMLIST_DIR`.
+**Download**
+```bash
+uv run python tools/lemlist/ll-l0-download.py --dry-run   # counts campaigns, leads, activities and tasks, writes nothing
+uv run python tools/lemlist/ll-l0-download.py             # writes raw/ and the two parquet files
+uv run python tools/lemlist/ll-l0-download.py --full      # pages through all the activities again
+uv run python tools/lemlist/ll-l1-enrich.py               # one row per lead and campaign
+```
+**Check** `<data root>/lemlist/_coverage.json` (counts, requests, the parts that failed),
+`leads.parquet`, `activities.parquet`, `raw/` (team, members, senders, campaigns, tasks); after the L1,
+`<data root>/lemlist/processed/leads-lemlist.parquet` and `_lemlist_summary.json`.
+**Limits**
+- One request every 0.15 seconds; on HTTP 429 or 5xx it waits and tries again, five tries in all. A
+  campaign whose details or leads fail is written in `_coverage.json` and the run exits 1; what was read
+  is kept.
+- Tasks: at most 10,000 per run.
+- The L1 row of a lead carries its name, company, job title, country, location, LinkedIn URL and email,
+  the sender names, the number of activities and the first date of each step: LinkedIn visit, invite,
+  acceptance, message, reply, email sent, opened, bounced, invite withdrawn.
+- `ll_fatti.py` turns those rows into `relationship.lemlist_*` facts on people already in your
+  knowledge, matched by LinkedIn URL and then by email; it never creates a person, and a row that matches
+  no single person by URL or by email is left out.
+
 ### pipedrive
 
 **Status** partial 路 registry `continua`, every 7 days (`tools/sorgenti.py`, entry `pipedrive`). Tested
@@ -2348,7 +2405,8 @@ secret. Then open each page or database you want SBK to read and add the integra
 (*Connections* in the page menu): Notion lets an integration read only what is shared with it.
 **Where the code looks** `NOTION_TOKEN` in `.env` (`tools/notion/no-l0-download.py`, line 35).
 Optional, for the L1 step: `SBK_NOTION_PERSON_PROPERTIES`, `SBK_NOTION_PERSON_NAME_PROPERTIES`,
-`SBK_NOTION_CONTACT_DB_TITLES`, `SBK_NOTION_COMPANY_DB_TITLES` (comma-separated, case-insensitive)
+`SBK_NOTION_CONTACT_DB_TITLES`, `SBK_NOTION_COMPANY_DB_TITLES`, `SBK_NOTION_RICH_TEXT_PERSON_PROPERTIES`
+(comma-separated, case-insensitive) and `SBK_NOTION_BRANDS_DB_TITLE` (one title; unset skips the brands phase)
 add your own property names and database titles to the built-in ones
 (`tools/notion/no-l1-enrich.py`). That script does not load `.env` by itself: export it first if you
 set them (see [Before you start](#before-you-start)).
@@ -2774,8 +2832,8 @@ uv run python tools/plaud/pl-l0-download.py
 **Limits** By default each run also asks Plaud to transcribe the recordings that have no
 transcription yet (recordings of at least 40 seconds, up to 1,200 minutes a day), as the app's
 *Auto generation* does: this uses the transcription minutes of your Plaud plan. The defaults live in
-`<data root>/system/pipeline-settings.json`, section `plaud` (`transcribe`, `min_seconds`,
-`minutes_per_day`, defined in `tools/impostazioni_pipeline.py`, and
+`<data root>/system/impostazioni-pipeline.json`, section `plaud` (`trascrivi`, `soglia_secondi`,
+`minuti_giorno`, defined in `tools/impostazioni_pipeline.py`, and
 `uv run python tools/impostazioni_pipeline.py` prints every setting in force); `--transcribe` /
 `--no-transcribe` override them for one run. macOS only. `--chrome` is an older mode that reads through an open
 plaud.ai tab in Chrome. The speaker analysis in the pipeline (`tools/plaud/pl-analyze-speakers.py`) recognises
@@ -3388,6 +3446,7 @@ against mocked services only, or work in part: their section says which.
 | CRM | contacts (partial) | none for an export; for Google Contacts your own Google app (OAuth, Desktop app) + browser login | `GOOGLE_OAUTH_CLIENT_SECRET_PATH` optional, `SBK_GCONTACTS_TOKEN_<LABEL>` without a Keychain 路 `sbk-gcontacts/<label>` | `uv run python tools/contacts/ct-l0-import.py <file.vcf> --label <label>` |
 | CRM | databases (partial) | connection string of your own database | `SBK_DB_URL_<NAME>` 路 `sbk-databases/<connection name>` | `uv run python tools/databases/db-l0-download.py --list` |
 | CRM | hubspot (partial) | your own user-level HubSpot app (a HubSpot permission is needed) + browser sign-in | `HUBSPOT_CLIENT_ID` (exported, or `hubspot.client_id` in `sbk.config.json`), `HUBSPOT_CLIENT_SECRET` 路 `sbk-hubspot/client-secret`, `sbk-hubspot/default` | `uv run python tools/hubspot/hs-l0-auth.py` |
+| CRM | lemlist (partial) | API key of your lemlist team | `LEMLIST_API_KEY` 路 `sbk-lemlist/api-key` | `uv run python tools/lemlist/ll-l0-download.py --dry-run` |
 | CRM | pipedrive (partial) | personal API token, or a private OAuth app you register | `PIPEDRIVE_API_TOKEN` (OAuth: `PIPEDRIVE_CLIENT_ID`, `PIPEDRIVE_CLIENT_SECRET`) 路 `sbk-pipedrive/api-token` | `uv run python tools/pipedrive/pd-l0-download.py --dry-run` |
 | Documents | gdrive | your own Google app (OAuth, Desktop app) + browser login | `GOOGLE_OAUTH_CLIENT_SECRET_PATH` 路 `sbk-gdrive/<label>` | `uv run python tools/gdrive/gd-l0-auth.py --account <label>` |
 | Documents | notion | your own internal integration token | `NOTION_TOKEN` (optional `SBK_NOTION_*`) | `uv run python tools/notion/no-l0-download.py` |

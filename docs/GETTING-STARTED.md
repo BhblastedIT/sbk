@@ -30,6 +30,31 @@ Two database drivers are optional and not installed by `uv sync`: add one only i
 
 ## 3. Who you are and which sources you turn on
 
+### First run: a few questions about you
+
+Nothing about you is in the code, and SBK learns it only from you. Start with the first run:
+
+```bash
+uv run python tools/primo_avvio.py
+```
+
+It asks, one line at a time: your full name (needed), your first name, what the app should call you,
+the nickname people use for you, other ways your name shows up in chats and recordings, your mailboxes
+with a short label each (needed, like `work=name@example.com`), which one is your main one, other
+addresses of yours, and your companies' domains. Press Enter to take the default shown or to skip an
+optional one. It then shows which files it would write and writes only after your yes.
+
+The answers go to your personal folder, `~/.sbk-data/personal/data/` (one JSON file per part of SBK
+that reads them), never into the repo. Your answers stay on your computer.
+
+- `--controlla` lists which answers are still missing, by name only; `--a-secco` shows what it would
+  write and writes nothing; `--sostituisci` also changes an answer you gave before.
+- `--da <answers.json>` takes the answers from a file instead of asking.
+- The macOS app asks the same questions the first time it opens, and *Settings › General › Redo the
+  first run* asks them again.
+
+### Your settings file
+
 ```bash
 mkdir -p ~/.sbk-data/personal/data
 cp sbk.config.example.json ~/.sbk-data/personal/data/sbk.config.json
@@ -37,9 +62,10 @@ cp sbk.config.example.json ~/.sbk-data/personal/data/sbk.config.json
 
 Open `~/.sbk-data/personal/data/sbk.config.json` and fill in your own data:
 
-- `owner`: your full name, so SBK recognises you and leaves you out of your own contact lists
-- `own_emails`: every address and alias that is you
-- `own_names`: how your name is written in your messages, lower case
+- `owner`, `own_emails`: only if you skipped the first run. Your full name and every address that is
+  you come from its answers; these two fields are read when the first run has no answer
+- `own_names`: extra ways your name is written in your messages, lower case (nicknames, initials);
+  they are added to the names the first run wrote
 - `own_person_id`: leave it empty for now (it is your id in the knowledge layer, once it exists)
 - `email_accounts`: one label per mailbox you connect
 - `enabled_sources`: the plugins you connect (see [PLUGINS.md](PLUGINS.md)); the download and the
@@ -61,9 +87,11 @@ Open `~/.sbk-data/personal/data/sbk.config.json` and fill in your own data:
 - `inspiration` stays off unless you have your own Inspiration archive of saved ideas
   (`inspiration.archive_dir`); SBK does not ship that archive
 
-`owner`, `own_emails`, `own_names` and `own_person_id` are the only place SBK learns who you are:
-no script, prompt or default sets your name or your address. Without `owner` and `own_emails` SBK logs
-one warning and cannot tell you apart from the people you talk to.
+Your name and addresses come only from you, through the first run's answers and these fields: no
+script, prompt or default sets them. The first run's answers come first; `owner` and `own_emails` here
+are the fallback, `own_names` adds to them, and `own_person_id` is read only from this file. With
+neither the first run nor these fields SBK logs one warning and cannot tell you apart from the people
+you talk to.
 
 ## 4. Your keys and logins
 
@@ -77,6 +105,14 @@ type *Desktop app* and a browser login per account; for Slack, your own Slack ap
 The one exception is `personio`, an HR tool: it reads your organisation's HR records, and its API
 credentials need admin rights in Personio. `hubspot` uses your own user-level app, and HubSpot asks for
 the matching permissions on your user before you can upload and install it.
+
+Which sources ask for a key: a key or token you create for `atlassian`, `attio`, `clickup`, `databases`
+(a connection string), `docusign`, `fathom`, `fireflies`, `github`, `granola` (or its CSV export),
+`imap-caldav` (an app password), `lemlist`, `linear`, `notion`, `personio`, `pipedrive` and `slack`; your own app
+and a browser sign-in for the Google plugins, `microsoft365`, `teams`, `zoom`, `hubspot` and `whoop`; a
+session already on your Mac for `plaud` and `tactiq`; no key for `ai-history`, `apple-health`, `chatgpt`,
+`contacts` from an export, `linkedin`, `telegram`, `voice-memos` and `whatsapp`, which read exports or
+files of your own. The exact names are in the [checklist](CONNECTING.md#checklist).
 
 **Connect your sources with [CONNECTING.md](CONNECTING.md)**, in the order you like. For each plugin
 it says what SBK reads, what you create on the vendor's side, the exact env variable or Keychain
@@ -195,7 +231,10 @@ empty. More on a first run:
 [After a download](CONNECTING.md#after-a-download), *A first run*.
 
 The paid stages (knowledge extraction with a model, through your `ANTHROPIC_API_KEY`) run with `--all`,
-which asks you to confirm the spend (`--allow-spend` gives that consent when no terminal is attached). `--propagate` and `--rebuild`
+which asks you to confirm the spend (`--allow-spend` gives that consent when no terminal is attached).
+`--ingest` leaves them out and its plan names them. If you answer no, `--all` marks them skipped and
+ends INCOMPLETE. Two more stages that call a model (Plaud readings, meeting topics) are not in this
+release: the plan lists them as left out. `--propagate` and `--rebuild`
 redo only the later stages from what is already processed. None of the four downloads anything: the
 download of every source in the registry is `uv run python tools/cross-source/xs-l0-refresh.py`
 (`--dry-run` shows its plan; with `enabled_sources` set it plans only those sources; `plaud` and `tactiq`
@@ -222,6 +261,10 @@ uv run python tools/sbk_cli.py --help
 # macOS app
 cd tools/secondbrain/app && swift build && swift run
 ```
+
+**Language.** SBK starts in English, whatever your Mac's language. Italian is a choice: in the macOS
+app, *Settings › General › Language* (it changes at once, and the engine the app starts follows it);
+in the terminal, `SB_LINGUA=it` before the command.
 
 `search` in the CLI prints the matching results with their source and date, and sends nothing. A written
 answer is your choice: `--synthesize` for one search, or `"search": {"synthesis": true}` in
@@ -331,7 +374,8 @@ It then goes, encrypted, into layer 3, which is written only to an external disk
   variable or Keychain entry, and whether the script loads `.env` by itself (some need
   `set -a && source .env && set +a` first, listed in
   [Before you start](CONNECTING.md#scripts-that-do-not-load-env-by-themselves)).
-- **`sbk.config.json has no owner / own_emails`**: fill `owner` and `own_emails` (step 3).
+- **`sbk.config.json has no owner / own_emails`**: run the first run (step 3), or fill `owner` and
+  `own_emails` in `sbk.config.json`.
 - **The download fails for sources you never connected**: with an empty `enabled_sources` every source
   with a download script is in the plan of `xs-l0-refresh.py`; list the sources you connected in
   `enabled_sources` (the download then plans only those), or run it with `--only <source>,<source>`.

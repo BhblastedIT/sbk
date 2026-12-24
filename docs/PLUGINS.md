@@ -96,6 +96,9 @@ works in part, or was tested against mocked services only: its section in CONNEC
 - `hubspot` (hs-): contacts, companies, deals, notes and tasks you own, with your own user-level HubSpot
   app; installing it needs HubSpot permissions on your user (partial: tested against a mocked HubSpot
   only)
+- `lemlist` (ll-): your lemlist team's outreach campaigns, leads and activities, read-only and never
+  the inbox, with your team's API key (partial: no kernel stage reads its output yet, and in this
+  release the download stops before calling lemlist because its key reader is not shipped)
 - `pipedrive` (pd-): organizations, persons, deals, activities and notes, with your personal API token
   (partial: tested against a mocked Pipedrive API only)
 

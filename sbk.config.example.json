@@ -2,7 +2,7 @@
   "_help": "Copy this file to ~/.sbk-data/personal/data/sbk.config.json and put YOUR data in it (the two older spots, ~/.sbk-data/ and the repo root, are still read as a fallback, in that order). It tells SBK who you are and how your sources are set up. Secrets do NOT go here: they live in .env or the Keychain. Empty values keep the built-in behaviour. Guide: docs/CONNECTING.md. Keys starting with _help are notes and are ignored.",
 
   "owner": "Alex Demo",
-  "_help_owner": "Your full name, so SBK recognises you and leaves you out of your own contact lists. It is the only source of who you are: without it (and own_emails) SBK logs a warning and no stage can tell your messages, voice or meetings from other people's. AI prompts and the dashboard use this name, and your first name alone is accepted as a speaker label in transcripts.",
+  "_help_owner": "Your full name, so SBK recognises you and leaves you out of your own contact lists. The first run (uv run python tools/primo_avvio.py) writes it for you and its answer comes first; this field is the fallback. With neither, SBK logs a warning and no stage can tell your messages, voice or meetings from other people's. AI prompts and the dashboard use this name, and your first name alone is accepted as a speaker label in transcripts.",
 
   "email_accounts": ["work", "personal"],
   "_help_email_accounts": "One label per mailbox; the same labels as the keys of ~/.sbk-data/emails/accounts.json.",
@@ -11,10 +11,10 @@
     "alex@personal.example",
     "alex@yourcompany.example"
   ],
-  "_help_own_emails": "Every address and alias that is you, lower or upper case. Mail, calendar, documents and meetings from these addresses count as yours.",
+  "_help_own_emails": "Every address and alias that is you, lower or upper case. The first run writes your mailboxes and they come first; this list is the fallback. Mail, calendar, documents and meetings from these addresses count as yours.",
 
   "own_names": ["alex demo"],
-  "_help_own_names": "How your name is written in messages and transcripts, lower case: nicknames, initials, other spellings (e.g. [\"alex demo\", \"alexd\", \"ad\"]). Your owner name is always included.",
+  "_help_own_names": "How your name is written in messages and transcripts, lower case: nicknames, initials, other spellings (e.g. [\"alex demo\", \"alexd\", \"ad\"]). They are added to the names the first run wrote, and your full name is always included.",
 
   "own_person_id": "",
   "_help_own_person_id": "Your own id in the knowledge base (p_... in <data root>/knowledge/entities/person/), once the pipeline has built it. Empty = SBK finds you by name and email; set it to pin your own node in the relationship graph and scores.",

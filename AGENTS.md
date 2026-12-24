@@ -10,7 +10,11 @@
 A **kernel + plugins**. The kernel is the **L0→L3** data pipeline plus the Living
 Knowledge Layer (people, companies, deals, commitments). The **plugins** are the
 sources the person connects (email, calendar, Slack, meetings, chat, CRM, docs…).
-On top: a FastAPI dashboard, an `sbk` CLI, a macOS app.
+On top: a FastAPI dashboard, an `sbk` CLI, a macOS app. Open source (MIT), published by BH Blasted.
+
+- Language: SBK starts in English. The person can switch to Italian in the macOS app, *Settings ›
+  General › Language*, or with `SB_LINGUA=it` in the terminal. Talk to them in their own language
+  either way.
 
 - Code: `tools/` (kernel + plugins), `lib/`, `dashboard/`.
 - Central config: `tools/sbk_config.py` (paths, constants; reads `SBK_DATA_ROOT`).
@@ -23,16 +27,27 @@ On top: a FastAPI dashboard, an `sbk` CLI, a macOS app.
    ```bash
    uv run python tools/cross-source/xs-pipeline-run.py --all --dry-run   # the plan
    ```
-2. Look at what is configured: `sbk.config.json` (if missing, see "Onboarding").
+2. Look at what is configured: `sbk.config.json` and the first run's answers
+   (`uv run python tools/primo_avvio.py --controlla`); if missing, see "Onboarding".
 3. Only then, act.
 
 ## Onboarding: connecting the person's sources
 
 This is the main work you do with a new user.
 
+0. **First run: who they are.** Nothing about the person is in the code, and nothing about anyone
+   else goes in it. `uv run python tools/primo_avvio.py` asks them a few questions in the terminal
+   (full name, first name, what the app should call them, nickname, other spellings of their name,
+   their mailboxes with a short label each, the main one, other addresses of theirs, their companies'
+   domains), shows the files it would write and writes only after their yes. The answers go to their
+   personal folder (`~/.sbk-data/personal/data/`, one JSON file per module), never into the repo.
+   Let them type the answers: you do not answer for them. `--controlla` lists what is still missing,
+   names only; the macOS app asks the same questions when it first opens.
 1. **Identity and sources.** `cp sbk.config.example.json ~/.sbk-data/personal/data/sbk.config.json`,
-   then fill it in with them: who they are, which mailboxes/accounts, and which plugins
-   to turn on, by folder name in `enabled_sources`.
+   then fill it in with them: which mailboxes/accounts, and which plugins to turn on, by folder name in
+   `enabled_sources`. Who they are comes from the first run; `owner`, `own_emails` and `own_names` in
+   this file are only a fallback for what the first run did not answer, and nicknames in `own_names`
+   are added to the first run's names.
 2. **Secrets.** `cp .env.example .env`. For each plugin you turn on, obtain the
    keys/OAuth (the person creates them on the respective services; the exact names
    are in `docs/CONNECTING.md`). **Never write a secret in the code or commit it**:
@@ -45,6 +60,8 @@ This is the main work you do with a new user.
    - tell them what to create on the vendor side and where the code reads it
      (env var name, or the Keychain service and account names); they type the
      secret themselves, you never see or paste it;
+   - which ones ask for a key or token is in the README ("Which ones ask for a key") and in the
+     guide's checklist (`docs/CONNECTING.md#checklist`);
    - every connection is the person's own: for Google, their own OAuth client
      ("Desktop app") and a browser login per account; for Slack, their own Slack
      app with a user token. Where the guide lists an MCP server for a source, you
@@ -58,7 +75,7 @@ This is the main work you do with a new user.
    login session on the person's Mac (the Plaud desktop app, Tactiq in Chrome) and
    run in the scheduled download only when listed: say what they read before you
    add them.
-4. **First run.** The free stages, no money spent:
+4. **First pipeline run.** The free stages, no money spent:
    ```bash
    uv run python tools/cross-source/xs-pipeline-run.py --ingest
    ```
@@ -105,6 +122,10 @@ Rules: no completion percentage without saying over which denominator; a run tha
 skips a stage is **not complete** (name what was skipped), except the harmless skips the
 outcome line counts in brackets (unchanged, resumed, not in `enabled_sources`, nothing to read yet);
 paid stages cost money (they use the person's one `ANTHROPIC_API_KEY`), so ask first.
+The paid stages are the three knowledge extractions (L3 Extract, Extract Relationships, Deep
+Extract); if the person says no, `--all` marks them skipped and ends INCOMPLETE. Two more stages
+that call a model (Plaud readings, meeting topics) are not in this release: the plan lists them as
+left out.
 With `enabled_sources` set, `xs-l0-refresh.py` plans only the sources it lists; with an
 empty list every source with a download script is in the plan, also the ones the person
 never connected (those fail at once): list them, or run it with `--only <source>,<source>`.
@@ -172,6 +193,7 @@ Processing large data can saturate RAM. Don't hard-code budgets in MB: use
 |---|---|
 | Pipeline state | generated: `xs-pipeline-run.py --all --dry-run` |
 | Config, paths, constants | `tools/sbk_config.py` |
+| Who the person is | first run `tools/primo_avvio.py` (questions in `tools/primo_avvio_domande.py`) · answers in `~/.sbk-data/personal/data/` |
 | Which sources are on | `enabled_sources` in `sbk.config.json` |
 | Source/plugin registry | `tools/sorgenti.py` · `docs/PLUGINS.md` |
 | Runtime data L0/L1/L2/L3 | `~/.sbk-data/` (never in git) |
